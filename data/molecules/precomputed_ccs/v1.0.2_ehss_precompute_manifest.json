@@ -1,0 +1,66 @@
+{
+  "parameter_set_id": "additive_mantina2009_vdw_v1",
+  "code_commit": "40210bfe7ef8a366d0913ca0bc032e3cac594ce4",
+  "source": {
+    "citation": "Mantina, M.; Chamberlin, A. C.; Valero, R.; Cramer, C. J.; Truhlar, D. G. Consistent van der Waals Radii for the Whole Main Group. J. Phys. Chem. A 2009, 113, 5806-5812.",
+    "doi": "10.1021/jp8111556",
+    "table": "Table 12"
+  },
+  "software_version": "1.0.2",
+  "upstream_base": {
+    "tag": "v1.0.1",
+    "commit": "455d56fa"
+  },
+  "gas": "He",
+  "paper_validation_scope": "He only",
+  "technically_supported_monatomic_gases": ["He", "Ne", "Ar", "Kr", "Xe"],
+  "center_on_com": true,
+  "radii_angstrom": {
+    "H": 1.10,
+    "C": 1.70,
+    "N": 1.55,
+    "O": 1.52,
+    "He": 1.40
+  },
+  "he_contact_distances_angstrom": {
+    "H": 2.50,
+    "C": 3.10,
+    "N": 2.95,
+    "O": 2.92
+  },
+  "n_orientations": 5000,
+  "n_samples_per_orientation": 50000,
+  "seed": 12345,
+  "method": "projection_union_monte_carlo",
+  "statistics_units": "angstrom2",
+  "standard_deviation": "population",
+  "files": {
+    "H3O+_ehss_samples.json": {
+      "species_id": "H3O+",
+      "mean": 30.768703973870608,
+      "standard_deviation": 0.9261809773702145,
+      "minimum": 29.01621872220517,
+      "maximum": 33.10996788221359,
+      "sha256": "2e1f26220fe9a2992d8194caed72815a21bc4e9ad74f0ba02d5a41828a87f223",
+      "command": "./build-v1.0.2/src/ehss_samples_precompute --input data/species_database_v1.json --output data/molecules/precomputed_ccs/H3O+_ehss_samples.json --species H3O+ --n-orientations 5000 --n-samples 50000 --seed 12345"
+    },
+    "PentanalH+_ehss_samples.json": {
+      "species_id": "PentanalH+",
+      "mean": 66.95963004308395,
+      "standard_deviation": 7.2859735016963985,
+      "minimum": 46.1388256842554,
+      "maximum": 77.6411994543907,
+      "sha256": "2bc7bfc24b0e83e8e45feef10e18e9279eb5f2ea7842a08fd56c54dacf3379bb",
+      "command": "./build-v1.0.2/src/ehss_samples_precompute --input data/species_database_v1.json --output data/molecules/precomputed_ccs/PentanalH+_ehss_samples.json --species PentanalH+ --n-orientations 5000 --n-samples 50000 --seed 12345"
+    },
+    "26DTBPH+_ehss_samples.json": {
+      "species_id": "26DTBPH+",
+      "mean": 99.94607981135648,
+      "standard_deviation": 8.866925807472,
+      "minimum": 72.865707139026,
+      "maximum": 113.90619041039974,
+      "sha256": "28dbc6e07a126b223c9740da1254086f95363d451c88df27bc88bf417de15e3e",
+      "command": "./build-v1.0.2/src/ehss_samples_precompute --input data/species_database_v1.json --output data/molecules/precomputed_ccs/26DTBPH+_ehss_samples.json --species 26DTBPH+ --n-orientations 5000 --n-samples 50000 --seed 12345"
+    }
+  }
+}

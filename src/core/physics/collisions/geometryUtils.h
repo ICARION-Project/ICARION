@@ -12,6 +12,7 @@
 
 #include "EHSSCollisionHandler.h"  // GeometryData, GeometryMap
 #include "core/io/moleculeLoader.h"
+#include "utils/vdw_radii.h"
 #include <string>
 #include <unordered_set>
 
@@ -23,7 +24,9 @@ namespace ICARION::physics {
  * @param molecule Molecule loaded from JSON via io::load_molecule()
  * @return GeometryData pair of (atom centers [m], atom radii [m])
  * 
- * **SSOT:** Conversion logic defined ONCE
+ * **SSOT:** Ion radii come from the complete Mantina 2009 main-group set in
+ * `utils/vdw_radii.h`. Molecular Lennard-Jones parameters are intentionally
+ * not used by this EHSS geometry conversion.
  * 
  * **Usage:**
  * ```cpp
@@ -33,13 +36,6 @@ namespace ICARION::physics {
  */
 inline GeometryData convert_molecule_to_geometry(const io::Molecule& molecule,
                                                  bool center_on_com = true) {
-    // Conversion factor from Lennard-Jones sigma to hard-sphere radius
-    // Physical basis: LJ potential V(r) = 4ε[(σ/r)¹² - (σ/r)⁶]
-    // At r=σ, V(σ)=0 (zero-crossing), defining the "contact distance"
-    // Hard-sphere model approximates this as sphere with radius r_HS = σ/2
-    // Reference: Hirschfelder et al., "Molecular Theory of Gases and Liquids" (1954)
-    constexpr double LJ_SIGMA_TO_HS_RADIUS = 0.5;
-    
     std::vector<Vec3> centers;
     std::vector<double> radii;
     
@@ -65,7 +61,7 @@ inline GeometryData convert_molecule_to_geometry(const io::Molecule& molecule,
         // in atom.pos_m, so no further conversion needed here.
         centers.push_back(atom.pos_m - center);
         
-        radii.push_back(LJ_SIGMA_TO_HS_RADIUS * atom.LJ_sigma_m);
+        radii.push_back(get_ehss_additive_vdw_ion_radius_m(atom.element));
     }
     
     return GeometryData{std::move(centers), std::move(radii)};

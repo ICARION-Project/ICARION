@@ -6,6 +6,7 @@
 #include "core/physics/collisions/core/VelocitySampling.h"
 #include "core/physics/collisions/core/CollisionGeometry.h"
 #include "utils/constants.h"
+#include "utils/vdw_radii.h"
 #include "core/log/Logger.h"
 #include <cmath>
 #include <stdexcept>
@@ -53,6 +54,15 @@ bool EHSSCollisionHandler::handle_collision(
     PhysicsRng& rng,
     const config::EnvironmentConfig& env
 ) {
+    if (!env.gas_mixture.empty()) {
+        throw UnsupportedEhssParameterError(
+            "EHSS v1.0.2 additive Mantina geometry does not support gas mixtures; "
+            "configure one supported monatomic buffer gas"
+        );
+    }
+    const double monatomic_gas_radius_m =
+        get_ehss_additive_vdw_buffer_gas_radius_m(env.gas_species);
+
     IonState ion;
     ion.vel = view.kin.vel();
     ion.mass_kg = view.kin.get_mass();
@@ -257,7 +267,7 @@ bool EHSSCollisionHandler::handle_collision(
     if (use_samples && samples) {
         sigma_eff = samples->areas_by_gas_m2.at(env.gas_species)[sample_idx];
     } else {
-        sigma_eff = compute_effective_ccs(ion, env.gas_radius_m, env.gas_species);
+        sigma_eff = compute_effective_ccs(ion, monatomic_gas_radius_m, env.gas_species);
     }
     if (sigma_eff <= 0.0) {
         return false;
@@ -270,7 +280,7 @@ bool EHSSCollisionHandler::handle_collision(
         env.gas_mass_kg,
         env.gas_velocity_m_s,
         sigma_eff,
-        env.gas_radius_m
+        monatomic_gas_radius_m
     );
 }
 
@@ -372,32 +382,14 @@ double EHSSCollisionHandler::derive_ccs_for_target_gas(
     const std::string& gas_ref,
     const std::string& gas_target
 ) const {
-    // Gas radii lookup (from utils/constants.h)
-    static const std::unordered_map<std::string, double> GAS_RADII = {
-        {"He", RADIUS_HE_M},
-        {"N2", RADIUS_N2_M},
-        {"O2", RADIUS_O2_M},
-        {"Ar", RADIUS_AR_M},
-        {"CO2", RADIUS_CO2_M},
-        {"Ne", RADIUS_NE_M},
-        {"H2O", RADIUS_H2O_M}
-    };
-    
-    auto it_ref = GAS_RADII.find(gas_ref);
-    auto it_tgt = GAS_RADII.find(gas_target);
-    
-    if (it_ref == GAS_RADII.end() || it_tgt == GAS_RADII.end()) {
-        return 0.0;  // Unknown gas
-    }
-    
     // Extract ion radius from reference CCS
     // sigma_ref = π(r_ion + r_ref)² → r_ion = sqrt(sigma_ref/π) - r_ref
-    double r_ref = it_ref->second;
+    const double r_ref = get_ehss_additive_vdw_buffer_gas_radius_m(gas_ref);
     double r_ion = std::max(0.0, std::sqrt(sigma_ref_m2 / M_PI) - r_ref);
     
     // Compute CCS for target gas
     // sigma_target = π(r_ion + r_target)²
-    double r_target = it_tgt->second;
+    const double r_target = get_ehss_additive_vdw_buffer_gas_radius_m(gas_target);
     return M_PI * (r_ion + r_target) * (r_ion + r_target);
 }
 

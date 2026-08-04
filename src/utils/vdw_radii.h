@@ -3,127 +3,107 @@
 // Copyright (c) 2026 Christoph Schaefer
 #pragma once
 
-#include <unordered_map>
-#include <string>
+#include <array>
 #include <stdexcept>
-
-inline constexpr double VDW_RADIUS_HE_ANGSTROM = 1.40;
-inline constexpr double VDW_RADIUS_NE_ANGSTROM = 1.54;
-inline constexpr double VDW_RADIUS_AR_ANGSTROM = 1.88;
+#include <string>
+#include <string_view>
+#include <utility>
 
 /**
- * @brief Van der Waals radii in Angstroms (Å)
- * 
- * Based on Bondi (1964) and Alvarez (2013) compilations.
- * For EHSS hard-sphere collisions, these represent effective
- * atomic collision radii.
+ * Complete main-group van der Waals radius set from Table 12 of:
+ * Mantina et al., J. Phys. Chem. A 2009, 113, 5806-5812.
+ * DOI: 10.1021/jp8111556.
+ *
+ * The set combines established Bondi radii, the Rowland-Taylor value for
+ * hydrogen, and Bondi-compatible values derived by Mantina et al. for
+ * previously missing main-group elements. It contains no transition metals.
+ *
+ * ICARION v1.0.2 EHSS constructs gas-atom contact distances additively from
+ * two radii in this same table. This transparent geometric hard-sphere model
+ * is not fitted to MobCal collision integrals, ion-mobility data, or an
+ * explicit interaction potential. Molecular Lennard-Jones parameters do not
+ * define EHSS geometry.
  */
-inline const std::unordered_map<std::string, double> VDW_RADII_ANGSTROM = {
-    // Group 1: Alkali metals
-    {"H",  1.20},  // Hydrogen
-    {"Li", 1.82},  // Lithium
-    {"Na", 2.27},  // Sodium
-    {"K",  2.75},  // Potassium
-    {"Rb", 3.03},  // Rubidium
-    {"Cs", 3.43},  // Cesium
-    
-    // Group 2: Alkaline earth metals
-    {"Be", 1.53},  // Beryllium
-    {"Mg", 1.73},  // Magnesium
-    {"Ca", 2.31},  // Calcium
-    {"Sr", 2.49},  // Strontium
-    {"Ba", 2.68},  // Barium
-    
-    // Group 13
-    {"B",  1.92},  // Boron
-    {"Al", 1.84},  // Aluminum
-    {"Ga", 1.87},  // Gallium
-    {"In", 1.93},  // Indium
-    
-    // Group 14
-    {"C",  1.70},  // Carbon
-    {"Si", 2.10},  // Silicon
-    {"Ge", 2.11},  // Germanium
-    {"Sn", 2.17},  // Tin
-    {"Pb", 2.02},  // Lead
-    
-    // Group 15: Pnictogens
-    {"N",  1.55},  // Nitrogen
-    {"P",  1.80},  // Phosphorus
-    {"As", 1.85},  // Arsenic
-    {"Sb", 2.06},  // Antimony
-    {"Bi", 2.07},  // Bismuth
-    
-    // Group 16: Chalcogens
-    {"O",  1.52},  // Oxygen
-    {"S",  1.80},  // Sulfur
-    {"Se", 1.90},  // Selenium
-    {"Te", 2.06},  // Tellurium
-    
-    // Group 17: Halogens
-    {"F",  1.47},  // Fluorine
-    {"Cl", 1.75},  // Chlorine
-    {"Br", 1.85},  // Bromine
-    {"I",  1.98},  // Iodine
-    
-    // Noble gases
-    {"He", VDW_RADIUS_HE_ANGSTROM},  // Helium
-    {"Ne", VDW_RADIUS_NE_ANGSTROM},  // Neon
-    {"Ar", VDW_RADIUS_AR_ANGSTROM},  // Argon
-    {"Kr", 2.02},  // Krypton
-    {"Xe", 2.16},  // Xenon
-    
-    // Transition metals (selected common ones)
-    {"Ti", 2.15},  // Titanium
-    {"V",  2.05},  // Vanadium
-    {"Cr", 2.05},  // Chromium
-    {"Mn", 2.05},  // Manganese
-    {"Fe", 2.04},  // Iron
-    {"Co", 2.00},  // Cobalt
-    {"Ni", 1.97},  // Nickel
-    {"Cu", 1.96},  // Copper
-    {"Zn", 2.01},  // Zinc
-    {"Pd", 2.10},  // Palladium
-    {"Ag", 2.11},  // Silver
-    {"Cd", 2.18},  // Cadmium
-    {"Pt", 2.13},  // Platinum
-    {"Au", 2.14},  // Gold
-    {"Hg", 2.23},  // Mercury
+inline constexpr std::string_view EHSS_VDW_PARAMETER_SET_ID =
+    "additive_mantina2009_vdw_v1";
+
+inline constexpr std::array<std::pair<std::string_view, double>, 44>
+MANTINA2009_VDW_RADII_ANGSTROM{{
+    {"H", 1.10}, {"He", 1.40},
+    {"Li", 1.81}, {"Be", 1.53}, {"B", 1.92}, {"C", 1.70},
+    {"N", 1.55}, {"O", 1.52}, {"F", 1.47}, {"Ne", 1.54},
+    {"Na", 2.27}, {"Mg", 1.73}, {"Al", 1.84}, {"Si", 2.10},
+    {"P", 1.80}, {"S", 1.80}, {"Cl", 1.75}, {"Ar", 1.88},
+    {"K", 2.75}, {"Ca", 2.31}, {"Ga", 1.87}, {"Ge", 2.11},
+    {"As", 1.85}, {"Se", 1.90}, {"Br", 1.83}, {"Kr", 2.02},
+    {"Rb", 3.03}, {"Sr", 2.49}, {"In", 1.93}, {"Sn", 2.17},
+    {"Sb", 2.06}, {"Te", 2.06}, {"I", 1.98}, {"Xe", 2.16},
+    {"Cs", 3.43}, {"Ba", 2.68}, {"Tl", 1.96}, {"Pb", 2.02},
+    {"Bi", 2.07}, {"Po", 1.97}, {"At", 2.02}, {"Rn", 2.20},
+    {"Fr", 3.48}, {"Ra", 2.83},
+}};
+
+inline constexpr std::array<std::string_view, 5>
+EHSS_SUPPORTED_MONATOMIC_BUFFER_GASES{{"He", "Ne", "Ar", "Kr", "Xe"}};
+
+class UnsupportedEhssParameterError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
 };
 
-/**
- * @brief Get Van der Waals radius for an element in meters
- * 
- * @param element_symbol Chemical element symbol (e.g., "C", "N", "O")
- * @return Van der Waals radius in meters
- * @throws std::runtime_error if element is not found in lookup table
- * 
- * @note Element symbols are case-sensitive: use "C" not "c"
- */
-inline double get_vdw_radius_m(const std::string& element_symbol) {
-    auto it = VDW_RADII_ANGSTROM.find(element_symbol);
-    if (it == VDW_RADII_ANGSTROM.end()) {
-        throw std::runtime_error("Van der Waals radius not found for element: " + element_symbol + 
-                                "\nAvailable elements: H, C, N, O, S, P, F, Cl, Br, I, etc.");
+constexpr double get_mantina2009_vdw_radius_angstrom(std::string_view element_symbol) {
+    for (const auto& [symbol, radius] : MANTINA2009_VDW_RADII_ANGSTROM) {
+        if (symbol == element_symbol) {
+            return radius;
+        }
     }
-    // Convert Angstrom to meters: 1 Å = 1e-10 m
-    return it->second * 1e-10;
+    throw UnsupportedEhssParameterError(
+        "Element '" + std::string(element_symbol) +
+        "' is outside the 44-element Mantina 2009 Table 12 main-group set; "
+        "EHSS has no fallback radius"
+    );
+}
+
+constexpr double get_mantina2009_vdw_radius_m(std::string_view element_symbol) {
+    return get_mantina2009_vdw_radius_angstrom(element_symbol) * 1e-10;
+}
+
+// Backward-compatible generic lookup, now explicitly backed only by the
+// complete Mantina 2009 main-group set.
+inline double get_vdw_radius_m(const std::string& element_symbol) {
+    return get_mantina2009_vdw_radius_m(element_symbol);
+}
+
+inline double get_ehss_additive_vdw_ion_radius_m(const std::string& element_symbol) {
+    return get_mantina2009_vdw_radius_m(element_symbol);
+}
+
+inline double get_ehss_additive_vdw_buffer_gas_radius_m(const std::string& gas_species) {
+    for (const auto supported : EHSS_SUPPORTED_MONATOMIC_BUFFER_GASES) {
+        if (supported == gas_species) {
+            return get_mantina2009_vdw_radius_m(gas_species);
+        }
+    }
+
+    if (gas_species == "N2" || gas_species == "O2" ||
+        gas_species == "CO2" || gas_species == "H2O") {
+        throw UnsupportedEhssParameterError(
+            "EHSS v1.0.2 additive Mantina geometry does not support molecular "
+            "buffer gas '" + gas_species +
+            "'; molecular gases require a future rigid multi-site neutral geometry"
+        );
+    }
+
+    throw UnsupportedEhssParameterError(
+        "EHSS v1.0.2 additive Mantina geometry supports monatomic buffer gases "
+        "He, Ne, Ar, Kr, and Xe; got '" + gas_species + "' (no fallback radius)"
+    );
 }
 
 /**
- * @brief Get Van der Waals radius with fallback to LJ sigma approximation
- * 
- * If element is not in lookup table, falls back to 0.5 * LJ_sigma
- * (historical approximation used in ICARION).
- * 
- * @param element_symbol Chemical element symbol
- * @param lj_sigma_m Lennard-Jones sigma parameter in meters (fallback)
- * @return Van der Waals radius in meters
+ * Historical LJ helper retained for interaction-potential callers only.
+ * It is deliberately not used by EHSS geometry.
  */
-inline double get_vdw_radius_m_with_fallback(const std::string&,
-                                              double lj_sigma_m) {
-    // Use historical approximation: 0.5 * LJ sigma as primary radius
-    // (Some workflows prefer half the LJ sigma over lookup VdW values.)
-    // This intentionally disregards the VDW lookup to match previous behaviour.
+inline double get_vdw_radius_m_with_fallback(const std::string&, double lj_sigma_m) {
     return 0.5 * lj_sigma_m;
 }

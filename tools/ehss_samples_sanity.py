@@ -6,15 +6,6 @@ import statistics
 from pathlib import Path
 
 
-GAS_RADII_M = {
-    "He": 1.40e-10,
-    "Ar": 1.88e-10,
-    "CO2": 1.65e-10,
-    "Ne": 1.54e-10,
-    "N2": 1.82e-10,
-    "O2": 1.73e-10,
-    "H2O": 1.58e-10,
-}
 ANGSTROM_TO_M = 1.0e-10
 
 
@@ -78,17 +69,16 @@ def load_geometry(geom_path):
         raise ValueError("geometry file has no atoms")
 
     centers = []
-    radii = []
+    elements = []
     for atom in atoms:
         pos = atom.get("pos")
         if not isinstance(pos, list) or len(pos) != 3:
             raise ValueError("atom position must be a 3-element array")
         centers.append([pos[0] * ANGSTROM_TO_M, pos[1] * ANGSTROM_TO_M, pos[2] * ANGSTROM_TO_M])
 
-        sigma_a = atom.get("LJ_sigma_angstrom", 0.0)
-        radii.append(0.5 * sigma_a * ANGSTROM_TO_M)
+        elements.append(atom.get("element", ""))
 
-    return centers, radii
+    return centers, elements
 
 
 def quat_to_rotation(q):
@@ -175,14 +165,19 @@ def main():
     orientations = data.get("orientations_quat", [])
     centers = radii = None
     if args.geometry_file:
-        centers, radii = load_geometry(args.geometry_file)
+        centers, elements = load_geometry(args.geometry_file)
+        radius_map = data.get("ion_radii_m", {})
+        try:
+            radii = [radius_map[element] for element in elements]
+        except KeyError as exc:
+            raise SystemExit(f"no precompute radius metadata for element {exc.args[0]!r}")
 
     if args.gas:
         if args.gas not in areas:
             raise SystemExit(f"gas '{args.gas}' not found in areas_by_gas_m2")
         oapa_mean = None
         if centers is not None and orientations:
-            gas_radius = GAS_RADII_M.get(args.gas)
+            gas_radius = data.get("buffer_gas_radii_m", {}).get(args.gas)
             oapa_mean = compute_oapa_mean(orientations, centers, radii, gas_radius)
         print_summary(args.gas, areas[args.gas], args.bins, oapa_mean)
         if args.plot:
@@ -191,7 +186,7 @@ def main():
         for gas, values in areas.items():
             oapa_mean = None
             if centers is not None and orientations:
-                gas_radius = GAS_RADII_M.get(gas)
+                gas_radius = data.get("buffer_gas_radii_m", {}).get(gas)
                 oapa_mean = compute_oapa_mean(orientations, centers, radii, gas_radius)
             print_summary(gas, values, args.bins, oapa_mean)
             if args.plot_dir:

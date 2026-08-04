@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/io/moleculeLoader.h"
 #include <filesystem>
@@ -153,6 +154,24 @@ namespace {
 })";
             file.close();
         }
+
+        void create_unsupported_atom_file(const std::string& filename = "Fe.json") {
+            fs::path filepath = temp_dir / filename;
+            std::ofstream file(filepath);
+            file << R"({
+    "molecule": {
+        "name": "Fe",
+        "atoms": [{
+            "element": "Fe",
+            "pos": [0.0, 0.0, 0.0],
+            "mass_u": 55.845,
+            "partial_charge_e": 0.0,
+            "LJ_sigma_angstrom": 3.6,
+            "LJ_epsilon_eV": 0.01
+        }]
+    }
+})";
+        }
         
         /**
          * Create invalid JSON file
@@ -181,7 +200,7 @@ TEST_CASE("convert_molecule_to_geometry - Basic conversion", "[geometry_utils][u
     temp.create_h3o_file();
     
     auto molecule = load_molecule((temp.get_path() / "H3O+.json").string());
-    auto geom = convert_molecule_to_geometry(molecule);
+    auto geom = convert_molecule_to_geometry(molecule, false);
     
     SECTION("Correct number of atoms") {
         REQUIRE(geom.first.size() == 4);  // centers
@@ -200,29 +219,21 @@ TEST_CASE("convert_molecule_to_geometry - Basic conversion", "[geometry_utils][u
         REQUIRE_THAT(geom.first[1].z, Catch::Matchers::WithinAbs(0.0, 1e-12));
     }
     
-    SECTION("Radius conversion (LJ sigma to hard-sphere)") {
-        // O: σ = 2.434e-10 m, radius = σ/2 = 1.217e-10 m
-        REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(1.217e-10, 1e-13));
-        
-        // H: σ = 2.261e-10 m, radius = σ/2 = 1.1305e-10 m
-        REQUIRE_THAT(geom.second[1], Catch::Matchers::WithinAbs(1.1305e-10, 1e-13));
-        REQUIRE_THAT(geom.second[2], Catch::Matchers::WithinAbs(1.1305e-10, 1e-13));
-        REQUIRE_THAT(geom.second[3], Catch::Matchers::WithinAbs(1.1305e-10, 1e-13));
+    SECTION("Mantina radii are selected by element") {
+        REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(1.52e-10, 1e-13));
+        REQUIRE_THAT(geom.second[1], Catch::Matchers::WithinAbs(1.10e-10, 1e-13));
+        REQUIRE_THAT(geom.second[2], Catch::Matchers::WithinAbs(1.10e-10, 1e-13));
+        REQUIRE_THAT(geom.second[3], Catch::Matchers::WithinAbs(1.10e-10, 1e-13));
     }
 }
 
-TEST_CASE("convert_molecule_to_geometry - Single atom", "[geometry_utils][unit]") {
+TEST_CASE("convert_molecule_to_geometry - Mantina main-group atom", "[geometry_utils][unit]") {
     TempMoleculeDir temp;
     temp.create_single_atom_file();
     
     auto molecule = load_molecule((temp.get_path() / "Ar.json").string());
-    auto geom = convert_molecule_to_geometry(molecule);
-    
-    REQUIRE(geom.first.size() == 1);
-    REQUIRE(geom.second.size() == 1);
-    
-    // Ar: σ = 3.405e-10 m, radius = 1.7025e-10 m
-    REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(1.7025e-10, 1e-13));
+    const auto geom = convert_molecule_to_geometry(molecule);
+    REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(1.88e-10, 1e-13));
 }
 
 TEST_CASE("convert_molecule_to_geometry - Empty molecule", "[geometry_utils][unit]") {
@@ -267,13 +278,12 @@ TEST_CASE("load_geometry_map - Directory mode", "[geometry_utils][unit]") {
     TempMoleculeDir temp;
     temp.create_h3o_file();
     temp.create_n2_file();
-    temp.create_single_atom_file();
     
     SECTION("Load multiple species from directory") {
-        std::unordered_set<std::string> species = {"H3O+", "N2", "Ar"};
+        std::unordered_set<std::string> species = {"H3O+", "N2"};
         auto geom_map = load_geometry_map(species, temp.get_path_string());
         
-        REQUIRE(geom_map.size() == 3);
+        REQUIRE(geom_map.size() == 2);
         
         // H3O+ (4 atoms)
         REQUIRE(geom_map.count("H3O+") == 1);
@@ -283,9 +293,6 @@ TEST_CASE("load_geometry_map - Directory mode", "[geometry_utils][unit]") {
         REQUIRE(geom_map.count("N2") == 1);
         REQUIRE(geom_map["N2"].first.size() == 2);
         
-        // Ar (1 atom)
-        REQUIRE(geom_map.count("Ar") == 1);
-        REQUIRE(geom_map["Ar"].first.size() == 1);
     }
     
     SECTION("Load subset of available species") {
@@ -430,13 +437,9 @@ TEST_CASE("convert_molecule_to_geometry - Physical constants verification", "[ge
     auto molecule = load_molecule((temp.get_path() / "N2.json").string());
     auto geom = convert_molecule_to_geometry(molecule);
     
-    SECTION("LJ sigma to hard-sphere radius factor is 0.5") {
-        // N2: σ = 3.667e-10 m
-        // Expected radius = σ/2 = 1.8335e-10 m
-        double expected_radius = 3.667e-10 / 2.0;
-        
-        REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(expected_radius, 1e-13));
-        REQUIRE_THAT(geom.second[1], Catch::Matchers::WithinAbs(expected_radius, 1e-13));
+    SECTION("Nitrogen uses its Mantina radius") {
+        REQUIRE_THAT(geom.second[0], Catch::Matchers::WithinAbs(1.55e-10, 1e-13));
+        REQUIRE_THAT(geom.second[1], Catch::Matchers::WithinAbs(1.55e-10, 1e-13));
     }
     
     SECTION("Position scaling: Angstrom to meters") {
@@ -446,4 +449,26 @@ TEST_CASE("convert_molecule_to_geometry - Physical constants verification", "[ge
         REQUIRE_THAT(geom.first[0].z, Catch::Matchers::WithinAbs(expected_z, 1e-13));
         REQUIRE_THAT(geom.first[1].z, Catch::Matchers::WithinAbs(-expected_z, 1e-13));
     }
+}
+
+TEST_CASE("EHSS geometry is independent of Lennard-Jones sigma", "[geometry_utils][unit][ssot]") {
+    Molecule molecule;
+    molecule.name = "Carbon";
+    molecule.atoms = {{"C", Vec3{0.0, 0.0, 0.0}, 12.0, 1.0, 1.0e-10, 0.01}};
+
+    const auto first = convert_molecule_to_geometry(molecule, false);
+    molecule.atoms[0].LJ_sigma_m = 9.0e-10;
+    const auto second = convert_molecule_to_geometry(molecule, false);
+
+    REQUIRE_THAT(first.second[0], Catch::Matchers::WithinAbs(1.70e-10, 1e-13));
+    REQUIRE(first.second == second.second);
+}
+
+TEST_CASE("Unsupported EHSS element never falls back in geometry-map setup", "[geometry_utils][unit][safety]") {
+    TempMoleculeDir temp;
+    temp.create_unsupported_atom_file();
+    REQUIRE_THROWS_WITH(
+        load_geometry_map({"Fe"}, temp.get_path_string(), false),
+        Catch::Matchers::ContainsSubstring("outside the 44-element Mantina 2009")
+    );
 }

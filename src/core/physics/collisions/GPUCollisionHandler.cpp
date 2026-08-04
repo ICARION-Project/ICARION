@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include "GPUCollisionHandler.h"
 #include "core/log/Logger.h"
+#include "utils/vdw_radii.h"
 
 namespace ICARION::physics {
 
@@ -92,6 +93,21 @@ bool GPUCollisionHandler::handle_batch(core::IonEnsemble& ensemble,
     if (ion_indices.empty()) {
         return true;
     }
+    const config::EnvironmentConfig* collision_env = &env;
+    config::EnvironmentConfig ehss_env;
+    if (model_name_ == "EHSS") {
+        if (!env.gas_mixture.empty()) {
+            throw UnsupportedEhssParameterError(
+                "EHSS v1.0.2 additive Mantina geometry does not support gas mixtures; "
+                "configure one supported monatomic buffer gas"
+            );
+        }
+        ehss_env = env;
+        ehss_env.gas_radius_m =
+            get_ehss_additive_vdw_buffer_gas_radius_m(env.gas_species);
+        collision_env = &ehss_env;
+    }
+    (void)collision_env;
 
 #ifdef ICARION_USE_GPU
     if (!supports_batch() || ion_indices.size() < threshold_) {
@@ -104,7 +120,7 @@ bool GPUCollisionHandler::handle_batch(core::IonEnsemble& ensemble,
         ions.push_back(ensemble.ion_state(idx));
     }
 
-    if (!gpu_helper_->process_collisions_batch(ions, dt, env)) {
+    if (!gpu_helper_->process_collisions_batch(ions, dt, *collision_env)) {
         if (!logging_enabled_) {
             log::Logger::main()->warn(
                 "GPUCollisionHandler: GPU batch failed for {} – fallback to CPU",

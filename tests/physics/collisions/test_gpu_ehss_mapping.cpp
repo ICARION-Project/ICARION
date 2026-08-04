@@ -8,6 +8,7 @@
 #include "core/types/IonState.h"
 #include "core/config/types/EnvironmentConfig.h"
 #include "utils/constants.h"
+#include "utils/vdw_radii.h"
 #include <vector>
 #include <stdexcept>
 #include <iostream>
@@ -31,7 +32,7 @@ int main() {
     // Two-species geometry map: A and B
     icarion::gpu::GPUCollisionHelper::GeometryMap geom;
     std::vector<Vec3> positions = {Vec3{0.0, 0.0, 0.0}};
-    std::vector<double> radii = {1e-10};
+    std::vector<double> radii = {get_ehss_additive_vdw_ion_radius_m("C")};
     geom["A"] = {positions, radii};
     geom["B"] = {positions, radii};
     helper->set_geometry(geom);
@@ -46,7 +47,7 @@ int main() {
     comp.mole_fraction = 1.0;
     comp.density_m3 = 2.5e25;
     comp.mass_kg = MOLAR_MASS_HE_KG;
-    comp.radius_m = 1.4e-10;
+    comp.radius_m = get_ehss_additive_vdw_buffer_gas_radius_m("He");
     comp.participates_in_collisions = true;
 
     // Ions belonging to species B to exercise non-zero species index

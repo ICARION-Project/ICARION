@@ -10,6 +10,7 @@
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
 #include "utils/constants.h"
+#include "utils/vdw_radii.h"
 #include <vector>
 #include <cmath>
 #include <stdexcept>
@@ -30,7 +31,7 @@ int main() {
     // Geometry: single-sphere placeholder (acts close to HSS)
     GeometryMap geom;
     std::vector<Vec3> pos = {Vec3{0.0, 0.0, 0.0}};
-    std::vector<double> radii = {1.5e-10};
+    std::vector<double> radii = {get_ehss_additive_vdw_ion_radius_m("C")};
     geom["A"] = {pos, radii};
 
     // Environment (He buffer)
@@ -38,7 +39,7 @@ int main() {
     env.temperature_K = 300.0;
     env.pressure_Pa = 101325.0;
     env.gas_mass_kg = MOLAR_MASS_HE_KG;
-    env.gas_radius_m = 1.4e-10;
+    env.gas_radius_m = get_ehss_additive_vdw_buffer_gas_radius_m("He");
     env.particle_density_m_3 = env.pressure_Pa / (BOLTZMANN_CONSTANT * env.temperature_K);
 
     // Ion ensemble

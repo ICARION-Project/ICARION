@@ -132,6 +132,14 @@ struct EnvironmentConfig {
                     comp.mass_kg = MOLAR_MASS_NE_KG;
                     comp.radius_m = RADIUS_NE_M;
                     comp.polarizability_m3_derived = POLARIZABILITY_NE_SI;
+                } else if (comp.species == "Kr") {
+                    comp.mass_kg = MOLAR_MASS_KR_KG;
+                    comp.radius_m = RADIUS_KR_M;
+                    comp.polarizability_m3_derived = POLARIZABILITY_KR_SI;
+                } else if (comp.species == "Xe") {
+                    comp.mass_kg = MOLAR_MASS_XE_KG;
+                    comp.radius_m = RADIUS_XE_M;
+                    comp.polarizability_m3_derived = POLARIZABILITY_XE_SI;
                 } else if (comp.species == "H2O") {
                     comp.mass_kg = MOLAR_MASS_H2O_KG;
                     comp.radius_m = RADIUS_H2O_M;
@@ -190,6 +198,14 @@ struct EnvironmentConfig {
             gas_mass_kg = MOLAR_MASS_NE_KG;
             gas_radius_m = RADIUS_NE_M;
             gas_polarizability_m3 = POLARIZABILITY_NE_SI;
+        } else if (gas_species == "Kr") {
+            gas_mass_kg = MOLAR_MASS_KR_KG;
+            gas_radius_m = RADIUS_KR_M;
+            gas_polarizability_m3 = POLARIZABILITY_KR_SI;
+        } else if (gas_species == "Xe") {
+            gas_mass_kg = MOLAR_MASS_XE_KG;
+            gas_radius_m = RADIUS_XE_M;
+            gas_polarizability_m3 = POLARIZABILITY_XE_SI;
         } else if (gas_species == "Air") {
             // Approximate as mean of N2, O2, Ar
             gas_mass_kg = 0.78084 * MOLAR_MASS_N2_KG +

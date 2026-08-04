@@ -47,6 +47,7 @@ add_test(
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_ehss_precompute_radius.py
             $<TARGET_FILE:ehss_samples_precompute>
+            $<TARGET_FILE:ccs_precompute>
 )
 
 # Species and Reaction loader smoke tests

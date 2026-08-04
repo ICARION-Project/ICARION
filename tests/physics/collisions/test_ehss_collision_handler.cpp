@@ -67,7 +67,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][the
     EnvironmentConfig env;
     env.temperature_K = T_K;
     env.pressure_Pa = 2000.0;
-    env.gas_species = "N2";
+    env.gas_species = "He";
     env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
     env.compute_derived_properties();
     
@@ -153,7 +153,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization from high energy", "[collision][
     EnvironmentConfig env;
     env.temperature_K = T_K;
     env.pressure_Pa = 2000.0;
-    env.gas_species = "N2";
+    env.gas_species = "He";
     env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
     env.compute_derived_properties();
     

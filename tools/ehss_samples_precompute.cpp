@@ -15,6 +15,7 @@
 #include <filesystem>
 
 #include "utils/constants.h"
+#include "utils/vdw_radii.h"
 #include "core/io/moleculeLoader.h"
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/physics/collisions/core/CollisionGeometry.h"
@@ -62,15 +63,15 @@ bool parse_args(int argc, char** argv, Options& opt) {
 }
 
 std::vector<std::pair<std::string, double>> gas_radii() {
-    return {
-        {"He", RADIUS_HE_M},
-        {"Ar", RADIUS_AR_M},
-        {"CO2", RADIUS_CO2_M},
-        {"Ne", RADIUS_NE_M},
-        {"N2", RADIUS_N2_M},
-        {"O2", RADIUS_O2_M},
-        {"H2O", RADIUS_H2O_M}
-    };
+    std::vector<std::pair<std::string, double>> result;
+    result.reserve(EHSS_SUPPORTED_MONATOMIC_BUFFER_GASES.size());
+    for (const auto gas : EHSS_SUPPORTED_MONATOMIC_BUFFER_GASES) {
+        const std::string gas_name(gas);
+        result.emplace_back(
+            gas_name, get_ehss_additive_vdw_buffer_gas_radius_m(gas_name)
+        );
+    }
+    return result;
 }
 
 void quaternion_to_rotation(double w, double x, double y, double z, double R[3][3]) {
@@ -273,6 +274,18 @@ int main(int argc, char** argv) {
     out["n_orientations"] = opt.n_orientations;
     out["n_samples_per_orientation"] = opt.n_samples;
     out["method"] = "projection_union_monte_carlo";
+    out["parameter_set_id"] = std::string(EHSS_VDW_PARAMETER_SET_ID);
+    out["paper_validation_gas"] = "He";
+    Json::Value ion_radii_json(Json::objectValue);
+    for (const auto& [element, radius_angstrom] : MANTINA2009_VDW_RADII_ANGSTROM) {
+        ion_radii_json[std::string(element)] = radius_angstrom * 1e-10;
+    }
+    out["ion_radii_m"] = ion_radii_json;
+    Json::Value gas_radii_json(Json::objectValue);
+    for (const auto& [gas, radius_m] : gases) {
+        gas_radii_json[gas] = radius_m;
+    }
+    out["buffer_gas_radii_m"] = gas_radii_json;
 
     Json::Value orient_json(Json::arrayValue);
     for (const auto& q : orientations_quat) {

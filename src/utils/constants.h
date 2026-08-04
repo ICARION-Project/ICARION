@@ -34,6 +34,8 @@ inline constexpr double MOLAR_MASS_HE_KG = 4.002602 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_AR_KG = 39.948 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_CO2_KG = 44.0095 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_NE_KG = 20.1797 * AMU_TO_KG;
+inline constexpr double MOLAR_MASS_KR_KG = 83.798 * AMU_TO_KG;
+inline constexpr double MOLAR_MASS_XE_KG = 131.293 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_N2_KG = 28.0134 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_O2_KG = 31.9988 * AMU_TO_KG;
 inline constexpr double MOLAR_MASS_H2O_KG = 18.01528 * AMU_TO_KG;
@@ -43,14 +45,18 @@ inline constexpr double POLARIZABILITY_HE_SI = 0.195e-30;  //DOI: 10.1088/0953-4
 inline constexpr double POLARIZABILITY_AR_SI = 1.596e-30;  //DOI: 10.1088/0953-4075/43/20/202001
 inline constexpr double POLARIZABILITY_CO2_SI = 2.612e-30; //DOI: 10.1063/1.45874
 inline constexpr double POLARIZABILITY_NE_SI = 0.352e-30;  //DOI: 10.1088/0953-4075/43/20/202001
+inline constexpr double POLARIZABILITY_KR_SI = 2.484e-30;  //DOI: 10.1088/0953-4075/43/20/202001
+inline constexpr double POLARIZABILITY_XE_SI = 4.044e-30;  //DOI: 10.1088/0953-4075/43/20/202001
 inline constexpr double POLARIZABILITY_N2_SI = 1.74e-30;   //DOI: 10.1063/1.431821
 inline constexpr double POLARIZABILITY_O2_SI = 1.567e-30;  //DOI: 10.1098/rspa.1966.0244
 inline constexpr double POLARIZABILITY_H2O_SI = 1.45e-30;  // Approximate
 
 // Monatomic neutral radii: compatibility aliases to the VdW-radius SSOT.
-inline constexpr double RADIUS_HE_M = VDW_RADIUS_HE_ANGSTROM * 1e-10;
-inline constexpr double RADIUS_AR_M = VDW_RADIUS_AR_ANGSTROM * 1e-10;
-inline constexpr double RADIUS_NE_M = VDW_RADIUS_NE_ANGSTROM * 1e-10;
+inline constexpr double RADIUS_HE_M = get_mantina2009_vdw_radius_m("He");
+inline constexpr double RADIUS_AR_M = get_mantina2009_vdw_radius_m("Ar");
+inline constexpr double RADIUS_NE_M = get_mantina2009_vdw_radius_m("Ne");
+inline constexpr double RADIUS_KR_M = get_mantina2009_vdw_radius_m("Kr");
+inline constexpr double RADIUS_XE_M = get_mantina2009_vdw_radius_m("Xe");
 
 // Effective molecular gas radii derived from literature kinetic diameters or
 // approximate molecular collision dimensions (meters).

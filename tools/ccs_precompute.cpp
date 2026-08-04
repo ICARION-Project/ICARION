@@ -22,6 +22,7 @@
 #include <filesystem>
 
 #include "utils/constants.h"
+#include "utils/vdw_radii.h"
 #include "core/types/CollisionTypes.h"
 #include "core/physics/collisions/core/CollisionGeometry.h"
 #include "core/io/moleculeLoader.h"
@@ -30,8 +31,9 @@
 
 namespace {
 
-// Gas radii (matching utils/constants.h)
-std::unordered_map<std::string, double> gas_radius_m = {
+// Legacy HSS effective gas radii. These include molecular kinetic-diameter
+// approximations and are deliberately not used by EHSS geometry.
+const std::unordered_map<std::string, double> HSS_EFFECTIVE_GAS_RADII_M = {
     {"He", RADIUS_HE_M},
     {"Ar", RADIUS_AR_M},
     {"CO2", RADIUS_CO2_M},
@@ -42,9 +44,10 @@ std::unordered_map<std::string, double> gas_radius_m = {
 };
 
 double derive_sigma_for_gas(double sigma_ref_m2, const std::string& gas_ref, const std::string& gas_target) {
-    auto it_ref = gas_radius_m.find(gas_ref);
-    auto it_tgt = gas_radius_m.find(gas_target);
-    if (it_ref == gas_radius_m.end() || it_tgt == gas_radius_m.end()) {
+    auto it_ref = HSS_EFFECTIVE_GAS_RADII_M.find(gas_ref);
+    auto it_tgt = HSS_EFFECTIVE_GAS_RADII_M.find(gas_target);
+    if (it_ref == HSS_EFFECTIVE_GAS_RADII_M.end() ||
+        it_tgt == HSS_EFFECTIVE_GAS_RADII_M.end()) {
         return 0.0;
     }
     double r_ref = it_ref->second;
@@ -151,6 +154,14 @@ int main(int argc, char** argv) {
                   << "[--model HSS|EHSS] [--override] [--n-orientations 300]\n";
         return 1;
     }
+    if (model == "EHSS") {
+        try {
+            (void)get_ehss_additive_vdw_buffer_gas_radius_m(ref_gas);
+        } catch (const UnsupportedEhssParameterError& e) {
+            std::cerr << "ccs_precompute: " << e.what() << "\n";
+            return 1;
+        }
+    }
 
     Json::Value root;
     {
@@ -192,7 +203,7 @@ int main(int argc, char** argv) {
         Json::Value ccs_ehss_map(Json::objectValue);
 
         // HSS approximation: kinetic diameter mapping
-        for (const auto& g : gas_radius_m) {
+        for (const auto& g : HSS_EFFECTIVE_GAS_RADII_M) {
             double sigma = derive_sigma_for_gas(sigma_ref_m2, ref_gas, g.first);
             if (sigma > 0.0) {
                 ccs_map[g.first] = sigma * M2_TO_A2;
@@ -213,12 +224,19 @@ int main(int argc, char** argv) {
                 try {
                     auto molecule = ICARION::io::load_molecule(abs_geom.string());
                     auto geom = ICARION::physics::convert_molecule_to_geometry(molecule, true);
-                    for (const auto& g : gas_radius_m) {
-                        double area = compute_oapa_ccs(geom.first, geom.second, g.second, n_orientations);
-                        ccs_ehss_map[g.first] = area * M2_TO_A2;
+                    for (const auto gas : EHSS_SUPPORTED_MONATOMIC_BUFFER_GASES) {
+                        const std::string gas_name(gas);
+                        const double gas_radius =
+                            get_ehss_additive_vdw_buffer_gas_radius_m(gas_name);
+                        double area = compute_oapa_ccs(
+                            geom.first, geom.second, gas_radius, n_orientations
+                        );
+                        ccs_ehss_map[gas_name] = area * M2_TO_A2;
                     }
                 } catch (const std::exception& e) {
-                    std::cerr << "Warning: failed to load geometry for " << sid << ": " << e.what() << "\n";
+                    std::cerr << "ccs_precompute: failed EHSS geometry setup for "
+                              << sid << ": " << e.what() << "\n";
+                    return 1;
                 }
             }
         }

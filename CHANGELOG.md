@@ -6,10 +6,13 @@ All notable changes to this project follow [Semantic Versioning](https://semver.
 
 ### Fixed
 
-- Consolidated the monatomic neutral hard-sphere radii used by geometry-resolved
-  hard-sphere precomputation and runtime collision handling into a single documented
-  source. He, Ne, and Ar use literature van der Waals radii of 1.40, 1.54, and 1.88 Å,
-  respectively. No collision algorithms or public configuration identifiers changed.
+- Defined EHSS hard-sphere geometry with the complete 44-element main-group van der
+  Waals radius set from Mantina et al. (2009), Table 12. Ion atoms no longer reinterpret
+  molecular Lennard-Jones sigma as a hard-sphere diameter. Additive geometry supports
+  He, Ne, Ar, Kr, and Xe; molecular buffer gases are rejected until rigid multi-site
+  neutral geometry is implemented. The scattering algorithm and legacy `"ehss"`
+  identifier are unchanged. This geometric parameterization is not fitted to MobCal or
+  mobility data and includes no v1.1.x interaction-potential functionality.
 - Regenerated the EHSS orientation samples for H3O+, protonated pentanal, and protonated
   2,6-di-tert-butylpyridine with the consolidated radii.
 

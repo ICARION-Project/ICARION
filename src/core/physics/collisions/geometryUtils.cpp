@@ -54,6 +54,10 @@ GeometryMap load_geometry_map(
                 geometry_map[species_id] = GeometryData{{}, {}};
             }
             
+        } catch (const UnsupportedEhssParameterError&) {
+            // Unsupported chemical parameterizations must never degrade to the
+            // legacy empty-geometry/CCS fallback, even in non-strict mode.
+            throw;
         } catch (const std::exception& e) {
             std::string msg = "Failed to load geometry for species '" + species_id + 
                             "': " + std::string(e.what());

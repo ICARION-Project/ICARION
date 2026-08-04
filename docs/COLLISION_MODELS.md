@@ -106,6 +106,22 @@ config::CollisionModel::EHSS
 - Does not account for inelastic collisions
 - GPU helper supports HSS/EHSS batch collisions; dispatch uses active-ion threshold (default 5000).
 
+**v1.0.2 maintenance parameterization**
+- Parameter-set ID: `additive_mantina2009_vdw_v1`.
+- The complete 44-element main-group set is from Mantina et al., J. Phys. Chem. A
+  2009, 113, 5806-5812, Table 12, DOI `10.1021/jp8111556`.
+- Ion spheres use Mantina van der Waals radii selected by element symbol; molecular
+  `LJ_sigma_angstrom` values remain Lennard-Jones interaction parameters and do not
+  define EHSS geometry.
+- Contact distances are additive: `d(X,G) = r_vdW(X) + r_vdW(G)`.
+- He, Ne, Ar, Kr, and Xe are supported as monatomic buffer gases. Rn is not enabled.
+- N2, O2, CO2, H2O, gas mixtures, and elements outside the Mantina table fail clearly;
+  molecular gases require a future rigid multi-site neutral geometry.
+- Paper validation and production remain He-only; other monatomic gases have technical
+  geometric support but no ion-mobility validation claim.
+- This transparent geometric parameterization is not fitted to MobCal collision
+  integrals or ion-mobility data. The public configuration identifier remains `EHSS`.
+
 **Optional orientation-sampled mode**
 - Provide `EHSS_samples_file` in the species database to sample orientation-dependent
   projection areas per collision. The sampled orientation is reused in the EHSS

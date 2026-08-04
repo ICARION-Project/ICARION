@@ -3,6 +3,9 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <atomic>
+#include <thread>
 
 #include "core/physics/collisions/HSSCollisionHandler.h"
 #include "core/config/types/EnvironmentConfig.h"
@@ -58,7 +61,7 @@ TEST_CASE("EHSS throws on missing geometry", "[collision][ehss][safety]") {
     REQUIRE_THROWS(physics::EHSSCollisionHandler(empty_geom, false, nullptr));
 }
 
-TEST_CASE("EHSS uses CCS_EHSS map in mixture", "[collision][ehss][multigas]") {
+TEST_CASE("EHSS v1.0.2 rejects gas mixtures", "[collision][ehss][safety]") {
     config::SpeciesDatabase db;
     config::SpeciesProperties sp;
     sp.id = "X+";
@@ -91,21 +94,13 @@ TEST_CASE("EHSS uses CCS_EHSS map in mixture", "[collision][ehss][multigas]") {
     };
     env.compute_derived_properties();
 
-    int collisions = 0;
-    const int trials = 400;
-    for (int i = 0; i < trials; ++i) {
-        IonState ion_copy = ion;
-        bool collided = run_collision(handler, ion_copy, 1e-7, rng, env);
-        if (collided) {
-            ++collisions;
-        }
-    }
-    // Simple sanity: at least some collisions occurred
-    REQUIRE(collisions > 0);
+    REQUIRE_THROWS_WITH(
+        run_collision(handler, ion, 1e-7, rng, env),
+        Catch::Matchers::ContainsSubstring("does not support gas mixtures")
+    );
 }
 
-TEST_CASE("EHSS missing CCS in mixture falls back to geometry", "[collision][ehss][safety]") {
-    // Provide geometry but no CCS_EHSS map; should use geometry CCS (no throw)
+TEST_CASE("EHSS v1.0.2 rejects non-He buffer gas", "[collision][ehss][safety]") {
     physics::GeometryMap geom;
     physics::GeometryData gd;
     gd.first.push_back(Vec3{0, 0, 0});
@@ -125,10 +120,39 @@ TEST_CASE("EHSS missing CCS in mixture falls back to geometry", "[collision][ehs
     config::EnvironmentConfig env;
     env.pressure_Pa = 100.0;
     env.temperature_K = 300.0;
-    env.gas_mixture = {{"N2", 1.0, -1.0, -1.0}};
+    env.gas_species = "N2";
     env.compute_derived_properties();
 
-    REQUIRE_NOTHROW(run_collision(handler, ion, 1e-7, rng, env));
+    REQUIRE_THROWS_WITH(
+        run_collision(handler, ion, 1e-7, rng, env),
+        Catch::Matchers::ContainsSubstring("require a future rigid multi-site neutral geometry")
+    );
+}
+
+TEST_CASE("EHSS runtime accepts supported monatomic gases", "[collision][ehss][ssot]") {
+    physics::GeometryMap geom;
+    geom["C+"] = physics::GeometryData{
+        {Vec3{0, 0, 0}},
+        {get_ehss_additive_vdw_ion_radius_m("C")}
+    };
+    physics::EHSSCollisionHandler handler(geom, false, nullptr);
+    PhysicsRng rng(9);
+
+    for (const auto gas : {"He", "Ne", "Ar", "Kr", "Xe"}) {
+        IonState ion;
+        ion.species_id = "C+";
+        ion.mass_kg = 12.0 * AMU_TO_KG;
+        ion.ion_charge_C = ELEM_CHARGE_C;
+        ion.CCS_m2 = 1.0e-18;
+        ion.vel = Vec3{500.0, 0.0, 0.0};
+
+        config::EnvironmentConfig env;
+        env.pressure_Pa = 100.0;
+        env.temperature_K = 300.0;
+        env.gas_species = gas;
+        env.compute_derived_properties();
+        REQUIRE_NOTHROW(run_collision(handler, ion, 0.0, rng, env));
+    }
 }
 
 }  // namespace

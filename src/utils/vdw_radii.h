@@ -7,6 +7,10 @@
 #include <string>
 #include <stdexcept>
 
+inline constexpr double VDW_RADIUS_HE_ANGSTROM = 1.40;
+inline constexpr double VDW_RADIUS_NE_ANGSTROM = 1.54;
+inline constexpr double VDW_RADIUS_AR_ANGSTROM = 1.88;
+
 /**
  * @brief Van der Waals radii in Angstroms (Å)
  * 
@@ -14,7 +18,7 @@
  * For EHSS hard-sphere collisions, these represent effective
  * atomic collision radii.
  */
-static const std::unordered_map<std::string, double> VDW_RADII_ANGSTROM = {
+inline const std::unordered_map<std::string, double> VDW_RADII_ANGSTROM = {
     // Group 1: Alkali metals
     {"H",  1.20},  // Hydrogen
     {"Li", 1.82},  // Lithium
@@ -63,9 +67,9 @@ static const std::unordered_map<std::string, double> VDW_RADII_ANGSTROM = {
     {"I",  1.98},  // Iodine
     
     // Noble gases
-    {"He", 1.40},  // Helium
-    {"Ne", 1.54},  // Neon
-    {"Ar", 1.88},  // Argon
+    {"He", VDW_RADIUS_HE_ANGSTROM},  // Helium
+    {"Ne", VDW_RADIUS_NE_ANGSTROM},  // Neon
+    {"Ar", VDW_RADIUS_AR_ANGSTROM},  // Argon
     {"Kr", 2.02},  // Krypton
     {"Xe", 2.16},  // Xenon
     
@@ -116,7 +120,7 @@ inline double get_vdw_radius_m(const std::string& element_symbol) {
  * @param lj_sigma_m Lennard-Jones sigma parameter in meters (fallback)
  * @return Van der Waals radius in meters
  */
-inline double get_vdw_radius_m_with_fallback(const std::string& element_symbol, 
+inline double get_vdw_radius_m_with_fallback(const std::string&,
                                               double lj_sigma_m) {
     // Use historical approximation: 0.5 * LJ sigma as primary radius
     // (Some workflows prefer half the LJ sigma over lookup VdW values.)

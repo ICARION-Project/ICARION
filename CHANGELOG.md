@@ -2,6 +2,17 @@
 
 All notable changes to this project follow [Semantic Versioning](https://semver.org/) and are documented in this file.
 
+## [1.0.2] - 2026-08-04
+
+### Fixed
+
+- Consolidated the monatomic neutral hard-sphere radii used by geometry-resolved
+  hard-sphere precomputation and runtime collision handling into a single documented
+  source. He, Ne, and Ar use literature van der Waals radii of 1.40, 1.54, and 1.88 Å,
+  respectively. No collision algorithms or public configuration identifiers changed.
+- Regenerated the EHSS orientation samples for H3O+, protonated pentanal, and protonated
+  2,6-di-tert-butylpyridine with the consolidated radii.
+
 ## [1.0.1] - 2026-06-02
 
 ### Fixed

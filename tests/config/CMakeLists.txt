@@ -23,6 +23,32 @@ set_tests_properties(ConfigLoader PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
+add_executable(test_neutral_gas_radii
+    test_neutral_gas_radii.cpp
+)
+
+target_link_libraries(test_neutral_gas_radii
+    PRIVATE
+        icarion_core
+        Catch2::Catch2WithMain
+)
+
+target_include_directories(test_neutral_gas_radii
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/include
+)
+
+add_test(NAME NeutralGasRadiiSSOT COMMAND test_neutral_gas_radii)
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(
+    NAME EHSSPrecomputeNeutralRadius
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_ehss_precompute_radius.py
+            $<TARGET_FILE:ehss_samples_precompute>
+)
+
 # Species and Reaction loader smoke tests
 add_executable(test_species_loader_smoke
     test_species_loader.cpp

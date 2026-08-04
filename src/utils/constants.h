@@ -4,6 +4,8 @@
 #ifndef CONSTANTS_H
 #define CONSTANTS_H
 
+#include "utils/vdw_radii.h"
+
 // Define M_PI if it's not already defined.
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -45,11 +47,14 @@ inline constexpr double POLARIZABILITY_N2_SI = 1.74e-30;   //DOI: 10.1063/1.4318
 inline constexpr double POLARIZABILITY_O2_SI = 1.567e-30;  //DOI: 10.1098/rspa.1966.0244
 inline constexpr double POLARIZABILITY_H2O_SI = 1.45e-30;  // Approximate
 
-// Hard-sphere radii for EHSS collision model (meters)
-inline constexpr double RADIUS_HE_M = 1.3e-10;   //ISBN 0470029048
-inline constexpr double RADIUS_AR_M = 1.70e-10;  //ISBN 0471099856
+// Monatomic neutral radii: compatibility aliases to the VdW-radius SSOT.
+inline constexpr double RADIUS_HE_M = VDW_RADIUS_HE_ANGSTROM * 1e-10;
+inline constexpr double RADIUS_AR_M = VDW_RADIUS_AR_ANGSTROM * 1e-10;
+inline constexpr double RADIUS_NE_M = VDW_RADIUS_NE_ANGSTROM * 1e-10;
+
+// Effective molecular gas radii derived from literature kinetic diameters or
+// approximate molecular collision dimensions (meters).
 inline constexpr double RADIUS_CO2_M = 1.65e-10; //ISBN 3319010956
-inline constexpr double RADIUS_NE_M = 1.38e-10;  //ISBN 0471099856
 inline constexpr double RADIUS_N2_M = 1.82e-10;  //ISBN 3319010956
 inline constexpr double RADIUS_O2_M = 1.73e-10;  //ISBN 3319010956
 inline constexpr double RADIUS_H2O_M = 1.58e-10; // Approximate

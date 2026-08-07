@@ -33,8 +33,19 @@ IonState make_ion(double vx, double vy, double vz, double mass_amu = 100.0, doub
 }
 
 template <typename ForceType>
-Vec3 compute_force(const ForceType& force, const IonState& ion, ForceContext ctx, double t = 0.0) {
+Vec3 compute_force(const ForceType& force, const IonState& ion, ForceContext ctx,
+                   double t = 0.0,
+                   const ICARION::config::EnvironmentConfig* env = nullptr) {
     ICARION::core::IonEnsemble ens = ICARION::core::IonEnsemble::from_legacy({ion});
+    if (env) {
+        ens.update_domain_cache(
+            0,
+            ion.current_domain_index,
+            env->temperature_K,
+            env->particle_density_m_3,
+            env->gas_mass_kg
+        );
+    }
     ctx.ion_ensemble = &ens;
     ctx.ion_index = 0;
     return force.compute(ens, 0, t, ctx);
@@ -208,7 +219,7 @@ TEST_CASE("DampingForce - Friction model (mobility-based)", "[forces][damping]")
     SECTION("Force opposes velocity") {
         IonState ion = make_ion(1000, 0, 0);  // v_x = 1 km/s, m = 100 Da
         ion.reduced_mobility_cm2_Vs = 2.0;  // Need mobility for Friction model
-        Vec3 F = compute_force(force, ion, ctx);
+        Vec3 F = compute_force(force, ion, ctx, 0.0, &env);
         
         // F = -γ·m·v [N] where γ = q/(K·m)
         // K = K₀ · (n/n₀) where n = gas_density, n₀ = LOSCHMIDT_CONSTANT
@@ -226,9 +237,11 @@ TEST_CASE("DampingForce - Friction model (mobility-based)", "[forces][damping]")
     SECTION("Force proportional to velocity") {
         IonState ion1 = make_ion(500, 0, 0);
         IonState ion2 = make_ion(1000, 0, 0);
+        ion1.reduced_mobility_cm2_Vs = 2.0;
+        ion2.reduced_mobility_cm2_Vs = 2.0;
         
-        Vec3 F1 = compute_force(force, ion1, ctx);
-        Vec3 F2 = compute_force(force, ion2, ctx);
+        Vec3 F1 = compute_force(force, ion1, ctx, 0.0, &env);
+        Vec3 F2 = compute_force(force, ion2, ctx, 0.0, &env);
         
         // F2 should be twice F1 (F = -γ·m·v, so F ∝ v)
         REQUIRE(F2.x == Approx(2.0 * F1.x));
@@ -236,7 +249,7 @@ TEST_CASE("DampingForce - Friction model (mobility-based)", "[forces][damping]")
     
     SECTION("Stationary ion: zero force") {
         IonState ion = make_ion(0, 0, 0);
-        Vec3 F = compute_force(force, ion, ctx);
+        Vec3 F = compute_force(force, ion, ctx, 0.0, &env);
         
         REQUIRE(F.x == Approx(0.0).margin(1e-25));
         REQUIRE(F.y == Approx(0.0).margin(1e-25));
@@ -263,7 +276,7 @@ TEST_CASE("DampingForce - HardSphere model (deterministic)", "[forces][damping]"
         IonState ion = make_ion(1000, 0, 0);  // v_x = 1 km/s
         ion.CCS_m2 = 1e-18;  // 100 Ų
 
-        Vec3 F = compute_force(force, ion, ctx);
+        Vec3 F = compute_force(force, ion, ctx, 0.0, &env);
         
         // F = -γ·m·v where γ = n·σ·v_th·m_reduced/m_ion
         // Should be negative (opposes motion) and deterministic
@@ -272,7 +285,7 @@ TEST_CASE("DampingForce - HardSphere model (deterministic)", "[forces][damping]"
         REQUIRE(F.z == Approx(0.0).margin(1e-25));
         
         // Check determinism: repeated calls give same result
-        Vec3 F2 = compute_force(force, ion, ctx);
+        Vec3 F2 = compute_force(force, ion, ctx, 0.0, &env);
         REQUIRE(F2.x == Approx(F.x));
     }
     
@@ -280,10 +293,10 @@ TEST_CASE("DampingForce - HardSphere model (deterministic)", "[forces][damping]"
         IonState ion = make_ion(500, 0, 0);
         ion.CCS_m2 = 1e-18;  // 100 Ų
         
-        Vec3 F1 = compute_force(force, ion, ctx);
+        Vec3 F1 = compute_force(force, ion, ctx, 0.0, &env);
         
         ion.vel.x = 1000.0;  // Double velocity
-        Vec3 F2 = compute_force(force, ion, ctx);
+        Vec3 F2 = compute_force(force, ion, ctx, 0.0, &env);
         
         // F ∝ v (F = -γ·m·v with constant γ)
         REQUIRE(F2.x == Approx(2.0 * F1.x));
@@ -335,7 +348,7 @@ TEST_CASE("Combined Magnetic + Damping", "[forces][combined]") {
     ion.reduced_mobility_cm2_Vs = 2.0;  // Need mobility
     
     Vec3 F_mag = compute_force(mag_force, ion, ctx);
-    Vec3 F_damp = compute_force(damp_force, ion, ctx);
+    Vec3 F_damp = compute_force(damp_force, ion, ctx, 0.0, &env);
     Vec3 F_total = F_mag + F_damp;
     
     SECTION("Magnetic force perpendicular to velocity") {

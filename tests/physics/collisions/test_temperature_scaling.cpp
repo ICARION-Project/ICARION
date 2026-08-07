@@ -81,7 +81,7 @@ TEST_CASE("Temperature scaling: Does equilibrium scale with T_gas?", "[collision
         EnvironmentConfig env;
         env.temperature_K = T_K;
         env.pressure_Pa = 5000.0;  // Moderate pressure for fast equilibration
-        env.gas_species = "N2";
+        env.gas_species = "He";
         env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
         env.compute_derived_properties();
         
@@ -185,7 +185,7 @@ TEST_CASE("Temperature scaling: Low energy start", "[collision][thermalization][
         EnvironmentConfig env;
         env.temperature_K = T_K;
         env.pressure_Pa = 5000.0;
-        env.gas_species = "N2";
+        env.gas_species = "He";
         env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
         env.compute_derived_properties();
         
@@ -241,4 +241,29 @@ TEST_CASE("Temperature scaling: Low energy start", "[collision][thermalization][
     std::cout << "LOW energy start: Mean ratio = " << mean_ratio << " ± " << std_dev << "\n";
     
     REQUIRE(std_dev / mean_ratio < 0.10);
+}
+
+TEST_CASE("EHSS rejects molecular buffer gases in v1.0.2",
+          "[collision][ehss][molecular-gas]") {
+    GeometryMap geometry = load_h3o_geometry();
+    EHSSCollisionHandler handler(geometry, false);
+
+    EnvironmentConfig env;
+    env.temperature_K = 300.0;
+    env.pressure_Pa = 5000.0;
+    env.gas_species = "N2";
+    env.compute_derived_properties();
+
+    IonState ion;
+    ion.species_id = "H3O+";
+    ion.mass_kg = 19.0 * AMU_TO_KG;
+    ion.ion_charge_C = ELEM_CHARGE_C;
+    ion.CCS_m2 = 24.9 * ANGSTROM2_TO_M2;
+    ion.vel = Vec3{1000.0, 0.0, 0.0};
+
+    PhysicsRng rng(42);
+    REQUIRE_THROWS_AS(
+        run_collision(handler, ion, 1e-8, rng, env),
+        UnsupportedEhssParameterError
+    );
 }

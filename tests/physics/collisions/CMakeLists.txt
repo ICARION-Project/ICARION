@@ -109,6 +109,18 @@ target_include_directories(test_geometry_utils PRIVATE
 )
 add_test(NAME GeometryUtils COMMAND test_geometry_utils)
 
+# GR-HSS vdW parameter-set resolution, canonicalization, and config parsing
+add_executable(test_gr_hss_vdw_parameter_set test_gr_hss_vdw_parameter_set.cpp)
+target_link_libraries(test_gr_hss_vdw_parameter_set PRIVATE
+    icarion_core
+    Catch2::Catch2WithMain
+)
+target_include_directories(test_gr_hss_vdw_parameter_set PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include
+)
+add_test(NAME GrHssVdwParameterSet COMMAND test_gr_hss_vdw_parameter_set)
+
 # Test: Energy conservation in collision models
 add_executable(test_collision_energy_conservation test_collision_energy_conservation.cpp)
 target_link_libraries(test_collision_energy_conservation PRIVATE

@@ -7,6 +7,7 @@
 #include "../types/PhysicsConfig.h"
 #include "../conversion/EnumMapper.h"
 #include <json/json.h>
+#include <filesystem>
 
 namespace ICARION::config {
 
@@ -21,7 +22,10 @@ public:
      * @param json JSON object for physics section
      * @return PhysicsConfig Parsed configuration
      */
-    static PhysicsConfig load(const Json::Value& json);
+    static PhysicsConfig load(
+        const Json::Value& json,
+        const std::filesystem::path& base_path = ""
+    );
 };
 
 } // namespace ICARION::config

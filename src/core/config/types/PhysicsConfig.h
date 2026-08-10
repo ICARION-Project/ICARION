@@ -5,6 +5,7 @@
 #define ICARION_CONFIG_PHYSICS_CONFIG_H
 
 #include "PhysicsEnums.h"
+#include "core/physics/collisions/GrHssVdwParameterSet.h"
 #include "../validation/ValidationResult.h"
 #include <string>
 #include <stdexcept>
@@ -32,6 +33,10 @@ struct PhysicsConfig {
     bool collision_multi_event_mode = false;   ///< If true, enable multi-collision approximation via micro-subcycling inside each dt.
     int collision_max_events_per_step = 16;    ///< Legacy name: minimum micro-subcycles per dt when collision_multi_event_mode is enabled.
     int collision_subcycles_per_step = 1;      ///< If >1, split each collision application into equal micro-steps (recompute rates each micro-step)
+
+    // === GR-HSS parameterization (resolved later with active geometries) ===
+    physics::GrHssVdwParameterSetSpec gr_hss_vdw_parameter_set;
+    std::string gr_hss_neutral_geometries_file;
 
     // === InteractionPotentialModel model controls ===
     // --- Orientation mode (SSOT: ipm_orientation_mode_type) ---

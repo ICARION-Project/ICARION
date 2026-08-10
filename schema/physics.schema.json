@@ -57,6 +57,45 @@
       "description": "Split each collision application into equal micro-steps and recompute collision rates after each micro-step. collision_multi_event_mode enforces at least collision_max_events_per_step subcycles. This improves collision statistics but does not relax the need for dt_s to resolve fields, gradients, momentum relaxation, walls, and domain boundaries."
     },
 
+    "gr_hss": {
+      "type": "object",
+      "description": "GR-HSS geometry and atomic vdW parameterization. Parsed independently of dispatch so configurations can be validated before model setup.",
+      "additionalProperties": false,
+      "properties": {
+        "vdw_parameter_set": {
+          "type": "object",
+          "description": "Select exactly one immutable built-in, complete custom file, or complete inline parameter set.",
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "oneOf": [
+            {
+              "required": ["builtin"],
+              "properties": {
+                "builtin": {"type": "string", "enum": ["mantina-2009"]}
+              }
+            },
+            {
+              "required": ["file"],
+              "properties": {
+                "file": {"type": "string", "minLength": 1}
+              }
+            },
+            {
+              "required": ["inline"],
+              "properties": {
+                "inline": {"$ref": "#/$defs/gr_hss_vdw_parameter_set"}
+              }
+            }
+          ]
+        },
+        "neutral_geometries_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rigid multi-site neutral geometries; required later for molecular GR-HSS gases. Relative to the simulation configuration file."
+        }
+      }
+    },
+
     "ipm_orientation_mode": {
       "type": "string",
       "enum": ["random", "fixed"],
@@ -96,6 +135,28 @@
     }
   },
   
+  "$defs": {
+    "gr_hss_vdw_parameter_set": {
+      "type": "object",
+      "required": ["format", "version", "name", "radii_A"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "icarion-vdw-parameter-set"},
+        "version": {"const": 1},
+        "name": {"type": "string", "minLength": 1},
+        "citation": {"type": "string"},
+        "radii_A": {
+          "type": "object",
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Z][a-z]?$": {"type": "number", "exclusiveMinimum": 0}
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+
   "required": ["collision_model"],
   "additionalProperties": false
 }

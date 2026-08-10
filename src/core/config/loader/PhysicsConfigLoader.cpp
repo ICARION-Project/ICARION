@@ -3,9 +3,104 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include "PhysicsConfigLoader.h"
 
+#include <filesystem>
+
 namespace ICARION::config {
 
-PhysicsConfig PhysicsConfigLoader::load(const Json::Value& json) {
+namespace {
+
+std::filesystem::path resolve_relative_path(
+    const std::string& value,
+    const std::filesystem::path& base_path
+) {
+    std::filesystem::path path(value);
+    if (path.is_absolute() || base_path.empty()) {
+        return path.lexically_normal();
+    }
+    return (base_path / path).lexically_normal();
+}
+
+void parse_gr_hss_config(
+    const Json::Value& json,
+    const std::filesystem::path& base_path,
+    PhysicsConfig& config
+) {
+    if (!json.isObject()) {
+        throw std::runtime_error("physics.gr_hss must be an object");
+    }
+    for (const auto& key : json.getMemberNames()) {
+        if (key != "vdw_parameter_set" && key != "neutral_geometries_file") {
+            throw std::runtime_error("Unknown physics.gr_hss property: " + key);
+        }
+    }
+
+    if (json.isMember("neutral_geometries_file")) {
+        if (!json["neutral_geometries_file"].isString() ||
+            json["neutral_geometries_file"].asString().empty()) {
+            throw std::runtime_error(
+                "physics.gr_hss.neutral_geometries_file must be a non-empty string");
+        }
+        config.gr_hss_neutral_geometries_file = resolve_relative_path(
+            json["neutral_geometries_file"].asString(), base_path).string();
+    }
+
+    if (!json.isMember("vdw_parameter_set")) {
+        return;
+    }
+    const auto& selection = json["vdw_parameter_set"];
+    if (!selection.isObject()) {
+        throw std::runtime_error(
+            "physics.gr_hss.vdw_parameter_set must be an object");
+    }
+    for (const auto& key : selection.getMemberNames()) {
+        if (key != "builtin" && key != "file" && key != "inline") {
+            throw std::runtime_error(
+                "Unknown physics.gr_hss.vdw_parameter_set property: " + key);
+        }
+    }
+    const int selections = static_cast<int>(selection.isMember("builtin")) +
+        static_cast<int>(selection.isMember("file")) +
+        static_cast<int>(selection.isMember("inline"));
+    if (selections != 1) {
+        throw std::runtime_error(
+            "physics.gr_hss.vdw_parameter_set requires exactly one of "
+            "'builtin', 'file', or 'inline'");
+    }
+
+    auto& spec = config.gr_hss_vdw_parameter_set;
+    if (selection.isMember("builtin")) {
+        if (!selection["builtin"].isString() ||
+            selection["builtin"].asString().empty()) {
+            throw std::runtime_error(
+                "physics.gr_hss.vdw_parameter_set.builtin must be a non-empty string");
+        }
+        spec.source = physics::GrHssVdwParameterSource::Builtin;
+        spec.builtin_id = selection["builtin"].asString();
+    } else if (selection.isMember("file")) {
+        if (!selection["file"].isString() ||
+            selection["file"].asString().empty()) {
+            throw std::runtime_error(
+                "physics.gr_hss.vdw_parameter_set.file must be a non-empty string");
+        }
+        spec.source = physics::GrHssVdwParameterSource::File;
+        spec.file = resolve_relative_path(
+            selection["file"].asString(), base_path);
+    } else {
+        if (!selection["inline"].isObject()) {
+            throw std::runtime_error(
+                "physics.gr_hss.vdw_parameter_set.inline must be an object");
+        }
+        spec.source = physics::GrHssVdwParameterSource::Inline;
+        spec.inline_document = selection["inline"];
+    }
+}
+
+} // namespace
+
+PhysicsConfig PhysicsConfigLoader::load(
+    const Json::Value& json,
+    const std::filesystem::path& base_path
+) {
     PhysicsConfig config;
     
     // Collision model (required)
@@ -40,6 +135,9 @@ PhysicsConfig PhysicsConfigLoader::load(const Json::Value& json) {
     }
     if (json.isMember("collision_subcycles_per_step") && json["collision_subcycles_per_step"].isInt()) {
         config.collision_subcycles_per_step = json["collision_subcycles_per_step"].asInt();
+    }
+    if (json.isMember("gr_hss")) {
+        parse_gr_hss_config(json["gr_hss"], base_path, config);
     }
     if (json.isMember("ipm_orientation_mode") && json["ipm_orientation_mode"].isString()) {
         config.ipm_orientation_mode_type = EnumMapper::parse_ipm_orientation_mode(json["ipm_orientation_mode"].asString());

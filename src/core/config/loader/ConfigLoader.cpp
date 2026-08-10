@@ -41,7 +41,7 @@ FullConfig ConfigLoader::load_from_json(const Json::Value& root,
     }
     
     if (root.isMember("physics")) {
-        config.physics = PhysicsConfigLoader::load(root["physics"]);
+        config.physics = PhysicsConfigLoader::load(root["physics"], base_path);
     } else {
         throw std::runtime_error("Missing required 'physics' section in config");
     }

@@ -121,6 +121,18 @@ target_include_directories(test_gr_hss_vdw_parameter_set PRIVATE
 )
 add_test(NAME GrHssVdwParameterSet COMMAND test_gr_hss_vdw_parameter_set)
 
+# Shared rigid-site ion and neutral geometry resolution for GR-HSS
+add_executable(test_rigid_site_geometry test_rigid_site_geometry.cpp)
+target_link_libraries(test_rigid_site_geometry PRIVATE
+    icarion_core
+    Catch2::Catch2WithMain
+)
+target_include_directories(test_rigid_site_geometry PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include
+)
+add_test(NAME RigidSiteGeometry COMMAND test_rigid_site_geometry)
+
 # Test: Energy conservation in collision models
 add_executable(test_collision_energy_conservation test_collision_energy_conservation.cpp)
 target_link_libraries(test_collision_energy_conservation PRIVATE

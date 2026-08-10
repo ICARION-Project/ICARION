@@ -28,6 +28,9 @@ if(Python3_EXECUTABLE)
     add_test(NAME UserAnnotationSchema
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_annotation_schema.py
                 ${CMAKE_SOURCE_DIR})
+    add_test(NAME GrHssSchemas
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_gr_hss_schemas.py
+                ${CMAKE_SOURCE_DIR})
 endif()
 
 add_executable(test_config_override

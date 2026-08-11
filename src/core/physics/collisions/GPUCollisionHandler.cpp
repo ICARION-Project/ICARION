@@ -29,7 +29,7 @@ GPUCollisionHandler::GPUCollisionHandler(
         if (gpu_context_) {
             gpu_helper_ = icarion::gpu::GPUCollisionHelper::create(
                 *gpu_context_, threshold_, model_name_, rng_seed);
-            if (gpu_helper_ && geometry_copy_ && model_name_ == "EHSS") {
+            if (gpu_helper_ && geometry_copy_ && model_name_ == "GR-HSS") {
                 gpu_helper_->set_geometry(*geometry_copy_);
             }
         }

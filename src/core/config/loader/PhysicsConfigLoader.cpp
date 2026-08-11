@@ -107,6 +107,9 @@ PhysicsConfig PhysicsConfigLoader::load(
     if (json.isMember("collision_model")) {
         std::string model_str = json["collision_model"].asString();
         config.collision_model = EnumMapper::parse_collision_model(model_str);
+        config.collision_model_input_token = model_str;
+        config.collision_model_used_legacy_alias =
+            EnumMapper::is_legacy_collision_model_alias(model_str);
     } else {
         throw std::runtime_error("Missing required 'collision_model' in physics section");
     }

@@ -372,7 +372,7 @@ Hierarchical Structure:
     total_steps         int32       Number of integration steps
     write_interval      int32       Output write interval
     integrator          string      Solver type (RK4, RK45, Boris)
-    collision_model     string      Collision model (EHSS, HSS, etc.)
+    collision_model     string      Collision model (GR-HSS, HSS, etc.)
     enable_reactions        bool        Chemical reactions enabled?
     enable_space_charge     bool        Space charge enabled?
     enable_space_charge_gpu bool        Prefer GPU space charge (if available)?
@@ -617,10 +617,11 @@ void list_collision_models() {
     std::cout << "  Langevin       - Langevin collisions (polarization)\n";
     std::cout << "  Friction       - Frictional drag\n";
     std::cout << "  HSS            - Hard sphere stochastical\n";
-    std::cout << "  EHSS           - Enhanced hard sphere statistical\n";
+    std::cout << "  GR-HSS         - Geometry-resolved single-contact hard-sphere scattering\n";
+    std::cout << "  EHSS           - Legacy input alias for GR-HSS\n";
     std::cout << "\nUsage:\n";
-    std::cout << "  In config:   \"collision_model\": \"EHSS\"\n";
-    std::cout << "  Via CLI:     --set physics.collision_model=EHSS\n";
+    std::cout << "  In config:   \"collision_model\": \"GR-HSS\"\n";
+    std::cout << "  Via CLI:     --set physics.collision_model=GR-HSS\n";
     std::cout << "\nDocumentation:\n";
     std::cout << "  See: docs/COLLISION_MODELS.md (if exists)\n";
 }

@@ -37,7 +37,7 @@ struct PhysicsModules {
     /// Integration strategy (RK4, RK45, or Boris)
     std::shared_ptr<integrator::IIntegrationStrategy> integrator;
     
-    /// Collision handler (EHSS, HSS, OU, or Friction)
+    /// Collision handler (GR-HSS, HSS, OU, or Friction)
     std::shared_ptr<physics::ICollisionHandler> collision_handler;
     
     /// Reaction handler (stochastic or deterministic)
@@ -49,7 +49,7 @@ struct PhysicsModules {
  * 
  * Handles physics module initialization with auto-configuration:
  * - Space charge method selection (Direct vs Grid based on N)
- * - Molecular geometry loading for EHSS
+ * - Molecular geometry loading for GR-HSS
  * - Force registry per domain with appropriate forces
  */
 class PhysicsSetup {
@@ -64,7 +64,7 @@ public:
  *   * DampingForce (if Friction model)
  *   * Space-charge model provided via SpaceChargeModelFactory (Direct/Grid/GPU)
      * - Integration strategy (RK4/RK45/Boris from config)
-     * - Collision handler (EHSS/HSS/OU/Friction from config)
+     * - Collision handler (GR-HSS/HSS/OU/Friction from config)
      * - Reaction handler (if reactions enabled)
      * 
      * @param config Simulation configuration (SSOT)
@@ -126,7 +126,7 @@ private:
     /**
      * @brief Create collision handler from config
      * 
-     * Loads molecular geometries for EHSS if needed.
+     * Loads molecular geometries for GR-HSS if needed.
      * Falls back to HSS if geometry loading fails.
      */
     static std::shared_ptr<physics::ICollisionHandler> create_collision_handler(

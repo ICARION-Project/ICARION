@@ -40,9 +40,9 @@ struct CollisionFactoryTestFixture {
 // Test Cases
 // =====================================================================
 
-TEST_CASE("CollisionHandlerFactory: EHSS handler creation", "[collision][factory]") {
+TEST_CASE("CollisionHandlerFactory: GR-HSS handler creation", "[collision][factory]") {
     CollisionFactoryTestFixture fixture;
-    fixture.config_.collision_model = ICARION::config::CollisionModel::EHSS;
+    fixture.config_.collision_model = ICARION::config::CollisionModel::GRHSS;
     
     auto handler = CollisionHandlerFactory::create(
         fixture.config_,
@@ -53,15 +53,16 @@ TEST_CASE("CollisionHandlerFactory: EHSS handler creation", "[collision][factory
     );
     
     REQUIRE(handler != nullptr);
+    REQUIRE(handler->name() == "GR-HSS");
     
     // Verify it's actually an EHSS handler (dynamic cast)
     auto* ehss = dynamic_cast<EHSSCollisionHandler*>(handler.get());
     REQUIRE(ehss != nullptr);
 }
 
-TEST_CASE("CollisionHandlerFactory: EHSS requires geometry", "[collision][factory]") {
+TEST_CASE("CollisionHandlerFactory: GR-HSS requires geometry", "[collision][factory]") {
     CollisionFactoryTestFixture fixture;
-    fixture.config_.collision_model = ICARION::config::CollisionModel::EHSS;
+    fixture.config_.collision_model = ICARION::config::CollisionModel::GRHSS;
     
     REQUIRE_THROWS_AS(
         CollisionHandlerFactory::create(fixture.config_, nullptr, 0.0, false, nullptr),

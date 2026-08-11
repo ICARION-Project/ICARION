@@ -36,7 +36,7 @@ ICARION is a modular C++17 framework for ion trajectory simulation in mass spect
 ## Core Concepts (v1.0.0)
 
 - **SimulationEngine as conductor:** Owns the timestep loop and delegates; physics behavior comes from injected strategies (integrator, collisions, reactions, forces).
-- **Strategy everywhere:** Integrators, collision/reaction handlers, and field providers are interchangeable strategies chosen by factories from the JSON config (RK4/RK45/Boris; HSS/EHSS/Langevin; CPU/GPU variants).
+- **Strategy everywhere:** Integrators, collision/reaction handlers, and field providers are interchangeable strategies chosen by factories from the JSON config (RK4/RK45/Boris; HSS/GR-HSS/Langevin; CPU/GPU variants).
 - **ForceRegistry as composite:** Active forces are registered once and executed as a composite over the SoA ensemble each step. Adding a new force = implement interface + register; the engine loop stays unchanged.
 - **SSOT config:** JSON + schema is the single source of truth for runtime inputs; defaults live in config structs and are overridden by JSON/CLI.
 - **Domain-centric:** Each domain owns geometry/environment/field model; DomainManager resolves per-ion domain state and hands the correct strategies to the engine.
@@ -151,7 +151,7 @@ GPU acceleration uses threshold-based dispatch (default integration/collisions: 
 
 **GPU Features (current state):**
 - Integration: `GPUIntegrationStrategy` uses `GPUIntegrationHelper` to run RK4/RK45/Boris batches when one domain + `ElectricFieldForce` is active and no unsupported forces are present; `GridFieldProvider` + `FieldArray` is required for non-zero fields (non-grid or snapshot providers yield zero-field integration)
-- Collisions: `GPUCollisionHandler` wraps EHSS/HSS CPU models, advertises `supports_batch()`, and `SimulationEngine::perform_collisions()` groups ions per domain before invoking the GPU helper with automatic CPU fallback. Multi-gas mixtures are supported (up to 8 components per domain; additional entries are truncated with a warning)
+- Collisions: `GPUCollisionHandler` wraps GR-HSS/HSS CPU models, advertises `supports_batch()`, and `SimulationEngine::perform_collisions()` groups ions per domain before invoking the GPU helper with automatic CPU fallback. Multi-gas mixtures are supported (up to 8 components per domain; additional entries are truncated with a warning)
 - Reactions: `GPUReactionHandler` wraps the stochastic CPU handler and invokes `GPUReactionBackend` batches when enabled and `dt` is uniform across active ions; otherwise it falls back to CPU
 - Space charge: P³M helper exposed through `SpaceChargeGPUModel`; enabled when `physics.enable_space_charge_gpu=true` and `ICARION_USE_GPU` is defined (falls back to Grid/Direct otherwise)
 - Boundary checks: Helper exists for absorption/cylindrical only, not wired into the loop

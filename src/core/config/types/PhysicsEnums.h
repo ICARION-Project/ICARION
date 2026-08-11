@@ -16,7 +16,8 @@ enum class CollisionModel {
     HSD,                ///< Hard-Sphere Deterministic
     Langevin,           ///< Langevin collision model (polarization-limited)
     Friction,           ///< Friction force model
-    EHSS,               ///< Energy-dependent hard-sphere scattering
+    GRHSS,              ///< Geometry-resolved single-contact hard-sphere scattering
+    EHSS = GRHSS,       ///< Legacy C++ alias; use GRHSS in new code
     HSS,                ///< Hard-Sphere Stochastic (spherical scattering)
     InteractionPotentialModel, ///< Offline-sampled ion-neutral interaction potential model
     UnknownCollisionModel  ///< Invalid/unknown model

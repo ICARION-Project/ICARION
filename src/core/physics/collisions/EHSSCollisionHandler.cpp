@@ -61,7 +61,7 @@ EHSSCollisionHandler::EHSSCollisionHandler(
             std::string error_msg;
             if (!load_ehss_samples_file(*props.ehss_samples_file, samples, &error_msg)) {
                 ICARION::log::Logger::get("collision")->warn(
-                    "[EHSS] Failed to load orientation samples for '{}': {}",
+                    "[GR-HSS] Failed to load legacy orientation samples for '{}': {}",
                     id, error_msg);
                 continue;
             }
@@ -75,13 +75,13 @@ EHSSCollisionHandler::EHSSCollisionHandler(
             std::string error_msg;
             if (!load_ehss_offline_sample_set_file(*props.ehss_offline_samples_file, samples, &error_msg)) {
                 ICARION::log::Logger::get("collision")->warn(
-                    "[EHSS] Failed to load offline collision samples for '{}': {}",
+                    "[GR-HSS] Failed to load legacy offline collision samples for '{}': {}",
                     id, error_msg);
                 continue;
             }
             if (!samples.valid()) {
                 ICARION::log::Logger::get("collision")->warn(
-                    "[EHSS] Offline collision samples for '{}' are invalid (empty or malformed).",
+                    "[GR-HSS] Legacy offline collision samples for '{}' are invalid (empty or malformed).",
                     id);
                 continue;
             }
@@ -156,8 +156,8 @@ bool EHSSCollisionHandler::handle_collision(
                 const std::string key = ion.species_id + ":" + env.gas_species;
                 if (mark_warning_once(warned_offline_gas_, key)) {
                     ICARION::log::Logger::get("collision")->warn(
-                        "[EHSS] Offline samples for '{}' are tagged for gas '{}' (requested '{}'); "
-                        "falling back to online EHSS.",
+                        "[GR-HSS] Legacy offline samples for '{}' are tagged for gas '{}' (requested '{}'); "
+                        "falling back to online geometry.",
                         ion.species_id, it_off->second.gas, env.gas_species);
                 }
             } else {
@@ -176,7 +176,7 @@ bool EHSSCollisionHandler::handle_collision(
     if (use_offline && offline) {
         if (mark_warning_once(logged_offline_use_, ion.species_id)) {
             ICARION::log::Logger::get("collision")->info(
-                "[EHSS] Using offline collision samples for '{}' (gas '{}', N={}, mu_stride={})",
+                "[GR-HSS] Using legacy offline collision samples for '{}' (gas '{}', N={}, mu_stride={})",
                 ion.species_id,
                 offline->gas.empty() ? env.gas_species : offline->gas,
                 offline->sigma_eff_m2.size(),
@@ -279,7 +279,7 @@ bool EHSSCollisionHandler::handle_collision(
             auto it = geometry_map_.find(ion.species_id);
             if (it != geometry_map_.end() && !it->second.first.empty()) {
                 const auto& [centers, radii] = it->second;
-                // Use gas radius for contact geometry to match EHSS rate definition
+                // Use gas radius for contact geometry to match the legacy rate definition
                 const double contact_radius = gas_radius_m;
                 if (use_samples && samples) {
                     double Rori[3][3];
@@ -367,7 +367,7 @@ bool EHSSCollisionHandler::handle_collision(
                 static std::once_flag no_active_mixture_warn_once;
                 std::call_once(no_active_mixture_warn_once, []() {
                     ICARION::log::Logger::main()->warn(
-                        "[EHSS] gas_mixture is configured but has no active collision components; "
+                        "[GR-HSS] gas_mixture is configured but has no active collision components; "
                         "collisions are disabled for this domain until mixture flags/densities are fixed.");
                 });
             }
@@ -459,7 +459,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
     double neutral_radius,
     const std::string& gas_id
 ) const {
-    // 1. Try precomputed EHSS CCS map (BEST: most accurate)
+    // 1. Try the legacy precomputed EHSS CCS map.
     if (species_db_) {
         auto it = species_db_->species.find(ion.species_id);
         if (it != species_db_->species.end()) {
@@ -515,7 +515,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
                     std::string key = ion.species_id + ":" + gas_id;
                     if (mark_warning_once(warned_missing_sigma_, key)) {
                         ICARION::log::Logger::get("collision")->info(
-                            "[EHSS] Derived CCS for {}:{} = {:.2f} Å² (from {} reference). "
+                            "[GR-HSS] Derived CCS for {}:{} = {:.2f} Å² (from {} reference). "
                             "For better accuracy: ccs_precompute --species {} --ref-gas {} --ref-ccs-A2 {:.2f}",
                             ion.species_id, gas_id, derived_ccs * 1e20, *species.ccs_reference_gas,
                             ion.species_id, *species.ccs_reference_gas, species.CCS_m2 * 1e20
@@ -532,7 +532,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
         std::string key = ion.species_id + ":" + gas_id;
         if (mark_warning_once(warned_missing_sigma_, key)) {
             ICARION::log::Logger::get("collision")->warn(
-                "[EHSS] Using reference CCS ({:.2f} Å²) for gas {} - may be inaccurate! "
+                "[GR-HSS] Using reference CCS ({:.2f} Å²) for gas {} - may be inaccurate! "
                 "Run: ccs_precompute --species {} --ref-gas <gas> --ref-ccs-A2 <ccs>",
                 ion.CCS_m2 * 1e20, gas_id, ion.species_id
             );
@@ -542,7 +542,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
 
     // 5. No CCS data available at all!
     throw std::runtime_error(
-        "[EHSS] No CCS data for species '" + ion.species_id + "' and gas '" + gas_id + "'"
+        "[GR-HSS] No CCS data for species '" + ion.species_id + "' and gas '" + gas_id + "'"
     );
 }
 

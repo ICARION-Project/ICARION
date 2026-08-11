@@ -11,7 +11,7 @@ ICARION implements multiple collision models for ion-neutral interactions. This 
 | **NoCollisions** | **STABLE** | Vacuum simulations | N/A |
 | **Friction** | **USABLE (mobility required; deterministic)** | Drift-only when K0 is known; no diffusion | IMS drift sanity test; validation report includes low E/N comparisons |
 | **HSS** | **VALIDATED (thermalization + drift)** | Stochastic collisions with diffusion | Validation suite + IMS drift tests (see validation report); constant-CCS limits at high E/N |
-| **EHSS** | **VALIDATED (thermalization), drift bias** | Geometry-resolved stochastic collisions | Thermalization validated; drift shows systematic bias (see validation report) |
+| **GR-HSS** | **VALIDATED (thermalization), drift bias** | Geometry-resolved stochastic single-contact collisions | Thermalization validated; drift shows systematic bias (see validation report) |
 | **HSD** | **EXPERIMENTAL** | Deterministic hard sphere (no diffusion) | Basic IMS test only |
 | **Langevin** | **EXPERIMENTAL** | Polarizable gases only | N2 drift test shows large error (manual) |
 
@@ -69,7 +69,7 @@ config::CollisionModel::Friction
 
 **Note**
 - Simplified elastic collision model
-- Does not account for molecular structure (contrast to EHSS)
+- Does not account for molecular structure (contrast to GR-HSS)
 - Does not account for inelastic collisions
 
 **Usage:**
@@ -86,7 +86,7 @@ config::CollisionModel::HSS
 
 ---
 
-### 3. EHSS (Explicit hard-sphere scattering)
+### 3. GR-HSS (geometry-resolved single-contact hard-sphere scattering)
 
 **Formula:** Explicit scattering with stochastic treatment
 
@@ -97,18 +97,18 @@ config::CollisionModel::HSS
 
 **Usage:**
 ```cpp
-config::CollisionModel::EHSS
+config::CollisionModel::GRHSS
 // Prefer: CCS_EHSS map or geometry; falls back to derived/reference CCS with warnings
 ```
 
 **Note**
 - Does not account for long-range interactions
 - Does not account for inelastic collisions
-- GPU helper supports HSS/EHSS batch collisions; dispatch uses active-ion threshold (default 5000).
+- GPU helper plumbing supports HSS/GR-HSS dispatch, but real multi-site CUDA parity remains required for v1.1.3.
 
 **Optional orientation-sampled mode**
 - Provide `EHSS_samples_file` in the species database to sample orientation-dependent
-  projection areas per collision. The sampled orientation is reused in the EHSS
+  projection areas per collision. The sampled orientation is reused in the GR-HSS
   kernel (force-hit path) to keep rate and scattering consistent.
 
 **When to use:**
@@ -190,7 +190,7 @@ CCS = (3*q)/(16*N₀*K₀) × √(2π/(μ*kB*T))
 - Drift accuracy in the low-field validation envelope
 
 ### Structure-Dependent Scattering Studies
-**Use:** `EHSS` model
+**Use:** `GR-HSS` model (`EHSS` is accepted as a legacy selector alias)
 - Detailed scattering physics
 - Requires geometry or CCS_EHSS map (DFT/ab initio recommended)
 

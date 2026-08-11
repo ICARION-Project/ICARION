@@ -92,7 +92,7 @@ struct CollisionStats_GPU {
  * @brief GPU collision batch processor
  * 
  * Manages GPU resources for batch collision processing.
- * Supports both HSS (isotropic) and EHSS (geometry-resolved) models; EHSS
+ * Supports both HSS (isotropic) and GR-HSS (geometry-resolved) models; GR-HSS
  * requires geometry upload and species-index mapping by the caller.
  */
 class GPUCollisionHelper {
@@ -102,7 +102,7 @@ public:
      * 
      * @param context GPU context (must outlive helper)
      * @param threshold Minimum ion count for GPU dispatch (default: 5000)
-     * @param collision_model "HSS" or "EHSS"
+     * @param collision_model "HSS" or "GR-HSS"; "EHSS" is a legacy alias
      * @param rng_seed Random seed for cuRAND initialization
      * 
      * @return Unique pointer to helper, or nullptr if GPU unavailable
@@ -200,7 +200,7 @@ private:
     
     void* cuda_stream_;  // cudaStream_t stored as void* to avoid nvcc header issues
     size_t threshold_;
-    std::string collision_model_;  // "HSS" or "EHSS"
+    std::string collision_model_;  // canonical "HSS" or "GR-HSS"
     unsigned long long rng_seed_;
     bool warned_mixture_limit_ = false;
     

@@ -47,6 +47,9 @@ void ConfigOverride::apply(FullConfig& config, const std::map<std::string, std::
         // === Physics section ===
         else if (key == "physics.collision_model") {
             config.physics.collision_model = EnumMapper::parse_collision_model(value);
+            config.physics.collision_model_input_token = value;
+            config.physics.collision_model_used_legacy_alias =
+                EnumMapper::is_legacy_collision_model_alias(value);
         }
         else if (key == "physics.enable_reactions") {
             config.physics.enable_reactions = parse_bool(value, key);

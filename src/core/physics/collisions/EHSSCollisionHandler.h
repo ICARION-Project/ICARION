@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file EHSSCollisionHandler.h
- * @brief Explicit Hard-Sphere Scattering (EHSS) collision handler
+ * @brief GR-HSS collision handler (legacy EHSS class filename/API)
  * 
  * Implements structure-resolved hard-sphere scattering using atom-centered spheres.
  * Uses molecular geometry (atom positions and radii) for collision detection; falls back
@@ -60,7 +60,7 @@ using GeometryData = std::pair<std::vector<Vec3>, std::vector<double>>;
 using GeometryMap = std::unordered_map<std::string, GeometryData>;
 
 /**
- * @brief EHSS (Explicit Hard-Sphere Scattering) collision handler
+ * @brief Geometry-resolved single-contact hard-sphere scattering handler
  * 
  * Implements structure-resolved collision model using atom-centered hard spheres.
  * Provides accurate collision cross-sections for complex molecular geometries.
@@ -95,7 +95,7 @@ using GeometryMap = std::unordered_map<std::string, GeometryData>;
 class EHSSCollisionHandler : public ICollisionHandler {
 public:
     /**
-     * @brief Construct EHSS handler
+     * @brief Construct GR-HSS handler
      * 
      * @param geometry_map Map of species → (atom_centers, atom_radii) [COPIED to handler]
      * @param enable_logging Enable debug logging (writes CSV file with collision details)
@@ -109,7 +109,7 @@ public:
     );
     
     /**
-     * @brief Handle EHSS collision for single timestep (SoA)
+     * @brief Handle GR-HSS collision for single timestep (SoA)
      */
     bool handle_collision(
         core::IonCollisionData& view,
@@ -119,7 +119,7 @@ public:
         CollisionEventDiagnostics* diagnostics = nullptr
     ) override;
     
-    std::string name() const override { return "EHSS"; }
+    std::string name() const override { return "GR-HSS"; }
     
     CollisionStats get_stats() const override;
     void reset_stats() override;

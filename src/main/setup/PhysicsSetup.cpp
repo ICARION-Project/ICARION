@@ -26,7 +26,7 @@ namespace ICARION::setup {
 
 namespace {
 
-physics::GeometryMap load_ehss_geometry_map_or_throw(const config::FullConfig& config) {
+physics::GeometryMap load_gr_hss_geometry_map_or_throw(const config::FullConfig& config) {
     std::unordered_set<std::string> species_ids;
     for (const auto& species : config.ions.species) {
         species_ids.insert(species.species_id);
@@ -37,24 +37,24 @@ physics::GeometryMap load_ehss_geometry_map_or_throw(const config::FullConfig& c
         }
     }
     if (species_ids.empty()) {
-        throw std::runtime_error("EHSS collision model requires a non-empty species database");
+        throw std::runtime_error("GR-HSS collision model requires a non-empty species database");
     }
 
     physics::GeometryMap geometry_map;
     for (const auto& species_id : species_ids) {
         auto species_it = config.species_db.species.find(species_id);
         if (species_it == config.species_db.species.end()) {
-            throw std::runtime_error("EHSS geometry setup: species '" + species_id + "' not found in species database");
+            throw std::runtime_error("GR-HSS geometry setup: species '" + species_id + "' not found in species database");
         }
         const auto& props = species_it->second;
         if (!props.geometry_file || props.geometry_file->empty()) {
-            throw std::runtime_error("EHSS geometry setup: species '" + species_id + "' has no geometry_file");
+            throw std::runtime_error("GR-HSS geometry setup: species '" + species_id + "' has no geometry_file");
         }
 
         io::Molecule molecule = io::load_molecule(*props.geometry_file);
         physics::GeometryData geometry = physics::convert_molecule_to_geometry(molecule, true);
         if (geometry.first.empty() || geometry.second.empty()) {
-            throw std::runtime_error("EHSS geometry setup: species '" + species_id + "' geometry is empty");
+            throw std::runtime_error("GR-HSS geometry setup: species '" + species_id + "' geometry is empty");
         }
         geometry_map.emplace(species_id, std::move(geometry));
     }
@@ -340,14 +340,19 @@ std::shared_ptr<integrator::IIntegrationStrategy> PhysicsSetup::create_integrato
 std::shared_ptr<physics::ICollisionHandler> PhysicsSetup::create_collision_handler(
     const config::FullConfig& config
 ) {
-    // Load geometry map for EHSS (if needed)
+    // Load the legacy geometry map until the new GR-HSS runtime wiring lands.
     std::unique_ptr<physics::GeometryMap> geometry_map_ptr = nullptr;
     const physics::GeometryMap* geometry_map = nullptr;
     
-    if (config.physics.collision_model == config::CollisionModel::EHSS) {
-        log::Logger::main()->info("Loading molecular geometries for EHSS collision model");
+    if (config.physics.collision_model == config::CollisionModel::GRHSS) {
+        if (config.physics.collision_model_used_legacy_alias) {
+            log::Logger::main()->warn(
+                "Collision model token '{}' is a legacy alias; use 'GR-HSS'.",
+                config.physics.collision_model_input_token);
+        }
+        log::Logger::main()->info("Loading molecular geometries for GR-HSS collision model");
         geometry_map_ptr = std::make_unique<physics::GeometryMap>(
-            load_ehss_geometry_map_or_throw(config)
+            load_gr_hss_geometry_map_or_throw(config)
         );
         geometry_map = geometry_map_ptr.get();
         log::Logger::main()->info("Loaded {} molecular geometries", geometry_map->size());

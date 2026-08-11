@@ -73,7 +73,10 @@ public:
             {"none", CollisionModel::NoCollisions},
             {"nocollisions", CollisionModel::NoCollisions},
             {"vacuum", CollisionModel::NoCollisions},
-            {"ehss", CollisionModel::EHSS},
+            {"gr-hss", CollisionModel::GRHSS},
+            {"gr_hss", CollisionModel::GRHSS},
+            {"grhss", CollisionModel::GRHSS},
+            {"ehss", CollisionModel::GRHSS},  // Legacy alias
             {"hss", CollisionModel::HSS},
             {"hsmc", CollisionModel::HSS},  // Legacy alias
             {"interactionpotentialmodel", CollisionModel::InteractionPotentialModel},
@@ -94,6 +97,10 @@ public:
             throw std::runtime_error("Unknown collision model: '" + str + "'");
         }
         return it->second;
+    }
+
+    static bool is_legacy_collision_model_alias(const std::string& str) {
+        return to_lower(str) == "ehss";
     }
     
     /**
@@ -156,7 +163,7 @@ public:
             case CollisionModel::HSD: return "HSD";
             case CollisionModel::Langevin: return "Langevin";
             case CollisionModel::Friction: return "Friction";
-            case CollisionModel::EHSS: return "EHSS";
+            case CollisionModel::GRHSS: return "GR-HSS";
             case CollisionModel::HSS: return "HSS";
             case CollisionModel::InteractionPotentialModel: return "InteractionPotentialModel";
             case CollisionModel::UnknownCollisionModel: return "Unknown";

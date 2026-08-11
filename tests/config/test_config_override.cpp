@@ -44,6 +44,19 @@ TEST_CASE("ConfigOverride rejects removed collision timing split controls", "[co
         Catch::Matchers::ContainsSubstring("removed before v1.1.0"));
 }
 
+TEST_CASE("ConfigOverride records canonical and legacy GR-HSS tokens", "[config][override][physics]") {
+    FullConfig cfg;
+    ConfigOverride::apply(cfg, {{"physics.collision_model", "EHSS"}});
+    REQUIRE(cfg.physics.collision_model == CollisionModel::GRHSS);
+    REQUIRE(cfg.physics.collision_model_input_token == "EHSS");
+    REQUIRE(cfg.physics.collision_model_used_legacy_alias);
+
+    ConfigOverride::apply(cfg, {{"physics.collision_model", "GR-HSS"}});
+    REQUIRE(cfg.physics.collision_model == CollisionModel::GRHSS);
+    REQUIRE(cfg.physics.collision_model_input_token == "GR-HSS");
+    REQUIRE_FALSE(cfg.physics.collision_model_used_legacy_alias);
+}
+
 TEST_CASE("ConfigOverride applies space-charge model enum", "[config][override][physics]") {
     FullConfig cfg;
 

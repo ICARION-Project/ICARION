@@ -45,7 +45,9 @@ namespace {
         cfg.simulation.enable_gpu = false;
         
         // Physics
-        cfg.physics.collision_model = config::CollisionModel::EHSS;
+        cfg.physics.collision_model = config::CollisionModel::GRHSS;
+        cfg.physics.collision_model_input_token = "EHSS";
+        cfg.physics.collision_model_used_legacy_alias = true;
         cfg.physics.enable_reactions = false;
         cfg.physics.enable_space_charge = false;
         
@@ -222,6 +224,21 @@ TEST_CASE("HDF5Writer v2 writes simulation metadata correctly", "[hdf5][io]") {
     std::string integrator;
     ds_integ.read(integrator, str_type);
     REQUIRE(integrator == "RK4");
+
+    H5::DataSet ds_collision = cfg_group.openDataSet("collision_model");
+    std::string collision_model;
+    ds_collision.read(collision_model, ds_collision.getStrType());
+    REQUIRE(collision_model == "GR-HSS");
+
+    H5::DataSet ds_input = cfg_group.openDataSet("collision_model_input_token");
+    std::string input_token;
+    ds_input.read(input_token, ds_input.getStrType());
+    REQUIRE(input_token == "EHSS");
+
+    hbool_t legacy_alias = 0;
+    cfg_group.openDataSet("collision_model_used_legacy_alias")
+        .read(&legacy_alias, H5::PredType::NATIVE_HBOOL);
+    REQUIRE(legacy_alias != 0);
     
     file.close();
 }

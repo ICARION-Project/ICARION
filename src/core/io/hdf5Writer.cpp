@@ -1090,6 +1090,14 @@ void HDF5Writer::write_config_metadata(
     
     write_string(cfg_group, "integrator", config.simulation.integrator);  // Already a string
     write_string(cfg_group, "collision_model", config::EnumMapper::collision_model_to_string(config.physics.collision_model));
+    const std::string collision_model_input_token =
+        config.physics.collision_model_input_token.empty()
+            ? config::EnumMapper::collision_model_to_string(config.physics.collision_model)
+            : config.physics.collision_model_input_token;
+    write_string(cfg_group, "collision_model_input_token",
+                 collision_model_input_token);
+    write_scalar(cfg_group, "collision_model_used_legacy_alias",
+                 config.physics.collision_model_used_legacy_alias);
     
     write_scalar(cfg_group, "enable_reactions", config.physics.enable_reactions);
     write_scalar(cfg_group, "enable_space_charge", config.physics.enable_space_charge);
@@ -1134,6 +1142,10 @@ void HDF5Writer::write_config_metadata(
 
     // Physics handlers
     write_string(physics_group, "collision_handler", config::EnumMapper::collision_model_to_string(config.physics.collision_model));
+    write_string(physics_group, "collision_model_input_token",
+                 collision_model_input_token);
+    write_scalar(physics_group, "collision_model_used_legacy_alias",
+                 config.physics.collision_model_used_legacy_alias);
     write_string(physics_group, "reaction_handler", config.physics.enable_reactions ? "StochasticReactionHandler" : "None");
     write_scalar(physics_group, "reaction_gpu_threshold", 2000);
     write_scalar(physics_group, "collision_gpu_threshold", 5000);

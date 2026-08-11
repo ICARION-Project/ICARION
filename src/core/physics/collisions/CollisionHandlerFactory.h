@@ -11,11 +11,11 @@
  * 
  * **SSOT Design:**
  * - Takes PhysicsConfig reference directly (no parameter copies)
- * - Factory validates requirements (e.g., EHSS needs geometry map)
+ * - Factory validates requirements (e.g., GR-HSS needs geometry map)
  * - Handlers maintain SSOT principle by taking EnvironmentConfig references
  * 
  * **Collision Model Routing:**
- * - Stochastic (ICollisionHandler): EHSS, HSS
+ * - Stochastic (ICollisionHandler): GR-HSS, HSS
  * - Deterministic (DampingForce): Friction, Langevin, HSD
  * - NoCollisions → nullptr (no collision handling)
  * - OU thermalization handled separately via enable_ou_thermalization flag
@@ -63,7 +63,7 @@ namespace ICARION::physics {
  * - Friction, Langevin, HSD (use DampingForce instead)
  * 
  * **Validation:**
- * - EHSS requires geometry_map (throws if nullptr)
+ * - GR-HSS requires geometry_map (throws if nullptr)
  * - gamma_for_ou must be >= 0
  */
 class CollisionHandlerFactory {
@@ -72,13 +72,13 @@ public:
      * @brief Create collision handler based on configuration
      * 
      * @param config Physics configuration (SSOT reference)
-     * @param geometry_map Molecular geometry map (required for EHSS, optional otherwise)
+     * @param geometry_map Molecular geometry map (required for GR-HSS, optional otherwise)
     * @param gamma_for_ou Fixed damping coefficient for OU thermalization.
      * @param enable_logging Enable collision logging (default: false)
      * 
      * @return Unique pointer to handler, or nullptr for deterministic/no-collision models
      * 
-     * @throws std::invalid_argument if EHSS requested but geometry_map is nullptr
+     * @throws std::invalid_argument if GR-HSS requested but geometry_map is nullptr
     * @throws std::invalid_argument if gamma_for_ou < 0
      */
     static std::unique_ptr<ICollisionHandler> create(

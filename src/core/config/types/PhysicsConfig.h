@@ -21,6 +21,8 @@ namespace ICARION::config {
 struct PhysicsConfig {
     // === Collision model ===
     CollisionModel collision_model = CollisionModel::NoCollisions;
+    std::string collision_model_input_token;
+    bool collision_model_used_legacy_alias = false;
     
     // === Feature flags ===
     bool enable_reactions = false;
@@ -59,15 +61,15 @@ struct PhysicsConfig {
         // OU thermalization with stochastic models is incompatible
         if (enable_ou_thermalization && 
             (collision_model == CollisionModel::HSS || 
-             collision_model == CollisionModel::EHSS)) {
-            result.add_error("enable_ou_thermalization cannot be true when using stochastic collision models (HSS or EHSS). "
+             collision_model == CollisionModel::GRHSS)) {
+            result.add_error("enable_ou_thermalization cannot be true when using stochastic collision models (HSS or GR-HSS). "
                            "OU is only compatible with deterministic damping models (Friction, Langevin, HardSphere).");
         }
         
         if (force_ou_for_stochastic && 
             (collision_model == CollisionModel::HSS || 
-             collision_model == CollisionModel::EHSS)) {
-            result.add_error("force_ou_for_stochastic cannot be true when using stochastic collision models (HSS or EHSS)");
+             collision_model == CollisionModel::GRHSS)) {
+            result.add_error("force_ou_for_stochastic cannot be true when using stochastic collision models (HSS or GR-HSS)");
         }
 
         if (collision_model == CollisionModel::InteractionPotentialModel) {

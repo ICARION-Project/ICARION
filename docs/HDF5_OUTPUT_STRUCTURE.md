@@ -87,7 +87,9 @@ Configuration parameters extracted from `FullConfig`.
 | `total_steps` | int | Number of integration steps | - |
 | `write_interval` | int | Output write interval | steps |
 | `integrator` | string | Integration method (RK4, RK45, Boris) | - |
-| `collision_model` | string | Collision model (EHSS, HSS, Langevin) | - |
+| `collision_model` | string | Canonical collision model (`GR-HSS`, HSS, Langevin, ...) | - |
+| `collision_model_input_token` | string | Original selector token; useful for legacy-alias provenance | - |
+| `collision_model_used_legacy_alias` | bool | True when `EHSS` selected canonical `GR-HSS` | - |
 | `enable_reactions` | bool | Reactions enabled? | - |
 | `enable_space_charge` | bool | Space charge enabled? | - |
 | `enable_space_charge_gpu` | bool | Space charge GPU requested? | - |

@@ -87,13 +87,13 @@ void SimulationEngine::initialize_gpu(bool enable_gpu) {
             auto collision_model_enum = config_.physics.collision_model;
             std::string collision_model_str;
 
-            // Only create GPU helper for supported models (HSS, EHSS)
+            // Only create GPU helper for supported models (HSS, GR-HSS)
             bool gpu_supported = false;
             if (collision_model_enum == config::CollisionModel::HSS) {
                 collision_model_str = "HSS";
                 gpu_supported = true;
-            } else if (collision_model_enum == config::CollisionModel::EHSS) {
-                collision_model_str = "EHSS";
+            } else if (collision_model_enum == config::CollisionModel::GRHSS) {
+                collision_model_str = "GR-HSS";
                 gpu_supported = true;
             }
 
@@ -111,11 +111,11 @@ void SimulationEngine::initialize_gpu(bool enable_gpu) {
                                   << gpu_collision_threshold_ << " ions (" << collision_model_str << ")";
                     output_manager_->log_progress(collision_msg.str());
 
-                    // For EHSS, upload geometry data
-                    if (collision_model_enum == config::CollisionModel::EHSS) {
+                    // The current GPU GR-HSS geometry upload is still deferred.
+                    if (collision_model_enum == config::CollisionModel::GRHSS) {
                         // TODO(v1.1): Extract geometry from species database and upload to GPU
                         // This requires access to species_db molecular geometries
-                        output_manager_->log_progress("GPU: EHSS geometry upload deferred (using HSS fallback for now)");
+                        output_manager_->log_progress("GPU: GR-HSS geometry upload deferred (using HSS fallback for now)");
                     }
                 }
             }

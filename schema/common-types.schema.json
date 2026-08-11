@@ -130,6 +130,9 @@
       "enum": [
         "none",
         "NoCollisions",
+        "GR-HSS",
+        "GRHSS",
+        "gr_hss",
         "EHSS",
         "HSS",
         "Langevin",
@@ -139,7 +142,7 @@
         "InteractionPotentialModel",
         "ipm"
       ],
-      "description": "Collision model. Preferred: EHSS, HSS, HSD, Langevin, Friction, InteractionPotentialModel. Legacy aliases: hsmc→HSS, HardSphere→HSD, ipm→InteractionPotentialModel"
+      "description": "Collision model. Preferred: GR-HSS, HSS, HSD, Langevin, Friction, InteractionPotentialModel. EHSS is a legacy alias for GR-HSS; hsmc→HSS, HardSphere→HSD, ipm→InteractionPotentialModel."
     },
     
     "solver_type": {

@@ -104,7 +104,7 @@ ICARION uses a hierarchical JSON configuration with four main sections:
 
 Attach human-readable context at the top level with either `metadata.note` or `metadata.note_file` (mutually exclusive), for example `{"metadata":{"note":"Production simulation for manuscript Figure 4"}}`. A relative note file resolves from the main config. Notes preserve exact bytes and line breaks, must be non-empty and NUL-free, and are limited to 65,536 UTF-8 bytes. They complement rather than replace resolved configuration, input, build, RNG, and completion provenance. User-entered notes may contain identifying information.
 
-### Gas-specific CCS maps (HSS/EHSS)
+### Gas-specific CCS maps (HSS/GR-HSS)
 
 You can store gas-dependent CCS values (generated via `ccs_precompute`):
 ```json
@@ -121,8 +121,8 @@ You can store gas-dependent CCS values (generated via `ccs_precompute`):
 ```
 
 - HSS: uses σ per gas from `CCS_HSS[gas]`, else mixture override `cross_section_m2`, else `ion.CCS_m2`.
-- EHSS: uses `CCS_EHSS[gas]` if present, else orientation samples (if provided), else geometry, else (without geometry) throws.
-- EHSS offline runs can also reference a precomputed single-gas sample table with `EHSS_offline_samples_file`.
+- GR-HSS currently reads the legacy `CCS_EHSS[gas]` field if present, else legacy orientation samples (if provided), else geometry, else (without geometry) throws.
+- Legacy offline runs can reference `EHSS_offline_samples_file`; the new GR-HSS format will use separately versioned fields.
 - InteractionPotentialModel runs reference self-describing offline HDF5 tables with the canonical `ipm_samples_file` key. Each table retains resolved settings, immutable input snapshots and hashes, RNG provenance, and completion state; retain the exact `.h5` file for scientific reproducibility.
 - Tool: `./ccs_precompute --input species.json --output out.json --species H3O+ --ref-gas He --ref-ccs-A2 110.0 [--model HSS|EHSS] [--override] [--n-orientations 300]`.
 - Orientation samples tool: `./ehss_samples_precompute --input species.json --output h3o_samples.json --species H3O+ [--n-orientations 300] [--n-samples 8000]`.
@@ -177,8 +177,8 @@ Species databases define physical properties of ions and neutrals in user-friend
 **Optional metadata:**
 
 - `name`: Human-readable name
-- `geometry_file`: Path to molecular geometry (e.g., .xyz, .pdb, required for EHSS)
-- `EHSS_samples_file`: Path to precomputed EHSS orientation samples (JSON)
+- `geometry_file`: Path to molecular geometry (required for the current GR-HSS ion path)
+- `EHSS_samples_file`: Legacy path to precomputed EHSS orientation samples (JSON)
 - `reference_temperature_K`: Temperature for mobility/CCS measurements (just for reproducibility)
 - `reference_pressure_Pa`: Pressure for mobility measurements (just for reproducibility)
 - `ccs_method`: Method used to determine CCS (`"trajectory"`, `"projection"`, etc., for reproducibility)
@@ -941,7 +941,7 @@ See `schema/simulation.schema.json` for all options.
 
 ```json
 "physics": {
-  "collision_model": "HSS",      // NoCollisions, HSD, HSS, EHSS, Langevin, Friction, InteractionPotentialModel
+  "collision_model": "HSS",      // NoCollisions, HSD, HSS, GR-HSS, Langevin, Friction, InteractionPotentialModel
   "enable_reactions": false,
   "enable_space_charge": false,
   "enable_space_charge_gpu": false, // Prefer GPU P³M (requires CUDA build; falls back automatically)
@@ -1369,7 +1369,7 @@ Use the global `simulation.integrator` as default, but override for specific dom
 "physics": { "collision_model": "Friction" }
 
 // High precision (research simulations)
-"physics": { "collision_model": "EHSS" }
+"physics": { "collision_model": "GR-HSS" }
 ```
 
 ### Environment cache and boundaries

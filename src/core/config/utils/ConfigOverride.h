@@ -18,7 +18,7 @@ namespace ICARION::config {
  * 
  * Supports dot-notation paths like:
  * - simulation.dt_s=1e-10
- * - physics.collision_model=EHSS
+ * - physics.collision_model=GR-HSS
  * - simulation.rng_seed=42
  * - output.print_results=true
  */

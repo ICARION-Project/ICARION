@@ -5,7 +5,7 @@
  * @file ICollisionHandler.h
  * @brief Interface for stochastic collision models
  * 
- * Discrete collision handlers (EHSS, HSS, OU) update ion velocity stochastically
+ * Discrete collision handlers (GR-HSS, HSS, OU) update ion velocity stochastically
  * using environment parameters supplied at call time. Deterministic damping lives in
  * DampingForce.
  */
@@ -38,7 +38,7 @@ struct CollisionEventDiagnostics {
 /**
  * @brief Abstract interface for stochastic collision handlers
  * 
- * All collision models (EHSS, HSS, OU) implement this interface.
+ * All collision models (GR-HSS, HSS, OU) implement this interface.
  * 
  * **IMPORTANT:** This is ONLY for **stochastic** collision models!
  * Deterministic models (Friction, Langevin, HardSphere) use `DampingForce` instead.
@@ -49,7 +49,7 @@ struct CollisionEventDiagnostics {
  * - Config references must outlive handler instance
  * 
  * **Collision Models:**
- * - **EHSS** (Explicit Hard-Sphere Scattering): Structure-resolved, atom-centered spheres
+ * - **GR-HSS**: Geometry-resolved, single-contact atom-centred spheres
  * - **HSS** (Hard-Sphere Stochastic): Isotropic scattering, single effective sphere
  * - **OU** (Ornstein-Uhlenbeck): Thermal velocity kicks (add-on for deterministic models)
  * 
@@ -81,7 +81,7 @@ public:
     /**
      * @brief Get collision model name
      * 
-     * @return Model name (e.g., "EHSS", "HSS", "OU")
+     * @return Model name (e.g., "GR-HSS", "HSS", "OU")
      */
     virtual std::string name() const = 0;
     

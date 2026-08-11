@@ -27,18 +27,18 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
     // Handle stochastic collision models
     switch (config.collision_model) {
         
-        case CollisionModel::EHSS: {
-            // EHSS requires geometry map
+        case CollisionModel::GRHSS: {
+            // The legacy handler is retained while the GR-HSS kernel is replaced.
             if (!geometry_map) {
                 throw std::invalid_argument(
-                    "[CollisionHandlerFactory] EHSS collision model requires "
+                    "[CollisionHandlerFactory] GR-HSS collision model requires "
                     "molecular geometry map, but geometry_map is nullptr"
                 );
             }
             
             if (enable_logging) {
                 ICARION::log::debug_log(
-                    "[CollisionHandlerFactory] Creating EHSSCollisionHandler "
+                    "[CollisionHandlerFactory] Creating GR-HSS handler "
                     "with geometry map"
                 );
             }
@@ -54,7 +54,7 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
             if (enable_gpu) {
                 return std::make_unique<GPUCollisionHandler>(
                     std::move(cpu_handler),
-                    "EHSS",
+                    "GR-HSS",
                     geometry_map,
                     enable_logging,
                     species_db,

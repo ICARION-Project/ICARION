@@ -263,12 +263,12 @@ Can be specified multiple times to override multiple values.
 - `simulation.enable_openmp` - Enable OpenMP parallelization (true/false; requires OpenMP build)
 
 **Physics parameters:**
-- `physics.collision_model` - Collision model (NoCollisions, HardSphere/HSD, Langevin, Friction, HSS, EHSS, InteractionPotentialModel)
+- `physics.collision_model` - Collision model (NoCollisions, HardSphere/HSD, Langevin, Friction, HSS, GR-HSS, InteractionPotentialModel; `EHSS` is a legacy alias)
 - `physics.enable_reactions` - Enable chemical reactions (true/false)
 - `physics.enable_space_charge` - Enable space charge effects (true/false)
 - `physics.enable_space_charge_gpu` - Prefer GPU-based P³M space charge (if built with CUDA; falls back to CPU if unavailable)
 - `physics.space_charge_model` - Space charge backend (`auto`, `direct`, `grid`, `gpu`)
-- `physics.enable_ou_thermalization` - Enable Ornstein-Uhlenbeck thermalization for deterministic collision models (requires custom wiring of `gamma_for_ou`; incompatible with HSS/EHSS)
+- `physics.enable_ou_thermalization` - Enable Ornstein-Uhlenbeck thermalization for deterministic collision models (requires custom wiring of `gamma_for_ou`; incompatible with HSS/GR-HSS)
 - `physics.collision_subcycles_per_step` - Split stochastic collision updates into this many micro-steps
 - `physics.collision_multi_event_mode` - Enable approximate multi-collision micro-subcycling (true/false)
 - `physics.collision_max_events_per_step` - Legacy name for the minimum subcycle count used by multi-event mode; not a physical event cap
@@ -298,7 +298,7 @@ icarion --set physics.collision_model=Langevin config.json
 
 # Multiple overrides
 icarion --set simulation.rng_seed=999 \
-        --set physics.collision_model=EHSS \
+        --set physics.collision_model=GR-HSS \
         --set output.folder=./results \
         config.json
 ```
@@ -361,7 +361,7 @@ icarion --list-collision-models
 - **Langevin** - Langevin collisions (polarization)
 - **Friction** - Frictional drag
 - **HSS** - Hard sphere stochastic
-- **EHSS** - Enhanced hard sphere statistical
+- **GR-HSS** - Geometry-resolved single-contact hard-sphere scattering (`EHSS` remains an input alias)
 
 ### `--list-integrators`
 List available numerical integrators with characteristics.
@@ -450,7 +450,7 @@ for threads in 1 2 4 8 16; do
 done
 
 # Test different collision models
-for model in NoCollisions HSD Langevin EHSS; do
+for model in NoCollisions HSD Langevin GR-HSS; do
     icarion --set physics.collision_model=$model \
             --output results_${model}.h5 \
             config.json

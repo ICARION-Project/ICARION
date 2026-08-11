@@ -47,7 +47,8 @@ namespace {
         cfg.simulation.enable_gpu = false;
         
         // Physics
-        cfg.physics.collision_model = config::CollisionModel::EHSS;
+        cfg.physics.collision_model = config::CollisionModel::GRHSS;
+        cfg.physics.collision_model_input_token = "GR-HSS";
         cfg.physics.enable_reactions = false;
         cfg.physics.enable_space_charge = false;
         

@@ -49,6 +49,7 @@ def main() -> int:
     ) as stream:
         config = json.load(stream)
 
+    config["physics"]["collision_model"] = "GR-HSS"
     config["physics"]["gr_hss"] = {
         "vdw_parameter_set": {"builtin": "mantina-2009"},
         "neutral_geometries_file": "neutral-geometries.json",
@@ -56,6 +57,12 @@ def main() -> int:
     valid, errors = validator.validate_config(config)
     if not valid:
         raise AssertionError(f"valid GR-HSS config rejected: {errors}")
+
+    legacy_config = copy.deepcopy(config)
+    legacy_config["physics"]["collision_model"] = "EHSS"
+    valid, errors = validator.validate_config(legacy_config)
+    if not valid:
+        raise AssertionError(f"legacy EHSS alias rejected: {errors}")
 
     config["physics"]["gr_hss"]["vdw_parameter_set"]["file"] = "radii.json"
     valid, _ = validator.validate_config(config)

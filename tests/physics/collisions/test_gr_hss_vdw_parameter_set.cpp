@@ -149,7 +149,7 @@ TEST_CASE("File and inline GR-HSS sets resolve to identical physical content", "
 
 TEST_CASE("Physics loader accepts exactly one GR-HSS parameter source", "[gr-hss][config]") {
     Json::Value physics_json(Json::objectValue);
-    physics_json["collision_model"] = "EHSS";
+    physics_json["collision_model"] = "GR-HSS";
     physics_json["gr_hss"]["vdw_parameter_set"]["file"] = "params.json";
     physics_json["gr_hss"]["neutral_geometries_file"] = "neutrals.json";
 
@@ -161,9 +161,33 @@ TEST_CASE("Physics loader accepts exactly one GR-HSS parameter source", "[gr-hss
             std::filesystem::path("/publication/config/params.json"));
     REQUIRE(loaded.gr_hss_neutral_geometries_file ==
             "/publication/config/neutrals.json");
+    REQUIRE(loaded.collision_model == config::CollisionModel::GRHSS);
+    REQUIRE(loaded.collision_model_input_token == "GR-HSS");
+    REQUIRE_FALSE(loaded.collision_model_used_legacy_alias);
 
     physics_json["gr_hss"]["vdw_parameter_set"]["builtin"] = "mantina-2009";
     REQUIRE_THROWS_WITH(
         config::PhysicsConfigLoader::load(physics_json),
         Catch::Matchers::ContainsSubstring("exactly one"));
+}
+
+TEST_CASE("EHSS parses only as a legacy alias for canonical GR-HSS", "[gr-hss][config][legacy]") {
+    for (const std::string token : {"GR-HSS", "grhss", "gr_hss"}) {
+        Json::Value input(Json::objectValue);
+        input["collision_model"] = token;
+        const auto loaded = config::PhysicsConfigLoader::load(input);
+        REQUIRE(loaded.collision_model == config::CollisionModel::GRHSS);
+        REQUIRE_FALSE(loaded.collision_model_used_legacy_alias);
+        REQUIRE(config::EnumMapper::collision_model_to_string(
+                    loaded.collision_model) == "GR-HSS");
+    }
+
+    Json::Value legacy(Json::objectValue);
+    legacy["collision_model"] = "eHsS";
+    const auto loaded = config::PhysicsConfigLoader::load(legacy);
+    REQUIRE(loaded.collision_model == config::CollisionModel::GRHSS);
+    REQUIRE(loaded.collision_model_input_token == "eHsS");
+    REQUIRE(loaded.collision_model_used_legacy_alias);
+    REQUIRE(config::EnumMapper::collision_model_to_string(
+                loaded.collision_model) == "GR-HSS");
 }

@@ -133,6 +133,18 @@ target_include_directories(test_rigid_site_geometry PRIVATE
 )
 add_test(NAME RigidSiteGeometry COMMAND test_rigid_site_geometry)
 
+# Versioned deterministic GR-HSS precompute format and compatibility checks
+add_executable(test_gr_hss_precompute test_gr_hss_precompute.cpp)
+target_link_libraries(test_gr_hss_precompute PRIVATE
+    icarion_core
+    Catch2::Catch2WithMain
+)
+target_include_directories(test_gr_hss_precompute PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include
+)
+add_test(NAME GrHssPrecompute COMMAND test_gr_hss_precompute)
+
 # Test: Energy conservation in collision models
 add_executable(test_collision_energy_conservation test_collision_energy_conservation.cpp)
 target_link_libraries(test_collision_energy_conservation PRIVATE

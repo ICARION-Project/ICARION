@@ -111,10 +111,12 @@ config::CollisionModel::GRHSS
 - All ion-neutral site pairs are tested. The earliest contact receives one elastic specular impulse; no rotational dynamics are propagated.
 - Atomic contact distances are additive Mantina-2009 vdW radii, or radii from one complete custom parameter set.
 - Use `gr_hss_precompute_file` for a strictly compatible version 2 precompute; otherwise sampling is online. Legacy `CCS_EHSS` and EHSS sample files are not GR-HSS fallbacks.
+- In v1.1.3 the singular precompute field is accepted only for runs with exactly one collision-active neutral; mixtures use online geometry.
 
 **Collision rate versus scattering event**
 - Online GR-HSS deterministically integrates and caches the orientation-averaged projected union area for each resolved ion/neutral geometry pair. This mean geometric CCS enters the event rate `k = n σ̄ |v_rel|`.
 - Once an event is selected, scattering remains geometry-resolved: the runtime samples the relative configuration and impact parameter, finds the earliest atomic-site contact, and applies the impulse at that contact.
+- Strict neutral thermal velocities and impulses use the mass stored in the resolved neutral geometry, not a duplicate effective environment mass.
 - Collision-conditioned orientations are weighted by projected area through rejection sampling from an orientation-independent enclosing disk. The mean rate therefore does not turn the scattering event into an effective-sphere HSS collision.
 
 **When to use:**

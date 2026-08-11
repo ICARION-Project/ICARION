@@ -84,7 +84,7 @@ This section selects the active collision, reaction, and space charge models. Fo
 
 | Parameter | Example | Meaning |
 |---|---|---|
-| `collision_model` | `"NoCollisions"`, `"Friction"`, `"HSS"`, `"EHSS"`, `"InteractionPotentialModel"` | Selects ion-neutral collision handling. |
+| `collision_model` | `"NoCollisions"`, `"Friction"`, `"HSS"`, `"GR-HSS"`, `"InteractionPotentialModel"` | Selects ion-neutral collision handling; `EHSS` is a legacy alias for strict `GR-HSS`. |
 | `collision_subcycles_per_step` | `1` | Splits each stochastic collision update into smaller substeps; useful when event probabilities become large, but still an approximation. For the most event-resolved calculations, choose `dt_s` so that at most one collision per ion and base time step is expected. |
 | `collision_multi_event_mode` | `false` | Enables a practical multi-event collision approximation by enforcing enough subcycles to allow multiple stochastic collision opportunities within one macro step. |
 | `collision_max_events_per_step` | `1` | Minimum subcycle count used by `collision_multi_event_mode`. |
@@ -95,6 +95,28 @@ This section selects the active collision, reaction, and space charge models. Fo
 | `ipm_fixed_orientation_index` | `0` | Orientation index used when `ipm_orientation_mode` is `"fixed"`. |
 | `ipm_vrel_log_prefix` | `"debug/ipm_vrel"` | Optional relative-velocity diagnostic CSV prefix for `InteractionPotentialModel`. |
 | `ipm_momentum_log_prefix` | `"debug/ipm_dp"` | Optional momentum-kick diagnostic CSV prefix for `InteractionPotentialModel`. |
+
+Strict GR-HSS selects its vdW parameter set and optional molecular-neutral
+geometry manifest under `physics.gr_hss`:
+
+```json
+{
+  "physics": {
+    "collision_model": "GR-HSS",
+    "gr_hss": {
+      "vdw_parameter_set": {
+        "builtin": "mantina-2009"
+      },
+      "neutral_geometries_file": "data/molecular_neutrals.json"
+    }
+  }
+}
+```
+
+Omit `neutral_geometries_file` for built-in monatomic He, Ne, Ar, Kr, or Xe. A custom vdW set can
+be supplied with exactly one of `vdw_parameter_set.file` or
+`vdw_parameter_set.inline` instead of `builtin`; custom sets must be complete
+for every active ion and neutral element.
 
 Example without reactions:
 
@@ -201,7 +223,7 @@ For a first IMS run:
 
 - Use one domain with `instrument = "IMS"`.
 - Use He if you want to compare to the provided species database and validation examples.
-- Start at moderate pressure, e.g. `200 Pa`, for stochastic HSS/EHSS runs.
+- Start at moderate pressure, e.g. `200 Pa`, for stochastic HSS/GR-HSS runs.
 - Use a with appropriate length that the ion cloud leaves the starting region during `total_time_s`.
 
 For RF devices:

@@ -71,13 +71,13 @@ The main cost is runtime: explicit collision models are more expensive than cont
 | `Friction` | Mobility-based continuum damping | IMS drift when `K0` is known | Deterministic; no explicit diffusion by itself |
 | `Friction` + OU | Mobility damping plus thermal kicks | Mean drift with thermal velocity distribution | Still not event-resolved |
 | `HSS` | Stochastic hard-sphere collisions | Explicit gas collisions, diffusion | Simplified spherical scattering |
-| `EHSS` | Geometry-/orientation-aware hard-sphere scattering | Structure-sensitive stochastic scattering | More expensive; needs geometry, samples, or EHSS CCS data |
+| `GR-HSS` | Rigid multi-site, single-contact hard-sphere scattering | Structure-sensitive stochastic scattering | More expensive; requires ion/neutral geometry and one vdW parameter set |
 | `InteractionPotentialModel` | Offline interaction-potential collision lookup | Long-range ion-neutral scattering studies | Requires precomputed HDF5 sample tables |
 | `HSD` | Deterministic hard-sphere damping | Development/research comparisons | Experimental; no proper stochastic diffusion |
 | `Langevin` | Polarization-based damping | Research on long-range ion-neutral effects | Experimental; validate before use |
 
 !!! note
-    For production simulations, the safest default choices are usually `NoCollisions` for vacuum regions, `Friction` for mobility-based drift when a reliable mobility is known, and `HSS` for stochastic transport with diffusion. `EHSS` is valuable when molecular shape matters, but it requires more careful input data and validation.
+    For production simulations, the safest default choices are usually `NoCollisions` for vacuum regions, `Friction` for mobility-based drift when a reliable mobility is known, and `HSS` for stochastic transport with diffusion. `GR-HSS` is valuable when molecular shape matters, but it requires more careful input data and validation.
 
 ---
 
@@ -93,7 +93,7 @@ stochastic thermal kicks consistent with the target gas temperature.
 
 Use `HSS` when individual collision timing, stochastic scattering, diffusion, or pressure-dependent transport matters.
 
-Use `EHSS` when molecular shape, orientation, or geometry-derived scattering is important.
+Use `GR-HSS` when molecular shape, orientation, or geometry-derived scattering is important.
 
 Use `HSD` or `Langevin` only for development, comparison, or research workflows where the model assumptions are explicitly checked.
 
@@ -111,7 +111,8 @@ Most collision models need three classes of input:
 | Ion mass and charge | [Species database](species-database.md) | Dynamics and collision kinematics |
 | Mobility `mobility_cm2Vs` | [Species database](species-database.md) | Friction model |
 | CCS values | [Species database](species-database.md) | HSS collision frequency |
-| Geometry or EHSS samples | [Species database](species-database.md) | EHSS scattering |
+| Ion geometry | [Species database](species-database.md) | Required rigid-site GR-HSS ion representation |
+| Neutral geometry manifest | `physics.gr_hss.neutral_geometries_file` | Required for molecular neutral gases; monatomic He, Ne, Ar, Kr, and Xe are built in |
 
 A minimal gas-containing domain therefore usually needs at least:
 
@@ -237,7 +238,7 @@ This is useful for deterministic damping models such as Friction when thermal sp
 !!! warning
     OU thermalization must be consistent with the damping coefficient used by the deterministic model. If the damping coefficient and OU term do not match, the equilibrium temperature can be wrong.
 
-OU thermalization is not the same as HSS or EHSS. HSS and EHSS already sample thermal neutral velocities and explicit collision events, so an additional OU thermostat would generally double-count thermalization.
+OU thermalization is not the same as HSS or GR-HSS. HSS and GR-HSS already sample thermal neutral velocities and explicit collision events, so an additional OU thermostat would generally double-count thermalization.
 
 ---
 
@@ -290,7 +291,7 @@ Use HSS when:
 - diffusion or peak broadening matters,
 - the timing of individual collisions matters,
 - you want to simulate stochastic collision events,
-- no reliable molecular geometry or EHSS orientation data are available.
+- no reliable molecular geometry or GR-HSS orientation data are available.
 
 ### Limitations
 
@@ -300,25 +301,31 @@ For many simulations this is a useful trade-off: HSS is more physical than a pur
 
 ---
 
-## `EHSS`: explicit hard-sphere scattering
+## `GR-HSS`: explicit hard-sphere scattering
 
-`EHSS` extends the hard-sphere collision picture by using molecular geometry, orientation information, or precomputed EHSS data. The goal is to represent shape-dependent scattering more explicitly than in the isotropic HSS model.
+`GR-HSS` represents both collision partners as rigid unions of atom-centred hard spheres. It resolves shape-dependent scattering more explicitly than isotropic HSS.
 
 In simple terms:
 
 ```text
 HSS:  ion represented by an effective spherical cross section
-EHSS: ion shape/orientation can affect collision outcome
+GR-HSS: ion shape/orientation can affect collision outcome
 ```
 
-### Required species data
+### Required geometry and parameter data
 
-EHSS needs enough information to determine an orientation- or geometry-dependent collision target. Depending on the available species entry, ICARION may use:
+Strict GR-HSS requires an ion `geometry_file` and one complete vdW parameter
+set selected through `physics.gr_hss.vdw_parameter_set`. He, Ne, Ar, Kr, and Xe
+are available as built-in one-site neutrals. Molecular neutral gases require
+`physics.gr_hss.neutral_geometries_file`.
 
-- gas-specific `CCS_EHSS` values,
-- precomputed `EHSS_samples_file` data,
-- a molecular `geometry_file`,
-- or other geometry-derived collision information available in the species database.
+Legacy `CCS_EHSS`, `EHSS_samples_file`, and `EHSS_offline_samples_file` fields
+are not GR-HSS fallbacks. A species can optionally name a strictly compatible
+`icarion-gr-hss-offline-samples` version 2 file with
+`gr_hss_precompute_file`; otherwise the resolved geometry is sampled online.
+The singular v1.1.3 field is accepted only when exactly one collision-active
+neutral is present; gas mixtures use online geometry rather than silently
+mixing offline and online pairs.
 
 Example species entry:
 
@@ -330,16 +337,15 @@ Example species entry:
       "charge": 1,
       "mobility_cm2Vs": 10.25,
       "CCS_A2": 53.7,
-      "geometry_file": "molecules/PentanalH+.json",
-      "EHSS_samples_file": "molecules/precomputed_ccs/PentanalH+_ehss_samples.json"
+      "geometry_file": "molecules/PentanalH+.json"
     }
   }
 }
 ```
 
-### When EHSS is useful
+### When GR-HSS is useful
 
-Use EHSS when:
+Use GR-HSS when:
 
 - molecular shape is expected to affect scattering,
 - you compare conformers or structure-dependent transport,
@@ -348,9 +354,9 @@ Use EHSS when:
 
 ### Important limitations
 
-EHSS is still a hard-sphere model. It does not automatically include long-range ion-neutral interactions, inelasticity, or reactive chemistry. Reactions are handled separately; see [Reactions](reactions.md).
+GR-HSS is still a hard-sphere model. It does not automatically include long-range ion-neutral interactions, inelasticity, or reactive chemistry. Reactions are handled separately; see [Reactions](reactions.md).
 
-EHSS is also more sensitive to input quality. Poor geometries, inconsistent radii, inconsistent CCS values, or missing gas-specific data can produce misleading results. For production work, compare EHSS results against HSS and/or Friction baselines and run the relevant checks in [Validation](validation.md).
+GR-HSS is also more sensitive to input quality. Poor geometries, inconsistent radii, inconsistent CCS values, or missing gas-specific data can produce misleading results. For production work, compare GR-HSS results against HSS and/or Friction baselines and run the relevant checks in [Validation](validation.md).
 
 ---
 
@@ -471,7 +477,7 @@ predefined off-center/center gas charges.
 
 Use `InteractionPotentialModel` when long-range ion-neutral interactions are a
 central part of the study and an offline sample table has been generated for the
-same species and gas. It is not a drop-in replacement for EHSS: EHSS is a
+same species and gas. It is not a drop-in replacement for GR-HSS: GR-HSS is a
 hard-sphere geometry model, while IPM uses an interaction potential and samples
 momentum kicks from the precomputed table.
 
@@ -533,9 +539,9 @@ orientation count, trial count, `b_max_m`, velocity bins, and CDF sample count.
 
 ---
 
-## Collision event sampling in HSS, EHSS, and IPM
+## Collision event sampling in HSS, GR-HSS, and IPM
 
-HSS, EHSS, and `InteractionPotentialModel` are collision models based on Monte Carlo event sampling. Instead of applying a continuous damping force at every step, ICARION checks, for each ion and time step, whether a discrete ion-neutral collision event occurs. This event decision is based on the collision rate
+HSS, GR-HSS, and `InteractionPotentialModel` are collision models based on Monte Carlo event sampling. Instead of applying a continuous damping force at every step, ICARION checks, for each ion and time step, whether a discrete ion-neutral collision event occurs. This event decision is based on the collision rate
 
 ```text
 k = N * sigma_eff * |v_ion - v_neutral|
@@ -558,7 +564,7 @@ P(n >= 1) = 1 - exp(-lambda)
 A uniform random number `u` in `[0, 1)` is drawn. If `u < P(n >= 1)`, a collision event is applied. Otherwise, the ion continues without a collision during that step.
 
 !!! note
-    By default, each stochastic HSS/EHSS/IPM collision update samples one collision opportunity per ion and step. `collision_subcycles_per_step` splits the update into smaller pieces, and `collision_multi_event_mode` can enforce enough subcycles for multiple collision opportunities within one macro step. This reduces large step bias, but it remains an approximation. For the most accurate event-resolved simulations, choose the base time step such that `lambda << 1` and unresolved multiple-collision events are unlikely.
+    By default, each stochastic HSS/GR-HSS/IPM collision update samples one collision opportunity per ion and step. `collision_subcycles_per_step` splits the update into smaller pieces, and `collision_multi_event_mode` can enforce enough subcycles for multiple collision opportunities within one macro step. This reduces large step bias, but it remains an approximation. For the most accurate event-resolved simulations, choose the base time step such that `lambda << 1` and unresolved multiple-collision events are unlikely.
 
 ### Neutral velocity sampling
 
@@ -622,29 +628,37 @@ In HSS, the ion-neutral interaction is reduced to an isotropic hard-sphere colli
 
 The event is elastic: kinetic energy and momentum are conserved for the binary collision. HSS therefore gives stochastic velocity randomization, thermalization, diffusion broadening, and pressure-dependent collision statistics, but it does not represent molecular shape explicitly.
 
-### EHSS collision event
+### GR-HSS collision event
 
-EHSS uses the same Poisson event sampling logic as HSS, but the accepted collision is resolved with molecular geometry information.
-
-The effective event rate still has the form
+For every resolved ion/neutral pair, online GR-HSS deterministically estimates
+and caches the orientation-averaged projected union area. The event hazard is
 
 ```text
-k = N * sigma_eff * |v_rel|
+k = N * sigma_bar * |v_rel|
 ```
 
-but `sigma_eff` can come from geometry-derived or precomputed EHSS information. If orientation samples are available, ICARION can use one of these orientations by randomly drawing an orientation-dependent projected area for the event rate. The same sampled orientation is then used for calculating scattering in the collision step, so that the collision probability and the collision geometry remain consistent.
+where `sigma_bar` is that mean geometric area. A strict v2 precompute uses the
+mean of its stored orientation areas for the same hazard.
 
-Once an EHSS event has been accepted:
+Neutral thermal velocities and elastic impulses use the mass embedded in the
+resolved neutral geometry. Duplicate legacy environment mass/radius values do
+not parameterize strict GR-HSS contacts or kinematics.
+
+Once a GR-HSS event has been accepted:
 
 1. The relative velocity defines the collision axis.
-2. A molecular orientation of the ion geometry is selected or sampled.
-3. An impact parameter is sampled in the plane perpendicular to the relative velocity.
-4. The algorithm checks whether the incoming gas hard sphere intersects the molecular hard-sphere representation of the ion.
-5. If a contact is found, the contact normal defines the scattering direction. If multiple contacts are found, the first local contact normal in the sampled ray-sphere test is used, as it represents the first contact with an atom of the ion.
+2. The incident direction is sampled uniformly on `S²` and the relative neutral orientation uniformly on `SO(3)`.
+3. An impact parameter is sampled from an orientation-independent enclosing disk.
+4. Every ion-neutral atomic-site pair is tested using additive vdW contact radii.
+5. The earliest forward contact determines the scattering normal.
 6. The relative velocity is reflected specularly in the center-of-mass frame.
 7. The ion velocity is transformed back to the laboratory frame.
 
-Compared with HSS, EHSS therefore keeps the same stochastic event picture but replaces isotropic scattering by geometry-dependent scattering. It is useful when molecular shape, orientation, or structure-dependent collision behavior matters.
+Accepted online configurations are projected-area weighted by rejection from
+the common enclosing disk. Offline configurations select a stored orientation
+with probability proportional to its area. The mean CCS controls only event
+frequency; the collision impulse remains geometry/contact resolved and is not
+an effective-sphere HSS update. No rotational state is retained.
 
 ### Practical timestep criterion
 
@@ -671,7 +685,7 @@ lambda >> 1      multiple collisions per step are likely; event-level interpreta
 
 The stochastic event models should be interpreted as Monte Carlo realizations of ion-neutral collisions. Individual trajectories are random, but ensemble properties such as thermalization, arrival time distributions, transmission, and collision-induced broadening should converge with sufficient ion count and appropriate time step.
 
-This is different from the Friction model, where the gas acts continuously through an effective mobility-dependent damping term. HSS and EHSS can represent discrete collision timing and scattering, while Friction represents the averaged transport limit.
+This is different from the Friction model, where the gas acts continuously through an effective mobility-dependent damping term. HSS and GR-HSS can represent discrete collision timing and scattering, while Friction represents the averaged transport limit.
 
 
 ## CCS, mobility, and gas-specific data
@@ -684,7 +698,7 @@ Mobility is mainly used by the Friction model. It tells ICARION how fast the ion
 
 ### CCS
 
-CCS values are mainly used by stochastic collision models to determine collision frequencies and effective target sizes. In the species database, a generic `CCS_A2` may be available, but gas-specific maps are preferable when using HSS or EHSS.
+CCS values determine HSS collision frequencies and effective target sizes. Strict GR-HSS instead derives its mean geometric event area from resolved rigid-site geometry or a compatible version 2 precompute.
 
 ### Practical hierarchy
 
@@ -696,15 +710,9 @@ gas-specific CCS_HSS[gas]
         -> generic CCS_A2 fallback
 ```
 
-For the EHSS model, the preferred data hierarchy is:
-
-```text
-gas-specific CCS_EHSS[gas]
-    -> precomputed EHSS offline collision samples
-        -> precomputed EHSS orientation samples
-        -> molecular geometry
-            -> derived or generic CCS fallback with warning/error if data are insufficient
-```
+Strict GR-HSS has no fallback hierarchy. It uses either resolved online
+ion/neutral geometry or an explicitly requested, exactly compatible version 2
+precompute. Missing geometry or any precompute mismatch is fatal.
 
 For `InteractionPotentialModel`, the runtime requires `ipm_samples_file`; it
 does not derive an interaction-potential table from geometry during the run.
@@ -719,14 +727,14 @@ The appropriate collision model depends strongly on pressure and on the physical
 
 At high pressure, many collisions occur during a short time interval. Their detailed timing may average out, and a continuum mobility model can be efficient and sufficient for mean drift.
 
-At lower pressure, collision events become sparse enough that their timing and angular scattering matter. In this regime, HSS or EHSS can capture effects that a smooth mobility model cannot.
+At lower pressure, collision events become sparse enough that their timing and angular scattering matter. In this regime, HSS or GR-HSS can capture effects that a smooth mobility model cannot.
 
 In intermediate regimes, comparing multiple models is often useful:
 
 ```text
 Friction  -> mean mobility reference
 HSS       -> stochastic collision and diffusion reference
-EHSS      -> shape-sensitive stochastic reference
+GR-HSS      -> shape-sensitive stochastic reference
 ```
 
 This comparison is especially useful in coupled instruments where one domain behaves like an IMS region and another behaves like a transfer or m/z-analysis region.
@@ -771,13 +779,16 @@ In v1.1, `physics.collision_model` applies to the full simulation. You can vary 
 
 CCS values in the species database are given in Å² and converted internally. Make sure the value corresponds to the gas and model you intend to use.
 
-### Running EHSS without sufficient molecular data
+### Running GR-HSS without sufficient molecular data
 
-EHSS needs geometry, orientation samples, or EHSS-specific CCS information. If these are missing or inconsistent, the model may fail or fall back to less specific data.
+GR-HSS requires resolved ion and neutral geometries. Missing elements,
+molecular-neutral geometry, incomplete vdW parameter sets, or incompatible
+precomputes are fatal; the runtime does not fall back to CCS, LJ radii, legacy
+samples, effective radii, or HSS physics.
 
 ### Adding OU thermalization on top of stochastic collisions
 
-HSS and EHSS already include thermal neutral velocities and stochastic collision outcomes. Adding an independent OU thermostat can double-count thermalization unless the code path is explicitly designed for it.
+HSS and GR-HSS already include thermal neutral velocities and stochastic collision outcomes. Adding an independent OU thermostat can double-count thermalization unless the code path is explicitly designed for it.
 
 ---
 
@@ -789,7 +800,7 @@ For a new instrument or new species, a robust workflow is:
 1. Run NoCollisions if the fields or boundaries need debugging.
 2. Run Friction if a reliable mobility is available.
 3. Run HSS to include stochastic collisions and diffusion.
-4. Run EHSS only when geometry- or orientation-dependent scattering is needed.
+4. Run GR-HSS only when geometry- or orientation-dependent scattering is needed.
 5. Compare arrival times, losses, velocity distributions, and final species/domain states.
 6. Validate the chosen model against a known reference case before production use.
 ```

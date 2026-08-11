@@ -106,13 +106,13 @@ Start by confirming the selected global collision model:
 
 ```bash
 icarion --list-collision-models
-icarion --set physics.collision_model=EHSS config.json
+icarion --set physics.collision_model=GR-HSS config.json
 ```
 
 Important caveats:
 
 - `physics.collision_model` applies globally to all domains.
-- HSS/EHSS need reliable species collision parameters or molecular geometries.
+- HSS needs reliable CCS data. GR-HSS needs resolved ion/neutral geometries and one complete vdW parameter set.
 - Stochastic collision models require timestep convergence checks.
 - Deterministic models and stochastic models answer different modeling
   questions.
@@ -128,5 +128,5 @@ with CUDA support, and unsupported paths can fall back to CPU behavior. Check:
 icarion --dump-build-info
 ```
 
-For v1.1.0 onboarding and validation, prefer the CPU path unless you explicitly
+For onboarding and validation, prefer the CPU path unless you explicitly
 need to evaluate GPU support.

@@ -31,8 +31,8 @@ Installed commands include:
 - `icarion-launcher`
 - `icarion_main`
 - `ccs_precompute`
-- `ehss_samples_precompute`
-- `ehss_offline_precompute`
+- `ehss_samples_precompute` (legacy v1.x compatibility)
+- `ehss_offline_precompute` (legacy v1.x compatibility)
 - `interaction_potential_precompute`
 
 Installed resources are under `/usr/share/icarion`:

@@ -88,8 +88,8 @@ file. It can be passed multiple times.
 icarion \
   --set simulation.dt_s=1e-10 \
   --set simulation.rng_seed=999 \
-  --set physics.collision_model=EHSS \
-  --set output.folder=./results/ehss \
+  --set physics.collision_model=GR-HSS \
+  --set output.folder=./results/gr_hss \
   examples/ims/ims_basic.json
 ```
 
@@ -148,10 +148,10 @@ compiler/build mode, GPU status, OpenMP status, and dependency information.
 Some collision models use offline files generated before the simulation run. In
 a local build tree these tools are available under `build/src/`.
 
-### `ehss_offline_precompute`
+### Legacy `ehss_offline_precompute`
 
-`ehss_offline_precompute` produces single-gas EHSS collision sample files for
-`EHSS_offline_samples_file`. The tool samples molecular orientations, estimates
+`ehss_offline_precompute` produces old v1.x EHSS collision sample files for
+the legacy `EHSS_offline_samples_file`. The tool samples molecular orientations, estimates
 orientation-dependent effective cross sections, records first-contact
 scattering samples as `mu = cos(theta)`, and writes JSON or HDF5 output.
 
@@ -168,8 +168,9 @@ build/src/ehss_offline_precompute \
 Logical output fields are `format = ehss_offline_samples`, `version`,
 `species_id`, `gas`, `units = sigma_eff_m2,mu`, `orientations_quat`,
 `sigma_eff_m2`, and `mu_samples`. At runtime ICARION uses these sampled cross
-sections and scattering angles; it does not repeat the geometry first-contact
-search on this offline path.
+sections and scattering angles for historical reproduction. These files are
+not `icarion-gr-hss-offline-samples` version 2 and are not consumed by strict
+GR-HSS.
 
 ### `interaction_potential_precompute`
 

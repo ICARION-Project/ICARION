@@ -32,7 +32,7 @@ For common first-run problems, see [Troubleshooting](troubleshooting.md).
 
 ## Current status
 
-ICARION v1.1.0 focuses on the validated CPU execution path and adds audited support for equilibrium-linked reactions, `InteractionPotentialModel` offline collisions, collision subcycling, deep collision diagnostics, and TIMS axial ramp fields. GPU-related helper code may be present in the repository, but GPU execution should be considered experimental unless stated otherwise for a specific release.
+ICARION v1.1.3 adds strict geometry-resolved single-contact hard-sphere scattering (GR-HSS), complete vdW parameter sets, rigid multi-site neutral geometry, and collision provenance alongside equilibrium-linked reactions, `InteractionPotentialModel`, collision subcycling, diagnostics, and TIMS axial ramp fields. GPU coverage is feature-specific; strict GR-HSS uses the recorded CPU reference path in this release.
 
 For reproducibility checks, see [Validation](validation.md).
 

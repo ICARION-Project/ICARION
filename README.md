@@ -68,7 +68,7 @@ Additional repository documentation:
 - **Who is it for?** Researchers/engineers needing reproducible ion mobility / MS simulations with configurable physics and domains or scientists researching on ion transport regimes/phenomena.
 - **Expectation management:** ICARION prioritizes physical correctness and modularity. Performance optimization and GPU offloading are active development areas.
 - **Integrator note:** RK45 keeps per-ion adaptive state; OpenMP determinism is covered by tests. Batch paths (CPU/GPU) require uniform `dt` across active ions.
-- **GPU status:** GPU codepaths are compiled but the primary runtime GPU path is disabled for v1.1.0; helpers remain experimental for developers.
+- **GPU status:** coverage is model-specific. Strict multi-site GR-HSS uses a recorded whole-handler CPU fallback in v1.1.3; other CUDA helpers remain experimental unless documented otherwise.
 - **Output memory guard:** Set `output.buffer_byte_cap` (bytes) to cap in-memory trajectory buffering and fail fast before OOM; `0` disables the cap.
 
 # Keywords & Acronyms
@@ -122,7 +122,7 @@ Run produces `results/ims/ims_trajectories.h5` (plus a config snapshot `ims_traj
 - fixed-step RK4, adaptive RK45, Boris pusher
 - Deterministic + stochastic collision loop
 - OpenMP support (multi-core CPU)
-- GPU support (compiled; primary runtime GPU path disabled in v1.1.0; helpers remain experimental)
+- Experimental GPU helpers; strict GR-HSS remains on the CPU reference handler in v1.1.3
 
 ## Input System
 
@@ -185,7 +185,7 @@ This creates a `.deb` package on Linux plus a `.tar.gz` install archive. See
 [docs/PACKAGING.md](docs/PACKAGING.md) for install paths and package usage.
 See [docs/LAUNCHER_GUIDE.md](docs/LAUNCHER_GUIDE.md) for the minimal
 Windows/Linux launchers and basic analysis buttons.
-Pushing a tag like `v1.1.0` also triggers the GitHub Actions release
+Pushing a tag like `v1.1.3` also triggers the GitHub Actions release
 packaging workflow, including a Windows `.zip` artifact.
 
 ### GPU build (optional, dev/experimental)
@@ -195,11 +195,11 @@ cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DUSE_GPU_ACCEL=ON
 cmake --build build -j"$(nproc)"
 ```
 
-CUDA toolkit and drivers must be installed; runtime falls back to CPU for v1.1.0.
+CUDA toolkit and drivers must be installed. Backend availability is feature-specific; strict GR-HSS records a whole-handler CPU fallback.
 
 ### Tested on (current developer setup)
 
-- Ubuntu 24.04 LTS on WSL2 — CPU build; CUDA 12.0 toolkit build tested with `-DUSE_GPU_ACCEL=ON` (runtime still CPU in v1.1.0)
+- Ubuntu 24.04 LTS on WSL2 — CPU build; CUDA 12.0 toolkit build tested with `-DUSE_GPU_ACCEL=ON`
 - Notes: broader platform coverage to follow as we add validation runs.
 
 **From a fresh clone:**
@@ -453,7 +453,7 @@ is printed by default.
 
 # Validation & Physics Benchmarks
 
-ICARION v1.1.0 provides built-in validation configurations:
+ICARION provides built-in validation configurations:
 
 - IMS mobility vs Mason–Schamp
 - Quadrupole a–q stability points

@@ -1,6 +1,6 @@
 # Fields and waveforms
 
-Fields are configured per domain under `domains[].fields`. ICARION v1.1.0
+Fields are configured per domain under `domains[].fields`. ICARION v1.1.x
 supports analytical DC/RF/AC fields, magnetic fields, and imported field array
 terms.
 

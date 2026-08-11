@@ -15,7 +15,7 @@ geometry model for ions and neutral gases.
 - The collision frequency uses a deterministic, cached orientation-averaged
   projected area. Accepted events remain geometry-resolved and sample
   collision-conditioned orientations in proportion to projected area.
-- He is a built-in one-site neutral. Molecular neutral gases require an
+- He, Ne, Ar, Kr, and Xe are built-in one-site neutrals. Molecular neutral gases require an
   explicit rigid-site geometry manifest.
 
 ## Compatibility and migration
@@ -29,6 +29,11 @@ not silent fallbacks. Historical EHSS tools remain available for reproduction,
 but their output is not strict `icarion-gr-hss-offline-samples` version 2. A
 species can select a compatible strict file with `gr_hss_precompute_file`;
 otherwise GR-HSS samples resolved geometry online.
+
+The singular v1.1.3 precompute field is fail-closed for gas mixtures: a run
+with multiple collision-active neutrals must use online geometry. Offline event
+hazards use the mean stored area, after which orientations are selected
+proportional to their projected area, matching the online two-stage model.
 
 See `examples/ims/ims_gr_hss_basic.json` for a minimal He configuration.
 

@@ -121,8 +121,9 @@ You can store gas-dependent CCS values (generated via `ccs_precompute`):
 
 - HSS: uses σ per gas from `CCS_HSS[gas]`, else mixture override `cross_section_m2`, else `ion.CCS_m2`.
 - Strict GR-HSS does not consume `CCS_EHSS`, effective CCS values, Lennard-Jones radii, or legacy EHSS sample files. It resolves the ion and neutral as rigid atomic-site geometries whose radii come from one vdW parameter set.
-- He is provided as a built-in one-site neutral geometry. Molecular neutral gases require an explicit `physics.gr_hss.neutral_geometries_file` manifest.
+- He, Ne, Ar, Kr, and Xe are provided as built-in one-site neutral geometries. Molecular neutral gases require an explicit `physics.gr_hss.neutral_geometries_file` manifest.
 - Set a species `gr_hss_precompute_file` to use a compatible, completed `icarion-gr-hss-offline-samples` version 2 file. If it is absent, GR-HSS samples the geometry online.
+- Because this field names one ion/neutral table, v1.1.3 rejects it when the run has more than one collision-active neutral. Use online geometry for mixtures; a future per-neutral map can extend offline coverage without permitting a mixed implicit fallback.
 - InteractionPotentialModel runs reference self-describing offline HDF5 tables with the canonical `ipm_samples_file` key. Each table retains resolved settings, immutable input snapshots and hashes, RNG provenance, and completion state; retain the exact `.h5` file for scientific reproducibility.
 - Legacy map tool: `./ccs_precompute --input species.json --output out.json --species H3O+ --ref-gas He --ref-ccs-A2 110.0 [--model HSS|EHSS] [--override] [--n-orientations 300]`.
 - Legacy orientation-samples tool: `./ehss_samples_precompute --input species.json --output h3o_samples.json --species H3O+ [--n-orientations 300] [--n-samples 8000]`.

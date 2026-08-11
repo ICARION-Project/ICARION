@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include "OutputManager.h"
 #include "core/io/hdf5Writer.h"
+#include "core/physics/collisions/ICollisionHandler.h"
 #include <H5Cpp.h>
 #include <algorithm>
 #include <iostream>
@@ -118,7 +119,8 @@ OutputManager::~OutputManager() {
 
 void OutputManager::initialize(
     const config::FullConfig& config,
-    const core::IonEnsemble& ensemble
+    const core::IonEnsemble& ensemble,
+    const physics::ICollisionHandler* collision_handler
 ) {
     if (initialized_) {
         throw std::runtime_error("OutputManager: Already initialized");
@@ -126,12 +128,15 @@ void OutputManager::initialize(
     
     // 1. Create HDF5 file with metadata using HDF5Writer (SoA)
     try {
+        const auto collision_provenance = collision_handler
+            ? collision_handler->provenance() : std::nullopt;
         io::HDF5Writer::create_file(
             hdf5_filename_,
             config,
             ensemble,
             GIT_HASH,
-            make_build_info()
+            make_build_info(),
+            collision_provenance ? &*collision_provenance : nullptr
         );
     } catch (const std::exception& e) {
         throw std::runtime_error("OutputManager: Failed to create HDF5 file (SoA): " + 

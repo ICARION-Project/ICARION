@@ -16,6 +16,7 @@
 #include "core/config/loader/ConfigLoader.h"
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
+#include "core/physics/collisions/ICollisionHandler.h"
 #include <H5Cpp.h>
 #include <filesystem>
 #include <fstream>
@@ -285,6 +286,51 @@ TEST_CASE("HDF5Writer v2 writes reproducibility metadata", "[hdf5][io]") {
     REQUIRE(git_hash == "abc123def");
     
     file.close();
+}
+
+TEST_CASE("HDF5Writer records portable GR-HSS provenance", "[hdf5][io][gr-hss]") {
+    const std::string test_file = get_test_file();
+    auto config = create_minimal_config();
+    config.physics.collision_model_input_token = "ehss";
+    config.physics.collision_model_used_legacy_alias = true;
+    const auto ensemble = core::IonEnsemble::from_legacy(create_test_ions());
+    physics::CollisionProvenance provenance;
+    provenance.canonical_model = "GR-HSS";
+    provenance.execution_path = "online";
+    provenance.backend = "cpu";
+    provenance.cuda_requested = true;
+    provenance.whole_handler_cpu_fallback_count = 1;
+    provenance.contact_rule = "additive-vdw-earliest-single-contact-v1";
+    provenance.orientation_sampler = "uniform-s2-shoemake-so3-v1";
+    provenance.vdw_parameter_set_name = "mantina-2009";
+    provenance.vdw_parameter_set_source = "builtin";
+    provenance.vdw_parameter_set_canonical_json = "{\"radii\":{}}";
+    provenance.vdw_parameter_set_sha256 = std::string(64, 'a');
+    provenance.vdw_parameter_set_original_input = "{\"builtin\":true}";
+    provenance.vdw_parameter_set_original_input_sha256 = std::string(64, 'b');
+    provenance.geometries.push_back({
+        "ion", "H3O+", "H3O+.json", "{\"sites\":[]}",
+        std::string(64, 'c'), "{\"atoms\":[]}", std::string(64, 'd')});
+
+    io::HDF5Writer::create_file(
+        test_file, config, ensemble, "abc123", "test", &provenance);
+    H5::H5File file(test_file, H5F_ACC_RDONLY);
+    const auto read_string = [&](const std::string& path) {
+        auto dataset = file.openDataSet(path);
+        auto type = dataset.getStrType();
+        std::string value;
+        dataset.read(value, type);
+        return value;
+    };
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/canonical_model") == "GR-HSS");
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/input_token") == "ehss");
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/execution_path") == "online");
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/backend") == "cpu");
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/geometries/geometry_0/source_label") == "H3O+.json");
+    REQUIRE(read_string("/metadata/reproducibility/collision_model/vdw_parameter_set/physical_sha256") == std::string(64, 'a'));
+    REQUIRE_FALSE(read_string("/metadata/reproducibility/collision_model/geometries/geometry_0/source_label").starts_with("/"));
+    file.close();
+    std::filesystem::remove(test_file);
 }
 
 TEST_CASE("HDF5Writer v2 writes species metadata in tabular format", "[hdf5][io]") {

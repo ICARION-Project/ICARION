@@ -67,6 +67,8 @@ struct GrHssRuntimeData {
     RigidSiteGeometryMap ion_geometries;
     RigidSiteGeometryMap neutral_geometries;
     std::unordered_map<std::string, GrHssPrecompute> offline_precomputes;
+    std::unordered_map<std::string, std::string> offline_precompute_filenames;
+    bool cuda_requested = false;
 };
 
 /**
@@ -135,6 +137,7 @@ public:
     ) override;
     
     std::string name() const override { return "GR-HSS"; }
+    std::optional<CollisionProvenance> provenance() const override;
     
     CollisionStats get_stats() const override;
     void reset_stats() override;

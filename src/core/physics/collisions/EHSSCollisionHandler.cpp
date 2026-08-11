@@ -90,6 +90,52 @@ EHSSCollisionHandler::EHSSCollisionHandler(
     }
 }
 
+std::optional<CollisionProvenance> EHSSCollisionHandler::provenance() const {
+    if (!gr_hss_runtime_) return std::nullopt;
+    CollisionProvenance result;
+    result.canonical_model = "GR-HSS";
+    const std::size_t pair_count = gr_hss_runtime_->ion_geometries.size() *
+                                   gr_hss_runtime_->neutral_geometries.size();
+    if (gr_hss_runtime_->offline_precomputes.empty()) {
+        result.execution_path = "online";
+    } else if (gr_hss_runtime_->offline_precomputes.size() == pair_count) {
+        result.execution_path = "offline-precomputed";
+    } else {
+        result.execution_path = "mixed";
+    }
+    result.backend = "cpu";
+    result.cuda_requested = gr_hss_runtime_->cuda_requested;
+    result.whole_handler_cpu_fallback_count = result.cuda_requested ? 1 : 0;
+    result.contact_rule = GR_HSS_CONTACT_RULE;
+    result.orientation_sampler = GR_HSS_ORIENTATION_SAMPLER;
+    const auto& parameters = gr_hss_runtime_->vdw_parameters;
+    result.vdw_parameter_set_name = parameters.name;
+    result.vdw_parameter_set_source = gr_hss_vdw_source_to_string(parameters.source);
+    result.vdw_parameter_set_canonical_json = parameters.canonical_json;
+    result.vdw_parameter_set_sha256 = parameters.physical_sha256;
+    result.vdw_parameter_set_original_input = parameters.original_input;
+    result.vdw_parameter_set_original_input_sha256 = parameters.original_input_sha256;
+    const auto append_geometry = [&](const RigidSiteGeometry& geometry, const char* role) {
+        result.geometries.push_back(CollisionGeometryProvenance{
+            role, geometry.species_id, geometry.source_label,
+            geometry.canonical_json, geometry.geometry_sha256,
+            geometry.original_input, geometry.original_input_sha256});
+    };
+    for (const auto& [_, geometry] : gr_hss_runtime_->ion_geometries)
+        append_geometry(geometry, "ion");
+    for (const auto& [_, geometry] : gr_hss_runtime_->neutral_geometries)
+        append_geometry(geometry, "neutral");
+    for (const auto& [key, precompute] : gr_hss_runtime_->offline_precomputes) {
+        const auto filename = gr_hss_runtime_->offline_precompute_filenames.find(key);
+        result.precomputes.push_back(CollisionPrecomputeProvenance{
+            precompute.ion_species, precompute.neutral_species,
+            precompute.scientific_content_sha256,
+            filename == gr_hss_runtime_->offline_precompute_filenames.end()
+                ? std::string{} : filename->second});
+    }
+    return result;
+}
+
 EHSSCollisionHandler::EHSSCollisionHandler(
     GrHssRuntimeData runtime_data,
     bool enable_logging

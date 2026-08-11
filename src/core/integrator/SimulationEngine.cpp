@@ -139,7 +139,7 @@ SimulationEngine::SimulationEngine(
 
 void SimulationEngine::initialize(const core::IonEnsemble& ensemble) {
     // Initialize output system without per-step AoS conversions
-    output_manager_->initialize(config_, ensemble);
+    output_manager_->initialize(config_, ensemble, collision_handler_.get());
     
     output_manager_->log_progress("Simulation engine initialized (SoA)");
     

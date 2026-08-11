@@ -157,6 +157,17 @@ Information required to reproduce the simulation exactly.
 | `openmp_enabled` | bool | OpenMP enabled at build time? |
 | `openmp_threads` | int | Number of OpenMP threads (1 if disabled) |
 
+**Subgroup:** `/metadata/reproducibility/collision_model/`
+
+For strict GR-HSS runs this group records the canonical and original model
+tokens, legacy-alias flag, online/offline/mixed execution path, actual backend,
+CUDA request and whole-handler CPU fallback count, contact rule, and orientation
+sampler. `vdw_parameter_set/` embeds canonical and original parameter snapshots
+with hashes. Indexed `geometries/geometry_<i>/` entries embed resolved ion and
+neutral geometry snapshots and hashes using portable source labels. Indexed
+`precomputes/precompute_<i>/` entries record the ion-neutral pair, portable
+filename, and authoritative scientific-content SHA-256.
+
 **Subgroup:** `/metadata/reproducibility/input_hash/`
 
 | Name | Type | Description |

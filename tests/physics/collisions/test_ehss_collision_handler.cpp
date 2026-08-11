@@ -113,6 +113,30 @@ TEST_CASE("GR-HSS strict runtime rejects an unresolved neutral",
     REQUIRE_THROWS_AS(run_collision(handler, ion, 1e-8, rng, env), std::runtime_error);
 }
 
+TEST_CASE("GR-HSS strict runtime exposes portable provenance",
+          "[collision][gr-hss][provenance]") {
+    auto runtime = make_strict_gr_hss_runtime();
+    runtime.vdw_parameters.name = "mantina-2009";
+    runtime.vdw_parameters.source = GrHssVdwParameterSource::Builtin;
+    runtime.vdw_parameters.canonical_json = "{\"radii_m\":{}}";
+    runtime.vdw_parameters.physical_sha256 = std::string(64, 'a');
+    runtime.vdw_parameters.original_input = "{\"builtin\":true}";
+    runtime.vdw_parameters.original_input_sha256 = std::string(64, 'b');
+    runtime.cuda_requested = true;
+    EHSSCollisionHandler handler(std::move(runtime));
+
+    const auto provenance = handler.provenance();
+    REQUIRE(provenance.has_value());
+    REQUIRE(provenance->canonical_model == "GR-HSS");
+    REQUIRE(provenance->execution_path == "online");
+    REQUIRE(provenance->backend == "cpu");
+    REQUIRE(provenance->whole_handler_cpu_fallback_count == 1);
+    REQUIRE(provenance->geometries.size() == 2);
+    for (const auto& geometry : provenance->geometries) {
+        REQUIRE_FALSE(geometry.source_label.starts_with("/"));
+    }
+}
+
 TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][thermalization]") {
     // ================================================================
     // Setup: 1000 H3O+ ions in He buffer gas at 300 K

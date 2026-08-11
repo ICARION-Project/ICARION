@@ -30,6 +30,7 @@
 #include <cstdint>
 
 namespace ICARION::io { class HDF5Writer; }
+namespace ICARION::physics { class ICollisionHandler; }
 
 namespace ICARION {
 namespace integrator {
@@ -99,7 +100,8 @@ public:
      * Must be called before log_step().
      */
     void initialize(const config::FullConfig& config,
-                    const core::IonEnsemble& ensemble);
+                    const core::IonEnsemble& ensemble,
+                    const physics::ICollisionHandler* collision_handler = nullptr);
     
     /**
      * @brief Log timestep snapshot (SoA variant - Phase 5)

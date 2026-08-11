@@ -19,6 +19,7 @@
 #include "core/config/conversion/EnumMapper.h"
 #include "core/config/types/WaveformConfig.h"
 #include "core/utils/hash.h"
+#include "core/physics/collisions/ICollisionHandler.h"
 #include <limits>
 #include "core/types/IonEnsemble.h"
 #include "core/integrator/strategies/RK45Strategy.h"
@@ -119,7 +120,8 @@ void HDF5Writer::create_file(
     const config::FullConfig& config,
     const core::IonEnsemble& ions,
     const std::string& git_hash,
-    const std::string& build_info
+    const std::string& build_info,
+    const physics::CollisionProvenance* collision_provenance
 ) {
     log::Logger::hdf5()->info("Creating HDF5 file: {}", filename);
     
@@ -127,7 +129,8 @@ void HDF5Writer::create_file(
         H5::H5File file(filename, H5F_ACC_TRUNC);
         
         write_config_metadata(file, config);
-        write_reproducibility_metadata(file, config, git_hash, build_info);
+        write_reproducibility_metadata(
+            file, config, git_hash, build_info, collision_provenance);
         write_system_metadata(file);
         if (config.user_annotation.present) {
             auto metadata = file.openGroup("/metadata");
@@ -1195,7 +1198,8 @@ void HDF5Writer::write_reproducibility_metadata(
     H5::H5File& file,
     const config::FullConfig& config,
     const std::string& git_hash,
-    const std::string& build_info
+    const std::string& build_info,
+    const physics::CollisionProvenance* collision_provenance
 ) {
     H5::Group repro = file.openGroup("/metadata").createGroup("reproducibility");
     
@@ -1245,6 +1249,65 @@ void HDF5Writer::write_reproducibility_metadata(
     #endif
     write_scalar(repro, "openmp_enabled", openmp_enabled);
     write_scalar(repro, "openmp_threads", openmp_threads);
+
+    if (collision_provenance) {
+        const auto& provenance = *collision_provenance;
+        H5::Group collision = repro.createGroup("collision_model");
+        write_string(collision, "canonical_model", provenance.canonical_model);
+        write_string(collision, "input_token", config.physics.collision_model_input_token);
+        write_scalar(collision, "legacy_alias_used",
+                     config.physics.collision_model_used_legacy_alias);
+        write_string(collision, "execution_path", provenance.execution_path);
+        write_string(collision, "backend", provenance.backend);
+        write_scalar(collision, "cuda_requested", provenance.cuda_requested);
+        write_scalar(collision, "whole_handler_cpu_fallback_count",
+                     static_cast<unsigned int>(
+                         provenance.whole_handler_cpu_fallback_count));
+        write_string(collision, "contact_rule", provenance.contact_rule);
+        write_string(collision, "orientation_sampler", provenance.orientation_sampler);
+
+        H5::Group parameters = collision.createGroup("vdw_parameter_set");
+        write_string(parameters, "name", provenance.vdw_parameter_set_name);
+        write_string(parameters, "source_kind", provenance.vdw_parameter_set_source);
+        write_string(parameters, "canonical_json",
+                     provenance.vdw_parameter_set_canonical_json);
+        write_string(parameters, "physical_sha256",
+                     provenance.vdw_parameter_set_sha256);
+        write_string(parameters, "original_input",
+                     provenance.vdw_parameter_set_original_input);
+        write_string(parameters, "original_input_sha256",
+                     provenance.vdw_parameter_set_original_input_sha256);
+
+        H5::Group geometries = collision.createGroup("geometries");
+        write_scalar(geometries, "count",
+                     static_cast<unsigned int>(provenance.geometries.size()));
+        for (std::size_t index = 0; index < provenance.geometries.size(); ++index) {
+            const auto& geometry = provenance.geometries[index];
+            H5::Group entry = geometries.createGroup("geometry_" + std::to_string(index));
+            write_string(entry, "role", geometry.role);
+            write_string(entry, "species_id", geometry.species_id);
+            write_string(entry, "source_label", geometry.source_label);
+            write_string(entry, "canonical_json", geometry.canonical_json);
+            write_string(entry, "geometry_sha256", geometry.geometry_sha256);
+            write_string(entry, "original_input", geometry.original_input);
+            write_string(entry, "original_input_sha256",
+                         geometry.original_input_sha256);
+        }
+
+        H5::Group precomputes = collision.createGroup("precomputes");
+        write_scalar(precomputes, "count",
+                     static_cast<unsigned int>(provenance.precomputes.size()));
+        for (std::size_t index = 0; index < provenance.precomputes.size(); ++index) {
+            const auto& precompute = provenance.precomputes[index];
+            H5::Group entry = precomputes.createGroup(
+                "precompute_" + std::to_string(index));
+            write_string(entry, "ion_species", precompute.ion_species);
+            write_string(entry, "neutral_species", precompute.neutral_species);
+            write_string(entry, "scientific_content_sha256",
+                         precompute.scientific_content_sha256);
+            write_string(entry, "source_filename", precompute.source_filename);
+        }
+    }
     
     // === Input file hashes (SHA256) ===
     H5::Group hash_group = repro.createGroup("input_hash");

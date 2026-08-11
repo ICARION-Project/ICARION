@@ -100,6 +100,8 @@ TEST_CASE("Monatomic neutral geometry is generated from the selected set", "[gr-
     REQUIRE(helium.sites[0].radius_m == Approx(1.40e-10));
     REQUIRE(helium.total_mass_u == Approx(4.002602));
     REQUIRE(helium.source_label == "generated-monatomic");
+    REQUIRE(helium.original_input == helium.canonical_json);
+    REQUIRE(helium.original_input_sha256.size() == 64);
 
     REQUIRE_THROWS_WITH(
         physics::resolve_monatomic_neutral_geometry("N2", parameters),

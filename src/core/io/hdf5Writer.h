@@ -20,6 +20,7 @@
 #include <string>
 #include <cstdint>
 
+namespace ICARION::physics { struct CollisionProvenance; }
 namespace ICARION::io {
 
 /**
@@ -50,7 +51,8 @@ public:
         const config::FullConfig& config,
         const core::IonEnsemble& ions,
         const std::string& git_hash,
-        const std::string& build_info
+        const std::string& build_info,
+        const physics::CollisionProvenance* collision_provenance = nullptr
     );
     
     /**
@@ -219,7 +221,8 @@ private:
         H5::H5File& file,
         const config::FullConfig& config,
         const std::string& git_hash,
-        const std::string& build_info
+        const std::string& build_info,
+        const physics::CollisionProvenance* collision_provenance
     );
     
     /**

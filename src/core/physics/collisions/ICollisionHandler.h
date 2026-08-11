@@ -17,7 +17,9 @@
 #include "core/types/CollisionTypes.h"  // PhysicsRng
 #include <string>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
+#include <optional>
 
 namespace ICARION::physics {
 
@@ -33,6 +35,41 @@ struct CollisionStats {
 struct CollisionEventDiagnostics {
     double v_rel_before_m_s = 0.0;  ///< Exact pre-collision relative speed [m/s]
     double sigma_mt_m2 = 0.0;       ///< Momentum-transfer cross section used for this event [m^2]
+};
+
+struct CollisionGeometryProvenance {
+    std::string role;
+    std::string species_id;
+    std::string source_label;
+    std::string canonical_json;
+    std::string geometry_sha256;
+    std::string original_input;
+    std::string original_input_sha256;
+};
+
+struct CollisionPrecomputeProvenance {
+    std::string ion_species;
+    std::string neutral_species;
+    std::string scientific_content_sha256;
+    std::string source_filename;
+};
+
+struct CollisionProvenance {
+    std::string canonical_model;
+    std::string execution_path;
+    std::string backend;
+    bool cuda_requested = false;
+    std::uint64_t whole_handler_cpu_fallback_count = 0;
+    std::string contact_rule;
+    std::string orientation_sampler;
+    std::string vdw_parameter_set_name;
+    std::string vdw_parameter_set_source;
+    std::string vdw_parameter_set_canonical_json;
+    std::string vdw_parameter_set_sha256;
+    std::string vdw_parameter_set_original_input;
+    std::string vdw_parameter_set_original_input_sha256;
+    std::vector<CollisionGeometryProvenance> geometries;
+    std::vector<CollisionPrecomputeProvenance> precomputes;
 };
 
 /**
@@ -102,6 +139,10 @@ public:
      * Call only while no handle_collision() invocations are active.
      */
     virtual void reset_stats() {}
+
+    virtual std::optional<CollisionProvenance> provenance() const {
+        return std::nullopt;
+    }
 
     /**
      * @brief Whether this handler exposes a batch path (e.g., GPU).

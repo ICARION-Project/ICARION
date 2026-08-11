@@ -314,6 +314,9 @@ RigidSiteGeometry resolve_monatomic_neutral_geometry(
         RigidSite{gas_species, Vec3{0.0, 0.0, 0.0}, 0.0,
                   monatomic_mass_u(gas_species)});
     finalize_geometry(geometry, parameters);
+    geometry.original_input = geometry.canonical_json;
+    geometry.original_input_sha256 =
+        ICARION::utils::sha256_bytes(geometry.original_input);
     return geometry;
 }
 

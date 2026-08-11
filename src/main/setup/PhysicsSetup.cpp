@@ -19,6 +19,7 @@
 #include "core/types/IonEnsemble.h"
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -101,6 +102,10 @@ physics::GrHssRuntimeData load_gr_hss_runtime_or_throw(const config::FullConfig&
                     *species->second.gr_hss_precompute_file, expected);
                 runtime.offline_precomputes.emplace(
                     species_id + "\n" + neutral_id, std::move(precompute));
+                runtime.offline_precompute_filenames.emplace(
+                    species_id + "\n" + neutral_id,
+                    std::filesystem::path(*species->second.gr_hss_precompute_file)
+                        .filename().string());
                 loaded = true;
                 break;
             } catch (const std::exception& error) {
@@ -406,6 +411,7 @@ std::shared_ptr<physics::ICollisionHandler> PhysicsSetup::create_collision_handl
         log::Logger::main()->info("Resolving strict ion/neutral geometries for GR-HSS");
         gr_hss_runtime = std::make_unique<physics::GrHssRuntimeData>(
             load_gr_hss_runtime_or_throw(config));
+        gr_hss_runtime->cuda_requested = config.simulation.enable_gpu;
         log::Logger::main()->info(
             "Resolved {} ion and {} neutral GR-HSS geometries",
             gr_hss_runtime->ion_geometries.size(),

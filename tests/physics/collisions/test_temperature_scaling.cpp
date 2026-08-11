@@ -12,7 +12,7 @@
  * If we get 74% at 300K, we should get 74% at all temperatures.
  */
 
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
@@ -29,7 +29,7 @@ using namespace ICARION::config;
 using namespace ICARION::core;
 using Catch::Approx;
 
-static bool run_collision(EHSSCollisionHandler& handler,
+static bool run_collision(GrHssCollisionHandler& handler,
                           IonState& ion,
                           double dt,
                           PhysicsRng& rng,
@@ -85,7 +85,7 @@ TEST_CASE("Temperature scaling: Does equilibrium scale with T_gas?", "[collision
         env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
         env.compute_derived_properties();
         
-        EHSSCollisionHandler handler(geometry, false);
+        GrHssCollisionHandler handler(geometry, false);
         
         // Start ions with high energy (10x thermal)
         const double v_init = std::sqrt(10.0 * 3.0 * BOLTZMANN_CONSTANT * T_K / mass_kg);
@@ -189,7 +189,7 @@ TEST_CASE("Temperature scaling: Low energy start", "[collision][thermalization][
         env.gas_velocity_m_s = Vec3{0.0, 0.0, 0.0};
         env.compute_derived_properties();
         
-        EHSSCollisionHandler handler(geometry, false);
+        GrHssCollisionHandler handler(geometry, false);
         
         // Start ions with LOW energy (0.1x thermal)
         const double v_init = std::sqrt(0.1 * 3.0 * BOLTZMANN_CONSTANT * T_K / mass_kg);

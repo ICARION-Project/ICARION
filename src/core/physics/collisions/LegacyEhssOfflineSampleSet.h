@@ -9,10 +9,10 @@
 
 namespace ICARION::physics {
 
-inline constexpr const char* EHSS_OFFLINE_SAMPLE_SET_FORMAT = "ehss_offline_samples";
-inline constexpr const char* EHSS_OFFLINE_SAMPLE_SET_UNITS = "sigma_eff_m2,mu";
+inline constexpr const char* LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT = "ehss_offline_samples";
+inline constexpr const char* LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS = "sigma_eff_m2,mu";
 
-struct EHSSOfflineSampleSet {
+struct LegacyEhssOfflineSampleSet {
     std::string gas;
     std::vector<double> sigma_eff_m2;    // size N
     std::vector<double> mu_samples_flat; // size N * mu_stride
@@ -29,9 +29,9 @@ struct EHSSOfflineSampleSet {
     }
 };
 
-bool load_ehss_offline_sample_set_file(
+bool load_legacy_ehss_offline_sample_set_file(
     const std::filesystem::path& path,
-    EHSSOfflineSampleSet& out,
+    LegacyEhssOfflineSampleSet& out,
     std::string* error_msg = nullptr
 );
 

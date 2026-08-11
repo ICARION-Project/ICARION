@@ -1,7 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
-// GPU EHSS thermalization sanity test for H3O+ geometry
+// GPU legacy EHSS thermalization sanity test for H3O+ geometry
 #include <iostream>
 
 #ifdef ICARION_USE_GPU
@@ -131,7 +131,7 @@ int main() {
     std::vector<int> steps = {100, 500, 1000, 2000, 5000};
     
     std::cout << std::fixed << std::setprecision(4);
-    std::cout << "\nGPU EHSS Thermalization (He gas, H3O+ geometry)\n";
+    std::cout << "\nGPU legacy EHSS Thermalization (He gas, H3O+ geometry)\n";
     std::cout << "Expected thermal: " << 1.5 * kB * T / eV << " eV\n\n";
     std::cout << "Steps    KE(eV)   Ratio\n";
     std::cout << "-----  --------  ------\n";
@@ -160,7 +160,7 @@ int main() {
 }
 #else
 int main() {
-    std::cout << "GPU build disabled; skipping GPU EHSS thermalization test.\n";
+    std::cout << "GPU build disabled; skipping GPU legacy EHSS thermalization test.\n";
     return 0;
 }
 #endif

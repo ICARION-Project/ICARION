@@ -7,7 +7,7 @@
  * 
  * Implements isotropic hard-sphere scattering with random deflection angle.
  * Uses effective collision cross-section (single sphere approximation).
- * Faster than EHSS but less accurate for non-spherical molecules.
+ * Faster than GR-HSS but does not resolve non-spherical geometry.
  * 
  * **Physics:**
  * - Isotropic scattering (random deflection angle in COM frame)
@@ -41,7 +41,7 @@ struct HSSCollisionStatsState;
  * Implements simple isotropic hard-sphere scattering model.
  * Uses effective collision cross-section without molecular geometry.
  * 
- * Recommended when geometry is unavailable; geometry-resolved scattering requires EHSS.
+ * Recommended when geometry is unavailable; geometry-resolved scattering requires GR-HSS.
  * 
  * **SSOT Pattern:**
  * ```cpp
@@ -54,7 +54,7 @@ struct HSSCollisionStatsState;
  * handler.handle_collision(ion, dt, rng, env);  // SSOT!
  * ```
  * 
- * @see EHSSCollisionHandler for structure-resolved model
+ * @see GrHssCollisionHandler for structure-resolved model
  * @see DampingForce for deterministic collision models
  */
 class HSSCollisionHandler : public ICollisionHandler {
@@ -108,7 +108,7 @@ private:
     /**
      * @brief Derive CCS for target gas from reference gas (HSS formula)
      * 
-     * Same algorithm as EHSS handler and ccs_precompute tool.
+     * Same legacy gas-scaling algorithm as the historical CCS precompute tool.
      * 
      * @param sigma_ref_m2 Reference CCS [m²]
      * @param gas_ref Reference gas name (e.g., "He")

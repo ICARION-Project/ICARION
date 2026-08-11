@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 /**
- * @file EHSSCollisionHandler.h
- * @brief GR-HSS collision handler (legacy EHSS class filename/API)
+ * @file GrHssCollisionHandler.h
+ * @brief Geometry-resolved single-contact hard-sphere scattering handler
  * 
  * Implements structure-resolved hard-sphere scattering using atom-centered spheres.
- * Uses molecular geometry (atom positions and radii) for collision detection; falls back
- * to CCS if geometry is missing.
+ * The strict runtime requires resolved ion and neutral geometries and never
+ * falls back to an effective CCS, Lennard-Jones radius, or HSS scattering.
  * 
  * **Physics:**
  * - Samples impact parameter and molecular orientation randomly
@@ -15,10 +15,9 @@
  * - Applies elastic hard-sphere momentum transfer in center-of-mass frame
  * - Conserves momentum and energy
  * 
- * **SSOT Design:**
- * - Reads gas properties directly from `EnvironmentConfig` (temperature, pressure, etc.)
- * - Stores reference to geometry map (no copies!)
- * - No intermediate parameter structs
+ * Ion and neutral site radii are resolved from one vdW parameter set before
+ * construction. The older geometry-map constructor below is retained only for
+ * source compatibility and tests of legacy v1.x input handling.
  * 
  * @date 2025-11-21
  * @version 1.0
@@ -30,8 +29,8 @@
 #include "core/types/IonState.h"
 #include "core/types/Vec3.h"
 #include "core/config/types/SpeciesConfig.h"
-#include "EHSSSamples.h"
-#include "EHSSOfflineSampleSet.h"
+#include "LegacyEhssSamples.h"
+#include "LegacyEhssOfflineSampleSet.h"
 #include "GrHssPrecompute.h"
 #include "GrHssVdwParameterSet.h"
 #include "RigidSiteGeometry.h"
@@ -44,7 +43,7 @@
 
 namespace ICARION::physics {
 
-struct EHSSCollisionStatsState;
+struct GrHssCollisionStatsState;
 
 /**
  * @brief Geometry data: atom centers and radii for a molecular species
@@ -80,47 +79,31 @@ struct GrHssRuntimeData {
  * Recommended when geometry is available and accurate scattering is needed; slower than
  * HSS due to per-atom checks.
  * 
- * **SSOT Pattern:**
- * ```cpp
- * // Correct: Store reference to geometry map
- * GeometryMap geometry;
- * geometry["H3O+"] = load_geometry("h3o+.xyz");
- * EHSSCollisionHandler handler(geometry);
- * 
- * // Handler reads from EnvironmentConfig directly
- * config::EnvironmentConfig env;
- * env.temperature_K = 300.0;
- * handler.handle_collision(ion, dt, rng, env);  // SSOT!
- * ```
- * 
- * **Offline Collision Samples (single-gas mode only):**
- * When `SpeciesProperties::ehss_offline_samples_file` is configured, the handler loads
- * pre-computed orientation-averaged cross-sections (σ_eff) and scattering cosine samples
- * (μ) and uses them instead of the full atom-sphere ray-cast.  This path is **only active
- * in single-gas environments** (`EnvironmentConfig::gas_mixture` empty); gas-mixture
- * environments fall back to the geometry-based EHSS model automatically and emit a
- * one-time warning if the offline file is tagged for a different gas.
+ * Strict version 2 GR-HSS precomputes are accepted only after full geometry,
+ * vdW-set, contact-rule, and checksum validation. Legacy v1.x sample handling
+ * exists solely behind the explicitly marked compatibility constructor.
  *
  * @see HSSCollisionHandler for faster isotropic model
  * @see DampingForce for deterministic collision models
  */
-class EHSSCollisionHandler : public ICollisionHandler {
+class GrHssCollisionHandler : public ICollisionHandler {
 public:
     /**
-     * @brief Construct GR-HSS handler
+     * @brief Construct the legacy v1.x compatibility handler
      * 
      * @param geometry_map Map of species → (atom_centers, atom_radii) [COPIED to handler]
      * @param enable_logging Enable debug logging (writes CSV file with collision details)
      * 
      * @throws std::invalid_argument if geometry_map is empty
      */
-    explicit EHSSCollisionHandler(
+    explicit GrHssCollisionHandler(
         GeometryMap geometry_map,
         bool enable_logging = false,
         const config::SpeciesDatabase* species_db = nullptr
     );
 
-    explicit EHSSCollisionHandler(
+    /** Construct the strict GR-HSS runtime handler. */
+    explicit GrHssCollisionHandler(
         GrHssRuntimeData runtime_data,
         bool enable_logging = false
     );
@@ -146,11 +129,11 @@ private:
     const GeometryMap geometry_map_;  ///< Copy of geometry map (owned by handler)
     bool enable_logging_;
     const config::SpeciesDatabase* species_db_ = nullptr;
-    std::shared_ptr<EHSSCollisionStatsState> stats_state_;
+    std::shared_ptr<GrHssCollisionStatsState> stats_state_;
     mutable std::mutex warning_mutex_;
     mutable std::unordered_set<std::string> warned_missing_sigma_;
-    std::unordered_map<std::string, EHSSOrientationSamples> orientation_samples_;
-    std::unordered_map<std::string, EHSSOfflineSampleSet> offline_samples_;
+    std::unordered_map<std::string, LegacyEhssOrientationSamples> orientation_samples_;
+    std::unordered_map<std::string, LegacyEhssOfflineSampleSet> offline_samples_;
     mutable std::unordered_set<std::string> warned_offline_gas_;
     mutable std::unordered_set<std::string> logged_offline_use_;
     std::unique_ptr<GrHssRuntimeData> gr_hss_runtime_;

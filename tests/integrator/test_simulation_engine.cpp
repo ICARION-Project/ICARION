@@ -20,7 +20,7 @@
 #include "core/integrator/SimulationEngine.h"
 #include "core/physics/forces/ForceRegistry.h"
 #include "core/integrator/strategies/RK4Strategy.h"
-#include "core/physics/collisions/EHSSCollisionHandler.h"  // Use EHSS as no-op equivalent
+#include "core/physics/collisions/GrHssCollisionHandler.h"  // Use EHSS as no-op equivalent
 #include "core/physics/collisions/HSSCollisionHandler.h"
 #include "core/physics/reactions/NoReactionHandler.h"
 #include "core/types/IonState.h"

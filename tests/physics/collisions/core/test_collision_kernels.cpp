@@ -293,7 +293,7 @@ TEST_CASE("CollisionKernels: EHSS collision basics", "[collision][kernels][ehss]
         double m_neutral = 28.0 * AMU_TO_KG;
         double r_ion = 1.5e-10;
         
-        Vec3 v_after = CollisionKernels::ehss_collision(
+        Vec3 v_after = CollisionKernels::legacy_ehss_collision(
             v_ion, v_neutral, m_ion, m_neutral, r_ion,
             centers, radii, rng
         );
@@ -321,7 +321,7 @@ TEST_CASE("CollisionKernels: EHSS collision basics", "[collision][kernels][ehss]
         
         Vec3 p_before = total_momentum(v_ion, m_ion, v_neutral, m_neutral);
         
-        Vec3 v_after = CollisionKernels::ehss_collision(
+        Vec3 v_after = CollisionKernels::legacy_ehss_collision(
             v_ion, v_neutral, m_ion, m_neutral, r_ion,
             centers, radii, rng
         );
@@ -351,7 +351,7 @@ TEST_CASE("CollisionKernels: EHSS collision basics", "[collision][kernels][ehss]
         // Momentum before collision
         Vec3 p_before = v_ion * m_ion + v_neutral * m_neutral;
         
-        Vec3 v_after = CollisionKernels::ehss_collision(
+        Vec3 v_after = CollisionKernels::legacy_ehss_collision(
             v_ion, v_neutral, m_ion, m_neutral, r_ion,
             centers, radii, rng
         );
@@ -378,7 +378,7 @@ TEST_CASE("CollisionKernels: EHSS collision basics", "[collision][kernels][ehss]
         double m_neutral = 28.0 * AMU_TO_KG;
         double r_ion = 1.5e-10;
         
-        Vec3 v_after = CollisionKernels::ehss_collision(
+        Vec3 v_after = CollisionKernels::legacy_ehss_collision(
             v_ion, v_neutral, m_ion, m_neutral, r_ion,
             centers, radii, rng
         );

@@ -35,7 +35,7 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
                         "[GR-HSS] CUDA multi-site scattering is not available yet; "
                         "using the whole-handler CPU path.");
                 }
-                return std::make_unique<EHSSCollisionHandler>(
+                return std::make_unique<GrHssCollisionHandler>(
                     *gr_hss_runtime, enable_logging);
             }
             // Compatibility constructor for embedding code not yet supplying
@@ -55,7 +55,7 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
             }
             
             GeometryMap geometry_copy = *geometry_map;
-            auto cpu_handler = std::make_unique<EHSSCollisionHandler>(
+            auto cpu_handler = std::make_unique<GrHssCollisionHandler>(
                 std::move(geometry_copy),
                 enable_logging,
                 species_db

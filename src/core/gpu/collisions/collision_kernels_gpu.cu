@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file collision_kernels_gpu.cu
- * @brief GPU collision kernel implementations (experimental GPU HSS/EHSS)
+ * @brief GPU HSS kernels and explicitly legacy EHSS compatibility kernels
  * @details Currently used via GPUCollisionHelper; geometry mapping is
  *          rudimentary and results are not validated against the CPU path.
  */
@@ -23,7 +23,7 @@ constexpr double TWO_PI = 2.0 * PI;
 // Numerical safety thresholds
 constexpr double MIN_VELOCITY_MAG = 1e-12;  // m/s
 
-// EHSS parameters
+// Legacy EHSS compatibility parameters
 constexpr int MAX_COLLISION_ATTEMPTS = 256;
 constexpr double BMAX_EXPANSION_FACTOR = 1.5;
 
@@ -330,7 +330,7 @@ __global__ void hss_collision_kernel(
     curand_states[tid] = local_state;
 }
 
-__global__ void ehss_collision_kernel(
+__global__ void legacy_ehss_collision_kernel(
     double* vx_inout,
     double* vy_inout,
     double* vz_inout,
@@ -694,7 +694,7 @@ void launch_hss_collision_batch(
     );
 }
 
-void launch_ehss_collision_batch(
+void launch_legacy_ehss_collision_batch(
     double* vx_inout,
     double* vy_inout,
     double* vz_inout,
@@ -714,7 +714,7 @@ void launch_ehss_collision_batch(
     int blocks = (n_ions + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK;
     blocks = std::min(blocks, 2048);
     
-    ehss_collision_kernel<<<blocks, THREADS_PER_BLOCK, 0, stream>>>(
+    legacy_ehss_collision_kernel<<<blocks, THREADS_PER_BLOCK, 0, stream>>>(
         vx_inout, vy_inout, vz_inout,
         mass, ccs, species_indices, active,
         curand_states, env, geometry, dt, n_ions

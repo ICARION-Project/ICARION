@@ -8,7 +8,7 @@
  * Defines shared types used across collision modules:
  * - PhysicsRng: Random number generator wrapper
  * - EhssRng: Legacy alias kept for backward compatibility
- * - EHSSParams: Legacy parameter struct (for backwards compatibility)
+ * - LegacyEhssParams: Explicit v1.x compatibility parameter structure
  */
 
 #pragma once
@@ -52,12 +52,12 @@ private:
 using EhssRng = PhysicsRng;
 
 /**
- * @brief Parameters for EHSS collision models (LEGACY)
+ * @brief Parameters retained for legacy v1.x EHSS/HSS compatibility paths
  * 
  * @deprecated This struct is kept for backwards compatibility with old test code.
  *             New code should pass parameters directly to collision functions.
  */
-struct EHSSParams {
+struct LegacyEhssParams {
     double n, dt, mi, mn, kB, Tn, sigma_eff;
     double ubx, uby, ubz;
     double Rn;

@@ -19,7 +19,7 @@
  * - HardSphere + OU: Collision frequency damping + thermal noise
  * 
  * **NOT compatible with:**
- * - EHSS (already has thermal scattering)
+ * - GR-HSS (already has thermal scattering)
  * - HSS (already has thermal scattering)
  * - NoCollisions (no damping to balance)
  * 

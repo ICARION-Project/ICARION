@@ -3,10 +3,10 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file collision_kernels_gpu.cuh
- * @brief GPU collision kernels (EHSS/HSS)
+ * @brief GPU HSS kernels and explicitly legacy EHSS compatibility declarations
  * 
  * CUDA kernels for batch collision processing. Implements experimental GPU
- * variants of the HSS (isotropic) and EHSS (geometry-resolved) models using
+ * variants of HSS and the historical EHSS geometry path using
  * cuRAND for stochastic sampling. These kernels are currently only exercised
  * via `GPUCollisionHelper`; species-to-geometry mapping is still rudimentary
  * (single-species assumption) and results have not been validated against the
@@ -20,7 +20,7 @@
  * **Caveats:**
  * - Environment fields `mean_free_path_m` and `thermal_velocity_m_s` are
  *   unused by the kernels (kept for parity with host structs).
- * - EHSS uses a simple specular reflection with neutral radius as ion radius
+ * - Legacy EHSS uses a simple specular reflection with neutral radius as ion radius
  *   and falls back to isotropic scattering if no geometry hit is found.
  * - Geometry upload and species index mapping must be handled by the caller;
  *   invalid indices fall back to HSS behaviour.
@@ -70,7 +70,7 @@ struct EnvironmentParams_GPU {
 };
 
 /**
- * @brief GPU geometry data for EHSS
+ * @brief GPU geometry data for the legacy EHSS compatibility kernel
  */
 struct GeometryData_GPU {
     double* atom_x = nullptr;
@@ -141,7 +141,7 @@ __global__ void hss_collision_kernel(
 );
 
 /**
- * @brief EHSS collision kernel (geometry-resolved)
+ * @brief Legacy EHSS compatibility collision kernel
  * 
  * Explicit hard-sphere scattering with molecular geometry.
  * 
@@ -170,7 +170,7 @@ __global__ void hss_collision_kernel(
  * @param dt Timestep [s]
  * @param n_ions Total number of ions
  */
-__global__ void ehss_collision_kernel(
+__global__ void legacy_ehss_collision_kernel(
     double* vx_inout,
     double* vy_inout,
     double* vz_inout,
@@ -221,9 +221,9 @@ void launch_hss_collision_batch(
 );
 
 /**
- * @brief Host-side wrapper for EHSS collision batch
+ * @brief Host-side wrapper for a legacy EHSS collision batch
  * 
- * Launches EHSS kernel with optimal grid configuration.
+ * Launches the legacy EHSS kernel with optimal grid configuration.
  * 
  * @param vx_inout Device pointer: ion x-velocities
  * @param vy_inout Device pointer: ion y-velocities
@@ -239,7 +239,7 @@ void launch_hss_collision_batch(
  * @param n_ions Total number of ions
  * @param stream CUDA stream for async execution
  */
-void launch_ehss_collision_batch(
+void launch_legacy_ehss_collision_batch(
     double* vx_inout,
     double* vy_inout,
     double* vz_inout,

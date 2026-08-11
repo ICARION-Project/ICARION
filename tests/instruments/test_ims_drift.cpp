@@ -29,7 +29,7 @@
  * 
  * **Collision Models Tested:**
  * - **HSS (Hard Sphere Stochastic)**: Spherical elastic collisions, full randomization
- * - **EHSS (Enhanced HSS)**: Geometry-dependent collisions using atomic structure
+ * - **GR-HSS (Enhanced HSS)**: Geometry-dependent collisions using atomic structure
  * - **NoCollisions**: Vacuum - continuous acceleration
  * 
  * # Test Strategy
@@ -41,7 +41,7 @@
  * 
  * 2. **Mobility measurements**: Compare measured v_drift to Mason-Schamp prediction
  *    - HSS: Expect ±25% accuracy (simple sphere model)
- *    - EHSS: Expect ±50% accuracy (molecular geometry effects)
+ *    - GR-HSS: Expect ±50% accuracy (molecular geometry effects)
  * 
  * 3. **Collision model validation**: Ensure models don't crash, produce finite results
  * 
@@ -51,7 +51,7 @@
  *   - Require careful tuning of DampingForce + OU interaction
  *   - Deferred to v1.1 after further investigation
  * 
- * - **CTest timeout**: HSS/EHSS tests marked with `[.]` tag
+ * - **CTest timeout**: HSS/GR-HSS tests marked with `[.]` tag
  *   - Run manually: `./build/tests/instruments/test_ims_drift "[!mayfail]"`
  *   - Cause: RNG seed dependency in CTest environment
  * 
@@ -440,14 +440,14 @@ TEST_CASE("IMS: Mobility measurement with HSS collisions", "[.][instrument][ims]
 }
 
 /**
- * @test IMS mobility measurement - EHSS with molecular geometry
+ * @test IMS mobility measurement - GR-HSS with molecular geometry
  * 
- * **Purpose:** Validate EHSS collision model with realistic molecular structure
+ * **Purpose:** Validate GR-HSS collision model with realistic molecular structure
  * 
- * **EHSS vs HSS:**
+ * **GR-HSS vs HSS:**
  * - **HSS**: Treats ion as uniform sphere (CCS_m2)
- * - **EHSS**: Uses atomic positions and radii from molecular structure
- * - EHSS accounts for orientation-dependent collisions
+ * - **GR-HSS**: Uses atomic positions and radii from molecular structure
+ * - GR-HSS accounts for orientation-dependent collisions
  * - More realistic for polyatomic ions
  * 
  * **Molecular Structure (H3O+):**
@@ -464,9 +464,9 @@ TEST_CASE("IMS: Mobility measurement with HSS collisions", "[.][instrument][ims]
  * **Expected Results:**
  * - v_drift_measured ≈ 440 m/s (23% faster than simple sphere!)
  * - v_drift_expected ≈ 357 m/s (from Mason-Schamp with spherical CCS)
- * - Tolerance: ±50% (EHSS differs significantly from HSS)
+ * - Tolerance: ±50% (GR-HSS differs significantly from HSS)
  * 
- * **Why EHSS is Faster:**
+ * **Why GR-HSS is Faster:**
  * - Molecular geometry → orientation-dependent cross-section
  * - Some orientations have smaller effective area
  * - Average collision rate differs from spherical assumption
@@ -476,7 +476,7 @@ TEST_CASE("IMS: Mobility measurement with HSS collisions", "[.][instrument][ims]
  * - Atom positions converted: Angstrom → meters
  * - LJ sigma used as atomic radius
  * - GeometryMap passed to run_simple_simulation()
- * - EHSS handler uses geometry in collision calculations
+ * - GR-HSS handler uses geometry in collision calculations
  * 
  * **Test Status:**
  * - `[.]` tag: Disabled in CTest (same RNG seed issue as HSS)
@@ -486,7 +486,7 @@ TEST_CASE("IMS: Mobility measurement with HSS collisions", "[.][instrument][ims]
  *       accurate mobility predictions. The 23% deviation from spherical
  *       model is physically reasonable and within our 50% tolerance.
  */
-TEST_CASE("IMS: Mobility measurement with EHSS collisions", "[.][instrument][ims][physics][!mayfail]") {
+TEST_CASE("IMS: Mobility measurement with GR-HSS collisions", "[.][instrument][ims][physics][!mayfail]") {
     
     // IMS parameters (same as HSS test)
     double length_m = 0.01;           // 1 cm drift region
@@ -495,7 +495,7 @@ TEST_CASE("IMS: Mobility measurement with EHSS collisions", "[.][instrument][ims
     double temperature_K = 300.0;
     
     auto cfg = make_ims_config(length_m, E_Vm, pressure_Pa, temperature_K, 
-                                config::CollisionModel::EHSS);
+                                config::CollisionModel::GRHSS);
     cfg.simulation.total_time_s = 2e-5;  // 20 μs timeout
     cfg.simulation.dt_s = 1e-9;  // 1 ns timestep
     
@@ -538,7 +538,7 @@ TEST_CASE("IMS: Mobility measurement with EHSS collisions", "[.][instrument][ims
     const auto& final_ion = result.ions[0];
     
     // Debug output
-    std::cout << "\n=== IMS EHSS Mobility Test Debug ===\n";
+    std::cout << "\n=== IMS GR-HSS Mobility Test Debug ===\n";
     std::cout << "Final ion position: (" << final_ion.pos.x*1000 << ", " 
               << final_ion.pos.y*1000 << ", " << final_ion.pos.z*1000 << ") mm\n";
     std::cout << "Final ion velocity: (" << final_ion.vel.x << ", " 
@@ -562,18 +562,18 @@ TEST_CASE("IMS: Mobility measurement with EHSS collisions", "[.][instrument][ims
     }
     
     SECTION("Drift velocity matches mobility") {
-        if (final_ion.active && final_ion.pos.z > 0.002) {  // Lower threshold for EHSS (more collisions)
+        if (final_ion.active && final_ion.pos.z > 0.002) {  // Lower threshold for GR-HSS (more collisions)
             double v_drift_measured = final_ion.vel.z;
             
             INFO("Measured drift velocity (vz): " << v_drift_measured << " m/s");
             INFO("Expected drift velocity: " << v_drift_expected << " m/s");
             INFO("Ratio: " << v_drift_measured / v_drift_expected);
             
-            // Allow 50% tolerance (EHSS with molecular geometry differs from simple sphere model)
+            // Allow 50% tolerance (GR-HSS with molecular geometry differs from simple sphere model)
             REQUIRE(v_drift_measured == Approx(v_drift_expected).margin(0.50 * v_drift_expected));
         } else {
             INFO("Ion deactivated or insufficient drift distance");
-            WARN("Check EHSS collision model implementation");
+            WARN("Check GR-HSS collision model implementation");
         }
     }
 }

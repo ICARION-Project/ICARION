@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 /**
- * @file test_ehss_collision_handler.cpp
- * @brief Thermalization test for EHSSCollisionHandler
+ * @file test_gr_hss_collision_handler.cpp
+ * @brief Thermalization test for GrHssCollisionHandler
  * 
  * Tests that EHSS collision handler correctly thermalizes ions to
  * the environment temperature over many collision steps.
  */
 
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/geometryUtils.h"
-#include "core/physics/collisions/EHSSSamples.h"
+#include "core/physics/collisions/LegacyEhssSamples.h"
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
 #include "core/config/types/EnvironmentConfig.h"
@@ -26,7 +26,7 @@ using namespace ICARION::config;
 using namespace ICARION::core;
 using Catch::Approx;
 
-static bool run_collision(EHSSCollisionHandler& handler,
+static bool run_collision(GrHssCollisionHandler& handler,
                           IonState& ion,
                           double dt,
                           PhysicsRng& rng,
@@ -78,7 +78,7 @@ GrHssRuntimeData make_strict_gr_hss_runtime() {
 
 TEST_CASE("GR-HSS strict runtime uses resolved additive site geometries",
           "[collision][gr-hss][runtime]") {
-    EHSSCollisionHandler handler(make_strict_gr_hss_runtime());
+    GrHssCollisionHandler handler(make_strict_gr_hss_runtime());
     EnvironmentConfig env;
     env.gas_species = "He";
     env.temperature_K = 300.0;
@@ -101,7 +101,7 @@ TEST_CASE("GR-HSS strict runtime uses resolved additive site geometries",
 
 TEST_CASE("GR-HSS strict runtime rejects an unresolved neutral",
           "[collision][gr-hss][runtime]") {
-    EHSSCollisionHandler handler(make_strict_gr_hss_runtime());
+    GrHssCollisionHandler handler(make_strict_gr_hss_runtime());
     EnvironmentConfig env;
     env.gas_species = "N2";
     env.compute_derived_properties();
@@ -123,7 +123,7 @@ TEST_CASE("GR-HSS strict runtime exposes portable provenance",
     runtime.vdw_parameters.original_input = "{\"builtin\":true}";
     runtime.vdw_parameters.original_input_sha256 = std::string(64, 'b');
     runtime.cuda_requested = true;
-    EHSSCollisionHandler handler(std::move(runtime));
+    GrHssCollisionHandler handler(std::move(runtime));
 
     const auto provenance = handler.provenance();
     REQUIRE(provenance.has_value());
@@ -137,7 +137,7 @@ TEST_CASE("GR-HSS strict runtime exposes portable provenance",
     }
 }
 
-TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][thermalization]") {
+TEST_CASE("GrHssCollisionHandler: Thermalization of H3O+", "[collision][ehss][thermalization]") {
     // ================================================================
     // Setup: 1000 H3O+ ions in He buffer gas at 300 K
     // ================================================================
@@ -157,7 +157,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][the
     GeometryMap geometry = make_test_h3o_geometry();
     
     // Create handler
-    EHSSCollisionHandler handler(geometry, false);
+    GrHssCollisionHandler handler(geometry, false);
     
     // ================================================================
     // Simulate 1000 ions with 10,000 steps each
@@ -222,7 +222,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][the
     REQUIRE(collision_rate > 0.5);  // Most steps should have collisions
 }
 
-TEST_CASE("EHSSCollisionHandler: Thermalization from high energy", "[collision][ehss][thermalization]") {
+TEST_CASE("GrHssCollisionHandler: Thermalization from high energy", "[collision][ehss][thermalization]") {
     // ================================================================
     // Setup: 1000 H3O+ ions starting with 10x thermal energy
     // ================================================================
@@ -240,7 +240,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization from high energy", "[collision][
     env.compute_derived_properties();
     
     GeometryMap geometry = make_test_h3o_geometry();
-    EHSSCollisionHandler handler(geometry, false);
+    GrHssCollisionHandler handler(geometry, false);
     
     // ================================================================
     // Simulate 1000 ions starting with high energy
@@ -298,7 +298,7 @@ TEST_CASE("EHSSCollisionHandler: Thermalization from high energy", "[collision][
 // Offline-samples integration tests
 // ============================================================
 
-#include "core/physics/collisions/EHSSOfflineSampleSet.h"
+#include "core/physics/collisions/LegacyEhssOfflineSampleSet.h"
 #include "core/config/types/SpeciesConfig.h"
 #include <fstream>
 #include <filesystem>
@@ -367,7 +367,7 @@ static std::filesystem::path write_mismatched_orientation_samples_json(const std
     return path;
 }
 
-TEST_CASE("EHSSCollisionHandler: offline samples path is used in single-gas mode",
+TEST_CASE("GrHssCollisionHandler: offline samples path is used in single-gas mode",
           "[collision][ehss][offline]") {
     // The offline path must successfully scatter ions even when geometry_map has a
     // dummy entry (no real atom centers) — proving execution did NOT fall through to
@@ -381,7 +381,7 @@ TEST_CASE("EHSSCollisionHandler: offline samples path is used in single-gas mode
     props.mass_amu = 19.0;
     props.charge   = 1;
     props.CCS_A2   = 24.9;
-    props.ehss_offline_samples_file = json_path.string();
+    props.legacy_ehss_offline_samples_file = json_path.string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -393,7 +393,7 @@ TEST_CASE("EHSSCollisionHandler: offline samples path is used in single-gas mode
         {1e-10}                    // radius 1 Å
     };
 
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     EnvironmentConfig env;
     env.temperature_K      = 300.0;
@@ -432,7 +432,7 @@ TEST_CASE("EHSSCollisionHandler: offline samples path is used in single-gas mode
     std::filesystem::remove(json_path);
 }
 
-TEST_CASE("EHSSCollisionHandler: offline samples are NOT used in gas-mixture mode",
+TEST_CASE("GrHssCollisionHandler: offline samples are NOT used in gas-mixture mode",
           "[collision][ehss][offline][mixture]") {
     // When env.gas_mixture is non-empty the handler must fall back to the
     // geometry-based path (use_offline stays false).  We verify this by:
@@ -449,7 +449,7 @@ TEST_CASE("EHSSCollisionHandler: offline samples are NOT used in gas-mixture mod
     props.mass_amu = 19.0;
     props.charge   = 1;
     props.CCS_A2   = 24.9;
-    props.ehss_offline_samples_file = json_path.string();
+    props.legacy_ehss_offline_samples_file = json_path.string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -458,7 +458,7 @@ TEST_CASE("EHSSCollisionHandler: offline samples are NOT used in gas-mixture mod
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     // gas_mixture non-empty → mixture path → offline must NOT be selected
     GasMixtureComponent n2;
@@ -502,13 +502,13 @@ TEST_CASE("EHSSCollisionHandler: offline samples are NOT used in gas-mixture mod
     std::filesystem::remove(json_path);
 }
 
-TEST_CASE("EHSSCollisionHandler: mixture with no active components returns false", "[collision][ehss][mixture][inactive]") {
+TEST_CASE("GrHssCollisionHandler: mixture with no active components returns false", "[collision][ehss][mixture][inactive]") {
     GeometryMap geometry;
     geometry["H3O+"] = {
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, nullptr);
+    GrHssCollisionHandler handler(geometry, false, nullptr);
 
     EnvironmentConfig env;
     env.temperature_K = 300.0;
@@ -537,7 +537,7 @@ TEST_CASE("EHSSCollisionHandler: mixture with no active components returns false
     CHECK(handler.get_stats().total_collisions == 0);
 }
 
-TEST_CASE("EHSSCollisionHandler: orientation samples drive runtime sigma selection", "[collision][ehss][orientation]") {
+TEST_CASE("GrHssCollisionHandler: orientation samples drive runtime sigma selection", "[collision][ehss][orientation]") {
     auto json_path = write_orientation_samples_json("runtime");
 
     SpeciesDatabase db;
@@ -546,7 +546,7 @@ TEST_CASE("EHSSCollisionHandler: orientation samples drive runtime sigma selecti
     props.mass_amu = 19.0;
     props.charge = 1;
     props.CCS_A2 = 24.9;
-    props.ehss_samples_file = json_path.string();
+    props.legacy_ehss_samples_file = json_path.string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -555,7 +555,7 @@ TEST_CASE("EHSSCollisionHandler: orientation samples drive runtime sigma selecti
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     EnvironmentConfig env;
     env.temperature_K = 0.0;
@@ -588,7 +588,7 @@ TEST_CASE("EHSSCollisionHandler: orientation samples drive runtime sigma selecti
     std::filesystem::remove(json_path);
 }
 
-TEST_CASE("EHSSCollisionHandler: orientation samples missing a mixture gas fall back to geometry", "[collision][ehss][orientation][mixture]") {
+TEST_CASE("GrHssCollisionHandler: orientation samples missing a mixture gas fall back to geometry", "[collision][ehss][orientation][mixture]") {
     auto json_path = write_orientation_samples_json("mixture_missing_gas");
 
     SpeciesDatabase db;
@@ -597,7 +597,7 @@ TEST_CASE("EHSSCollisionHandler: orientation samples missing a mixture gas fall 
     props.mass_amu = 19.0;
     props.charge = 1;
     props.CCS_A2 = 24.9;
-    props.ehss_samples_file = json_path.string();
+    props.legacy_ehss_samples_file = json_path.string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -606,7 +606,7 @@ TEST_CASE("EHSSCollisionHandler: orientation samples missing a mixture gas fall 
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     EnvironmentConfig env;
     env.temperature_K = 300.0;
@@ -642,14 +642,14 @@ TEST_CASE("EHSSCollisionHandler: orientation samples missing a mixture gas fall 
     std::filesystem::remove(json_path);
 }
 
-TEST_CASE("EHSSCollisionHandler: invalid orientation sample path falls back to geometry", "[collision][ehss][orientation][fallback]") {
+TEST_CASE("GrHssCollisionHandler: invalid orientation sample path falls back to geometry", "[collision][ehss][orientation][fallback]") {
     SpeciesDatabase db;
     SpeciesProperties props;
     props.id = "H3O+";
     props.mass_amu = 19.0;
     props.charge = 1;
     props.CCS_A2 = 24.9;
-    props.ehss_samples_file = (std::filesystem::temp_directory_path() / "missing_ehss_orientation_samples.json").string();
+    props.legacy_ehss_samples_file = (std::filesystem::temp_directory_path() / "missing_ehss_orientation_samples.json").string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -658,7 +658,7 @@ TEST_CASE("EHSSCollisionHandler: invalid orientation sample path falls back to g
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     EnvironmentConfig env;
     env.temperature_K = 300.0;
@@ -689,7 +689,7 @@ TEST_CASE("EHSSCollisionHandler: invalid orientation sample path falls back to g
     REQUIRE(collisions > 0);
 }
 
-TEST_CASE("EHSSCollisionHandler: mismatched orientation sample dimensions fall back to geometry", "[collision][ehss][orientation][fallback]") {
+TEST_CASE("GrHssCollisionHandler: mismatched orientation sample dimensions fall back to geometry", "[collision][ehss][orientation][fallback]") {
     auto json_path = write_mismatched_orientation_samples_json("dims");
 
     SpeciesDatabase db;
@@ -698,7 +698,7 @@ TEST_CASE("EHSSCollisionHandler: mismatched orientation sample dimensions fall b
     props.mass_amu = 19.0;
     props.charge = 1;
     props.CCS_A2 = 24.9;
-    props.ehss_samples_file = json_path.string();
+    props.legacy_ehss_samples_file = json_path.string();
     props.convert_to_SI();
     db.species["H3O+"] = props;
 
@@ -707,7 +707,7 @@ TEST_CASE("EHSSCollisionHandler: mismatched orientation sample dimensions fall b
         {Vec3{0.0, 0.0, 0.0}},
         {1.0e-10}
     };
-    EHSSCollisionHandler handler(geometry, false, &db);
+    GrHssCollisionHandler handler(geometry, false, &db);
 
     EnvironmentConfig env;
     env.temperature_K = 300.0;
@@ -751,7 +751,7 @@ static EnvironmentConfig make_ehss_sync_env() {
     return env;
 }
 
-static size_t run_ehss_parallel_collisions(EHSSCollisionHandler& handler,
+static size_t run_ehss_parallel_collisions(GrHssCollisionHandler& handler,
                                            int thread_count,
                                            int attempts_per_thread) {
     const EnvironmentConfig env = make_ehss_sync_env();
@@ -778,13 +778,13 @@ static size_t run_ehss_parallel_collisions(EHSSCollisionHandler& handler,
     return collisions;
 }
 
-TEST_CASE("EHSSCollisionHandler: OpenMP collision stats are reduced from thread-local slots",
+TEST_CASE("GrHssCollisionHandler: OpenMP collision stats are reduced from thread-local slots",
           "[collision][ehss][openmp][stats]") {
     const std::vector<int> thread_counts{1, 4, 8, 16};
 
     for (const int thread_count : thread_counts) {
         GeometryMap geometry = make_test_h3o_geometry();
-        EHSSCollisionHandler handler(geometry, false, nullptr);
+        GrHssCollisionHandler handler(geometry, false, nullptr);
 
         const size_t first = run_ehss_parallel_collisions(handler, thread_count, 32);
         INFO("thread_count=" << thread_count << " first=" << first);
@@ -801,10 +801,10 @@ TEST_CASE("EHSSCollisionHandler: OpenMP collision stats are reduced from thread-
     }
 }
 
-TEST_CASE("EHSSCollisionHandler: repeated simulations on one handler accumulate until reset",
+TEST_CASE("GrHssCollisionHandler: repeated simulations on one handler accumulate until reset",
           "[collision][ehss][openmp][stats]") {
     GeometryMap geometry = make_test_h3o_geometry();
-    EHSSCollisionHandler handler(geometry, false, nullptr);
+    GrHssCollisionHandler handler(geometry, false, nullptr);
 
     const size_t first = run_ehss_parallel_collisions(handler, 4, 24);
     const size_t second = run_ehss_parallel_collisions(handler, 8, 24);
@@ -820,7 +820,7 @@ TEST_CASE("EHSSCollisionHandler: repeated simulations on one handler accumulate 
     REQUIRE(handler.get_stats().total_collisions == third);
 }
 
-static void run_ehss_parallel_warning_path(EHSSCollisionHandler& handler,
+static void run_ehss_parallel_warning_path(GrHssCollisionHandler& handler,
                                            const SpeciesDatabase& db,
                                            int thread_count,
                                            bool derived_path) {
@@ -847,7 +847,7 @@ static void run_ehss_parallel_warning_path(EHSSCollisionHandler& handler,
     }
 }
 
-TEST_CASE("EHSSCollisionHandler: concurrent derived and fallback CCS warning paths are thread-safe",
+TEST_CASE("GrHssCollisionHandler: concurrent derived and fallback CCS warning paths are thread-safe",
           "[collision][ehss][openmp][warnings]") {
     GeometryMap geometry;
     geometry["Other+"] = {{Vec3{0.0, 0.0, 0.0}}, {1.0e-10}};
@@ -871,7 +871,7 @@ TEST_CASE("EHSSCollisionHandler: concurrent derived and fallback CCS warning pat
     db.species[fallback.id] = fallback;
 
     for (const int thread_count : std::vector<int>{1, 4, 8, 16}) {
-        EHSSCollisionHandler handler(geometry, false, &db);
+        GrHssCollisionHandler handler(geometry, false, &db);
         run_ehss_parallel_warning_path(handler, db, thread_count, true);
         run_ehss_parallel_warning_path(handler, db, thread_count, false);
         REQUIRE(handler.get_stats().total_collisions == 0);

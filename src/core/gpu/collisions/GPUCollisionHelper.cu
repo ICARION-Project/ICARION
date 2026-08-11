@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file GPUCollisionHelper.cu
- * @brief GPU collision helper implementation (experimental; EHSS geometry mapping stubbed for v1.0.0)
+ * @brief GPU collision helper implementation (experimental; legacy EHSS geometry mapping retained)
  */
 
 /**
@@ -12,7 +12,7 @@
  * 
  * Factory/constructor/destructor moved to _host.cpp to avoid nvcc issues with
  * GPUContext. This file contains only GPU kernel launches and device memory
- * management. Species-index mapping for EHSS is minimal (single-species unless
+ * management. Species-index mapping for the legacy EHSS path is minimal (single-species unless
  * caller fills indices) and results are not yet validated against CPU.
  */
 
@@ -401,7 +401,7 @@ bool GPUCollisionHelper::process_collisions_batch(
                     stream
                 );
             } else {
-                launch_ehss_collision_batch(
+                launch_legacy_ehss_collision_batch(
                     d_vx_, d_vy_, d_vz_,
                     d_mass_, d_ccs_, d_species_indices_, d_active_,
                     d_curand_states_,

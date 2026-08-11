@@ -91,7 +91,7 @@ public:
     );
 
     /**
-     * @brief EHSS collision with explicit molecular geometry
+     * @brief Legacy v1.x EHSS collision with explicit molecular geometry
      * 
      * **Physics:** Explicit Hard-Sphere Scattering with geometry-resolved atom positions.
      * 
@@ -126,7 +126,7 @@ public:
      * 
      * @note Equivalent to old `collide_ehss_cpu_geometry_given_neutral()` from collisionHelpers.h
      */
-    static Vec3 ehss_collision(
+    static Vec3 legacy_ehss_collision(
         const Vec3& v_ion_lab,
         const Vec3& v_neutral_lab,
         double ion_mass,
@@ -140,13 +140,13 @@ public:
     );
 
     /**
-     * @brief EHSS collision with fixed molecular orientation
+     * @brief Legacy v1.x EHSS collision with fixed molecular orientation
      *
      * Uses a caller-provided orientation (in collision-axis frame) instead of
      * drawing a random rotation internally. When force_hit is enabled, the
      * kernel resamples impact parameters until a collision is detected.
      */
-    static Vec3 ehss_collision_with_orientation(
+    static Vec3 legacy_ehss_collision_with_orientation(
         const Vec3& v_ion_lab,
         const Vec3& v_neutral_lab,
         double ion_mass,
@@ -164,7 +164,7 @@ public:
     /**
      * @brief HSS collision (isotropic hard-sphere)
      * 
-     * **Physics:** Simplified EHSS with single effective sphere (no geometry).
+     * **Physics:** Isotropic hard-sphere scattering with no molecular geometry.
      * 
      * Algorithm:
      * 1. Transform to COM frame
@@ -236,13 +236,13 @@ private:
     static constexpr double MIN_VELOCITY_MAG = 1e-12;      // m/s
     static constexpr double MIN_CONTACT_DIST_SQ = 1e-24;  // m²
     
-    // EHSS algorithm parameters
+    // Legacy v1.x EHSS algorithm parameters
     static constexpr int DEFAULT_MAX_ATTEMPTS = 256;
     static constexpr int BMAX_EXPANSION_ATTEMPT = 64;
     static constexpr double BMAX_EXPANSION_FACTOR = 1.5;
     
     // ========================================================================
-    // EHSS Internal Data Structures
+    // Legacy v1.x EHSS internal data structures
     // ========================================================================
     
     /**
@@ -271,7 +271,7 @@ private:
     };
     
     // ========================================================================
-    // EHSS Helper Functions
+    // Legacy v1.x EHSS helper functions
     // ========================================================================
     
     /**

@@ -52,16 +52,16 @@ target_include_directories(test_collision_factory PRIVATE
 add_test(NAME CollisionFactory COMMAND test_collision_factory)
 
 # Test: EHSS Collision Handler (thermalization)
-add_executable(test_ehss_collision_handler test_ehss_collision_handler.cpp)
-target_link_libraries(test_ehss_collision_handler PRIVATE
+add_executable(test_gr_hss_collision_handler test_gr_hss_collision_handler.cpp)
+target_link_libraries(test_gr_hss_collision_handler PRIVATE
     icarion_core
     Catch2::Catch2WithMain
 )
-target_include_directories(test_ehss_collision_handler PRIVATE
+target_include_directories(test_gr_hss_collision_handler PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include
 )
-add_test(NAME EHSSCollisionHandler COMMAND test_ehss_collision_handler)
+add_test(NAME GrHssCollisionHandler COMMAND test_gr_hss_collision_handler)
 
 # Collision diagnostics (GPU only)
 if(ICARION_USE_GPU)
@@ -158,16 +158,16 @@ target_include_directories(test_collision_energy_conservation PRIVATE
 add_test(NAME CollisionEnergyConservation COMMAND test_collision_energy_conservation)
 
 # Test: EHSS samples loader
-add_executable(test_ehss_samples_loader test_ehss_samples_loader.cpp)
-target_link_libraries(test_ehss_samples_loader PRIVATE
+add_executable(test_legacy_ehss_samples_loader test_legacy_ehss_samples_loader.cpp)
+target_link_libraries(test_legacy_ehss_samples_loader PRIVATE
     icarion_core
     Catch2::Catch2WithMain
 )
-target_include_directories(test_ehss_samples_loader PRIVATE
+target_include_directories(test_legacy_ehss_samples_loader PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include
 )
-add_test(NAME EHSSSamplesLoader COMMAND test_ehss_samples_loader)
+add_test(NAME LegacyEhssSamplesLoader COMMAND test_legacy_ehss_samples_loader)
 
 # Test: Interaction-potential collision handler
 add_executable(test_interaction_potential_collision_handler test_interaction_potential_collision_handler.cpp)
@@ -326,24 +326,24 @@ if(ICARION_USE_GPU)
         ${CMAKE_SOURCE_DIR}/include
     )
     
-    add_executable(test_gpu_ehss_thermalization test_gpu_ehss_thermalization.cpp)
-    target_link_libraries(test_gpu_ehss_thermalization PRIVATE icarion_core)
-    target_include_directories(test_gpu_ehss_thermalization PRIVATE
+    add_executable(test_gpu_legacy_ehss_thermalization test_gpu_legacy_ehss_thermalization.cpp)
+    target_link_libraries(test_gpu_legacy_ehss_thermalization PRIVATE icarion_core)
+    target_include_directories(test_gpu_legacy_ehss_thermalization PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/include
     )
-    target_compile_definitions(test_gpu_ehss_thermalization PRIVATE ICARION_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    target_compile_definitions(test_gpu_legacy_ehss_thermalization PRIVATE ICARION_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
-    add_executable(test_gpu_ehss_mapping test_gpu_ehss_mapping.cpp)
-    target_link_libraries(test_gpu_ehss_mapping PRIVATE icarion_core)
-    target_include_directories(test_gpu_ehss_mapping PRIVATE
+    add_executable(test_gpu_legacy_ehss_mapping test_gpu_legacy_ehss_mapping.cpp)
+    target_link_libraries(test_gpu_legacy_ehss_mapping PRIVATE icarion_core)
+    target_include_directories(test_gpu_legacy_ehss_mapping PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/include
     )
 
-    add_executable(test_gpu_ehss_parity test_gpu_ehss_parity.cpp)
-    target_link_libraries(test_gpu_ehss_parity PRIVATE icarion_core)
-    target_include_directories(test_gpu_ehss_parity PRIVATE
+    add_executable(test_gpu_legacy_ehss_parity test_gpu_legacy_ehss_parity.cpp)
+    target_link_libraries(test_gpu_legacy_ehss_parity PRIVATE icarion_core)
+    target_include_directories(test_gpu_legacy_ehss_parity PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/include
     )

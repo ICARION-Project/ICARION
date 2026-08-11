@@ -20,7 +20,7 @@
 using namespace ICARION;
 using namespace ICARION::physics::collision_core;
 using ICARION::physics::PhysicsRng;
-using ICARION::physics::EHSSParams;
+using ICARION::physics::LegacyEhssParams;
 using Catch::Matchers::WithinRel;
 using Catch::Matchers::WithinAbs;
 
@@ -32,7 +32,7 @@ double kinetic_energy_J(const Vec3& vel, double mass_kg) {
 
 TEST_CASE("Hard-sphere collision conserves total energy", "[collision][energy][conservation]") {
     // Setup collision parameters
-    EHSSParams p;
+    LegacyEhssParams p;
     p.mi = 19.0 * AMU_TO_KG;  // H3O+
     p.mn = 4.0 * AMU_TO_KG;    // He
     p.kB = BOLTZMANN_CONSTANT;
@@ -133,7 +133,7 @@ TEST_CASE("Hard-sphere collision conserves total energy", "[collision][energy][c
 
 TEST_CASE("EHSS collision with geometry conserves energy", "[collision][energy][ehss]") {
     // Setup for H3O+ with simple geometry
-    EHSSParams p;
+    LegacyEhssParams p;
     p.mi = 19.0 * AMU_TO_KG;
     p.mn = 4.0 * AMU_TO_KG;
     p.kB = BOLTZMANN_CONSTANT;
@@ -173,7 +173,7 @@ TEST_CASE("EHSS collision with geometry conserves energy", "[collision][energy][
                              kinetic_energy_J(v_neutral, p.mn);
             
             double ion_radius = std::sqrt(p.sigma_eff / M_PI);
-            Vec3 v_ion_after = CollisionKernels::ehss_collision(
+            Vec3 v_ion_after = CollisionKernels::legacy_ehss_collision(
                 v_ion, v_neutral, p.mi, p.mn, ion_radius, centers, radii, rng
             );
             
@@ -246,7 +246,7 @@ TEST_CASE("Thermalization to correct equilibrium validates collision physics", "
     // energy matches thermal expectation to within ~10%.
     
     SECTION("H3O+ thermalizes to 300K in He buffer gas") {
-        EHSSParams p;
+        LegacyEhssParams p;
         p.mi = 19.0 * AMU_TO_KG;
         p.mn = 4.0 * AMU_TO_KG;
         p.kB = BOLTZMANN_CONSTANT;
@@ -291,7 +291,7 @@ TEST_CASE("Thermalization to correct equilibrium validates collision physics", "
     }
     
     SECTION("He+ thermalizes to 300K in N2 buffer gas") {
-        EHSSParams p;
+        LegacyEhssParams p;
         p.mi = 4.0 * AMU_TO_KG;
         p.mn = 28.0 * AMU_TO_KG;
         p.kB = BOLTZMANN_CONSTANT;
@@ -330,7 +330,7 @@ TEST_CASE("Thermalization to correct equilibrium validates collision physics", "
     }
     
     SECTION("Equal mass thermalization (m_ion = m_neutral)") {
-        EHSSParams p;
+        LegacyEhssParams p;
         p.mi = 20.0 * AMU_TO_KG;
         p.mn = 20.0 * AMU_TO_KG;
         p.kB = BOLTZMANN_CONSTANT;
@@ -374,7 +374,7 @@ TEST_CASE("Thermalization to correct equilibrium validates collision physics", "
         const int N_COLLISIONS = 1000;
         
         for (double T_gas : {150.0, 300.0, 450.0, 600.0}) {
-            EHSSParams p;
+            LegacyEhssParams p;
             p.mi = 19.0 * AMU_TO_KG;
             p.mn = 4.0 * AMU_TO_KG;
             p.kB = BOLTZMANN_CONSTANT;

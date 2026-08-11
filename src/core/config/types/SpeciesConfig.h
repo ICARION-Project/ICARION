@@ -34,8 +34,8 @@ struct SpeciesProperties {
     // === Optional metadata ===
     std::optional<std::string> name;        ///< Human-readable name
     std::optional<std::string> geometry_file; ///< Path to molecular geometry JSON
-    std::optional<std::string> ehss_samples_file; ///< Path to precomputed EHSS orientation samples
-    std::optional<std::string> ehss_offline_samples_file; ///< Path to offline EHSS collision samples
+    std::optional<std::string> legacy_ehss_samples_file; ///< Legacy `EHSS_samples_file` compatibility input
+    std::optional<std::string> legacy_ehss_offline_samples_file; ///< Legacy `EHSS_offline_samples_file` compatibility input
     std::optional<std::string> gr_hss_precompute_file; ///< Strict v2 GR-HSS offline samples
     std::optional<std::string> ipm_samples_file; ///< Path to offline InteractionPotentialModel collision samples
     
@@ -44,9 +44,9 @@ struct SpeciesProperties {
     std::optional<double> reference_pressure_Pa;   ///< Pressure for mobility [Pa]
     std::optional<std::string> ccs_method;         ///< CCS determination method
     std::optional<std::string> ccs_reference_gas;  ///< Reference gas for CCS maps
-    std::optional<std::string> ccs_model;          ///< Model label (HSS/EHSS) if maps provided
+    std::optional<std::string> ccs_model;          ///< CCS map label; `EHSS` is legacy input data
     std::unordered_map<std::string, double> ccs_hss_m2;   ///< Gas-specific CCS (HSS) [m²]
-    std::unordered_map<std::string, double> ccs_ehss_m2;  ///< Gas-specific CCS (EHSS) [m²]
+    std::unordered_map<std::string, double> legacy_ehss_ccs_m2;  ///< Legacy `CCS_EHSS` map [m²]
     
     // === Derived quantities (computed after load) ===
     double mass_kg = 0.0;                   ///< Mass [kg] (computed)

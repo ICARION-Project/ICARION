@@ -10,7 +10,7 @@
  * - This file (.cpp): Factory, constructor, destructor (uses GPUContext)
  * - .cu file: Kernel launches and GPU-specific code
  *
- * The helper is experimental: EHSS assumes caller-provided geometry and
+ * The helper is experimental: the legacy EHSS compatibility path assumes caller-provided geometry and
  * species indices; there is no validation parity with the CPU path yet.
  */
 

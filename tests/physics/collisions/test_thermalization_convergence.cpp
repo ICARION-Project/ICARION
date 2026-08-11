@@ -10,7 +10,7 @@
  * 2. How many collisions are needed for equilibrium at different T?
  */
 
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
@@ -32,7 +32,7 @@ GeometryMap load_h3o_geometry() {
     return ICARION::physics::load_geometry_map({"H3O+"}, "../../../../data/molecules");
 }
 
-static bool run_collision(EHSSCollisionHandler& handler,
+static bool run_collision(GrHssCollisionHandler& handler,
                           IonState& ion,
                           double dt,
                           PhysicsRng& rng,
@@ -63,7 +63,7 @@ int main() {
     env.compute_derived_properties();
     
     GeometryMap geometry = load_h3o_geometry();
-    EHSSCollisionHandler handler(geometry, false);
+    GrHssCollisionHandler handler(geometry, false);
     
     std::cout << std::fixed << std::setprecision(6);
     std::cout << "Temperature: " << T_K << " K\n";

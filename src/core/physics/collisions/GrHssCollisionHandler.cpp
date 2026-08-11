@@ -1,7 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
-#include "EHSSCollisionHandler.h"
+#include "GrHssCollisionHandler.h"
 #include "core/physics/collisions/core/CollisionKernels.h"
 #include "core/physics/collisions/core/VelocitySampling.h"
 #include "core/physics/collisions/core/CollisionGeometry.h"
@@ -19,26 +19,26 @@ namespace ICARION::physics {
 namespace {
     constexpr double MIN_RELATIVE_VELOCITY = 1e-10;  ///< Minimum relative velocity to consider collision [m/s]
 
-    struct alignas(64) EHSSStatsSlot {
+    struct alignas(64) GrHssStatsSlot {
         std::uint64_t generation = 0;
         CollisionStats stats{};
     };
 
-    struct EHSSSlotCacheEntry {
-        std::weak_ptr<EHSSCollisionStatsState> state;
-        EHSSStatsSlot* slot = nullptr;
+    struct GrHssSlotCacheEntry {
+        std::weak_ptr<GrHssCollisionStatsState> state;
+        GrHssStatsSlot* slot = nullptr;
     };
 
-    thread_local std::unordered_map<const EHSSCollisionStatsState*, EHSSSlotCacheEntry> ehss_slot_cache;
+    thread_local std::unordered_map<const GrHssCollisionStatsState*, GrHssSlotCacheEntry> gr_hss_slot_cache;
 }
 
-struct EHSSCollisionStatsState {
+struct GrHssCollisionStatsState {
     mutable std::mutex mutex;
     std::atomic<std::uint64_t> generation{1};
-    std::vector<std::unique_ptr<EHSSStatsSlot>> slots;
+    std::vector<std::unique_ptr<GrHssStatsSlot>> slots;
 };
 
-EHSSCollisionHandler::EHSSCollisionHandler(
+GrHssCollisionHandler::GrHssCollisionHandler(
     GeometryMap geometry_map,
     bool enable_logging,
     const config::SpeciesDatabase* species_db
@@ -46,20 +46,20 @@ EHSSCollisionHandler::EHSSCollisionHandler(
     : geometry_map_(std::move(geometry_map))  // Store copy (move to avoid unnecessary copying)
     , enable_logging_(enable_logging)
     , species_db_(species_db)
-    , stats_state_(std::make_shared<EHSSCollisionStatsState>())
+    , stats_state_(std::make_shared<GrHssCollisionStatsState>())
 {
     if (geometry_map_.empty()) {
-        throw std::invalid_argument("EHSSCollisionHandler: geometry_map cannot be empty!");
+        throw std::invalid_argument("GrHssCollisionHandler: geometry_map cannot be empty!");
     }
 
     if (species_db_) {
         for (const auto& [id, props] : species_db_->species) {
-            if (!props.ehss_samples_file) {
+            if (!props.legacy_ehss_samples_file) {
                 continue;
             }
-            EHSSOrientationSamples samples;
+            LegacyEhssOrientationSamples samples;
             std::string error_msg;
-            if (!load_ehss_samples_file(*props.ehss_samples_file, samples, &error_msg)) {
+            if (!load_legacy_ehss_samples_file(*props.legacy_ehss_samples_file, samples, &error_msg)) {
                 ICARION::log::Logger::get("collision")->warn(
                     "[GR-HSS] Failed to load legacy orientation samples for '{}': {}",
                     id, error_msg);
@@ -68,12 +68,12 @@ EHSSCollisionHandler::EHSSCollisionHandler(
             orientation_samples_.emplace(id, std::move(samples));
         }
         for (const auto& [id, props] : species_db_->species) {
-            if (!props.ehss_offline_samples_file) {
+            if (!props.legacy_ehss_offline_samples_file) {
                 continue;
             }
-            EHSSOfflineSampleSet samples;
+            LegacyEhssOfflineSampleSet samples;
             std::string error_msg;
-            if (!load_ehss_offline_sample_set_file(*props.ehss_offline_samples_file, samples, &error_msg)) {
+            if (!load_legacy_ehss_offline_sample_set_file(*props.legacy_ehss_offline_samples_file, samples, &error_msg)) {
                 ICARION::log::Logger::get("collision")->warn(
                     "[GR-HSS] Failed to load legacy offline collision samples for '{}': {}",
                     id, error_msg);
@@ -90,7 +90,7 @@ EHSSCollisionHandler::EHSSCollisionHandler(
     }
 }
 
-std::optional<CollisionProvenance> EHSSCollisionHandler::provenance() const {
+std::optional<CollisionProvenance> GrHssCollisionHandler::provenance() const {
     if (!gr_hss_runtime_) return std::nullopt;
     CollisionProvenance result;
     result.canonical_model = "GR-HSS";
@@ -136,13 +136,13 @@ std::optional<CollisionProvenance> EHSSCollisionHandler::provenance() const {
     return result;
 }
 
-EHSSCollisionHandler::EHSSCollisionHandler(
+GrHssCollisionHandler::GrHssCollisionHandler(
     GrHssRuntimeData runtime_data,
     bool enable_logging
 )
     : geometry_map_()
     , enable_logging_(enable_logging)
-    , stats_state_(std::make_shared<EHSSCollisionStatsState>())
+    , stats_state_(std::make_shared<GrHssCollisionStatsState>())
     , gr_hss_runtime_(std::make_unique<GrHssRuntimeData>(std::move(runtime_data)))
 {
     if (gr_hss_runtime_->ion_geometries.empty() ||
@@ -152,23 +152,23 @@ EHSSCollisionHandler::EHSSCollisionHandler(
     }
 }
 
-void EHSSCollisionHandler::record_collision() const {
+void GrHssCollisionHandler::record_collision() const {
     auto state = stats_state_;
-    EHSSStatsSlot* slot = nullptr;
-    auto cache_it = ehss_slot_cache.find(state.get());
-    const auto cached_state = (cache_it == ehss_slot_cache.end())
-        ? std::shared_ptr<EHSSCollisionStatsState>{}
+    GrHssStatsSlot* slot = nullptr;
+    auto cache_it = gr_hss_slot_cache.find(state.get());
+    const auto cached_state = (cache_it == gr_hss_slot_cache.end())
+        ? std::shared_ptr<GrHssCollisionStatsState>{}
         : cache_it->second.state.lock();
-    if (cache_it == ehss_slot_cache.end() || cached_state.get() != state.get()) {
+    if (cache_it == gr_hss_slot_cache.end() || cached_state.get() != state.get()) {
         std::lock_guard<std::mutex> lock(state->mutex);
-        auto owned_slot = std::make_unique<EHSSStatsSlot>();
+        auto owned_slot = std::make_unique<GrHssStatsSlot>();
         slot = owned_slot.get();
         state->slots.push_back(std::move(owned_slot));
-        cache_it = ehss_slot_cache.find(state.get());
-        if (cache_it == ehss_slot_cache.end()) {
-            cache_it = ehss_slot_cache.emplace(state.get(), EHSSSlotCacheEntry{state, slot}).first;
+        cache_it = gr_hss_slot_cache.find(state.get());
+        if (cache_it == gr_hss_slot_cache.end()) {
+            cache_it = gr_hss_slot_cache.emplace(state.get(), GrHssSlotCacheEntry{state, slot}).first;
         } else {
-            cache_it->second = EHSSSlotCacheEntry{state, slot};
+            cache_it->second = GrHssSlotCacheEntry{state, slot};
         }
     } else {
         slot = cache_it->second.slot;
@@ -182,7 +182,7 @@ void EHSSCollisionHandler::record_collision() const {
     slot->stats.total_collisions++;
 }
 
-bool EHSSCollisionHandler::mark_warning_once(
+bool GrHssCollisionHandler::mark_warning_once(
     std::unordered_set<std::string>& set,
     const std::string& key
 ) const {
@@ -190,7 +190,7 @@ bool EHSSCollisionHandler::mark_warning_once(
     return set.insert(key).second;
 }
 
-bool EHSSCollisionHandler::handle_collision(
+bool GrHssCollisionHandler::handle_collision(
     core::IonCollisionData& view,
     double dt,
     PhysicsRng& rng,
@@ -208,10 +208,10 @@ bool EHSSCollisionHandler::handle_collision(
     ion.CCS_m2 = view.get_CCS();
     ion.species_id = view.species_id();
 
-    const EHSSOrientationSamples* samples = nullptr;
+    const LegacyEhssOrientationSamples* samples = nullptr;
     size_t sample_idx = 0;
     bool use_samples = false;
-    const EHSSOfflineSampleSet* offline = nullptr;
+    const LegacyEhssOfflineSampleSet* offline = nullptr;
     size_t offline_idx = 0;
     bool use_offline = false;
 
@@ -290,7 +290,7 @@ bool EHSSCollisionHandler::handle_collision(
                                const Vec3& v_gas,
                                double sigma_eff,
                                double gas_radius_m,
-                               const EHSSOfflineSampleSet* offline_samples,
+                               const LegacyEhssOfflineSampleSet* offline_samples,
                                size_t offline_sample_idx,
                                const Vec3* sampled_neutral) -> bool {
         Vec3 v_neutral;
@@ -352,17 +352,17 @@ bool EHSSCollisionHandler::handle_collision(
                     collision_core::CollisionGeometry::quaternion_to_rotation(
                         samples->orientations_quat[sample_idx], Rori
                     );
-                    v_post = collision_core::CollisionKernels::ehss_collision_with_orientation(
+                    v_post = collision_core::CollisionKernels::legacy_ehss_collision_with_orientation(
                         ion.vel, v_neutral, ion.mass_kg, m_neutral, contact_radius,
                         centers, radii, Rori, rng, 256, sigma_eff, true
                     );
                 } else {
-                    v_post = collision_core::CollisionKernels::ehss_collision(
+                    v_post = collision_core::CollisionKernels::legacy_ehss_collision(
                         ion.vel, v_neutral, ion.mass_kg, m_neutral, contact_radius, centers, radii, rng
                     );
                 }
             } else {
-                throw std::runtime_error("[EHSSCollisionHandler] No geometry for species '" + ion.species_id + "'");
+                throw std::runtime_error("[GrHssCollisionHandler] No geometry for species '" + ion.species_id + "'");
             }
         }
 
@@ -520,7 +520,7 @@ bool EHSSCollisionHandler::handle_collision(
     );
 }
 
-double EHSSCollisionHandler::compute_gr_hss_ccs(
+double GrHssCollisionHandler::compute_gr_hss_ccs(
     const RigidSiteGeometry& ion,
     const RigidSiteGeometry& neutral
 ) const {
@@ -594,7 +594,7 @@ double EHSSCollisionHandler::compute_gr_hss_ccs(
     return gr_hss_ccs_cache_.emplace(key, result).first->second;
 }
 
-bool EHSSCollisionHandler::handle_strict_gr_hss_collision(
+bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
     core::IonCollisionData& view,
     double dt,
     PhysicsRng& rng,
@@ -706,7 +706,7 @@ bool EHSSCollisionHandler::handle_strict_gr_hss_collision(
     return true;
 }
 
-double EHSSCollisionHandler::compute_effective_ccs(
+double GrHssCollisionHandler::compute_effective_ccs(
     const IonState& ion,
     double neutral_radius,
     const std::string& gas_id
@@ -715,7 +715,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
     if (species_db_) {
         auto it = species_db_->species.find(ion.species_id);
         if (it != species_db_->species.end()) {
-            const auto& map = it->second.ccs_ehss_m2;
+            const auto& map = it->second.legacy_ehss_ccs_m2;
             auto itg = map.find(gas_id);
             if (itg != map.end() && itg->second > 0.0) {
                 return itg->second;  // Precomputed CCS (from ccs_precompute tool)
@@ -798,7 +798,7 @@ double EHSSCollisionHandler::compute_effective_ccs(
     );
 }
 
-CollisionStats EHSSCollisionHandler::get_stats() const {
+CollisionStats GrHssCollisionHandler::get_stats() const {
     auto state = stats_state_;
     std::lock_guard<std::mutex> lock(state->mutex);
     const std::uint64_t generation = state->generation.load(std::memory_order_acquire);
@@ -814,13 +814,13 @@ CollisionStats EHSSCollisionHandler::get_stats() const {
     return reduced;
 }
 
-void EHSSCollisionHandler::reset_stats() {
+void GrHssCollisionHandler::reset_stats() {
     auto state = stats_state_;
     std::lock_guard<std::mutex> lock(state->mutex);
     state->generation.fetch_add(1, std::memory_order_acq_rel);
 }
 
-double EHSSCollisionHandler::derive_ccs_for_target_gas(
+double GrHssCollisionHandler::derive_ccs_for_target_gas(
     double sigma_ref_m2,
     const std::string& gas_ref,
     const std::string& gas_target

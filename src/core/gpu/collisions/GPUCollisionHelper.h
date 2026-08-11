@@ -7,7 +7,7 @@
  * 
  * High-level interface for GPU collision handling.
  * Manages memory transfers, cuRAND states, and kernel launches. Experimental
- * and currently only lightly exercised; EHSS geometry mapping assumes a single
+ * and currently only lightly exercised; the legacy EHSS geometry mapping assumes a single
  * species index unless the caller populates `set_geometry` appropriately.
  * 
  * **Design:**
@@ -126,7 +126,7 @@ public:
      * **Algorithm:**
      * 1. Check if N >= threshold
      * 2. Upload ion velocities + masses + CCS to GPU
-     * 3. Launch collision kernel (HSS or EHSS)
+     * 3. Launch HSS or explicitly legacy EHSS compatibility kernel
      * 4. Download modified velocities
      * 5. Update statistics
      * 
@@ -146,9 +146,9 @@ public:
     using GeometryMap = std::unordered_map<std::string, std::pair<std::vector<Vec3>, std::vector<double>>>;
     
     /**
-     * @brief Set molecular geometry for EHSS model
+     * @brief Set molecular geometry for the legacy EHSS compatibility path
      * 
-     * Must be called before processing if using EHSS model. Geometry order
+     * Must be called before processing the legacy EHSS path. Geometry order
      * defines species indices expected in `IonState` entries supplied by the
      * caller; helper does not resolve IDs to indices.
      * 
@@ -191,7 +191,7 @@ private:
     void initialize_curand_states(size_t n_states);
     
     /**
-     * @brief Upload geometry to GPU (for EHSS)
+     * @brief Upload geometry for the legacy EHSS compatibility path
      */
     void upload_geometry_to_gpu();
     
@@ -219,7 +219,7 @@ private:
     int *d_species_indices_ = nullptr;
     size_t buffer_capacity_ = 0;  // Current buffer size in # of ions
     
-    // Geometry data (for EHSS)
+    // Geometry data for the legacy EHSS compatibility path
     GeometryData_GPU* geometry_gpu_ = nullptr;
     bool geometry_uploaded_ = false;
     const GeometryMap* geometry_map_host_ = nullptr;

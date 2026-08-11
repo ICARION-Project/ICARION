@@ -9,7 +9,7 @@
  */
 
 #include "core/physics/collisions/CollisionHandlerFactory.h"
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/HSSCollisionHandler.h"
 #include "core/physics/collisions/OUCollisionHandler.h"
 #include <catch2/catch_test_macros.hpp>
@@ -56,7 +56,7 @@ TEST_CASE("CollisionHandlerFactory: GR-HSS handler creation", "[collision][facto
     REQUIRE(handler->name() == "GR-HSS");
     
     // Verify it's actually an EHSS handler (dynamic cast)
-    auto* ehss = dynamic_cast<EHSSCollisionHandler*>(handler.get());
+    auto* ehss = dynamic_cast<GrHssCollisionHandler*>(handler.get());
     REQUIRE(ehss != nullptr);
 }
 

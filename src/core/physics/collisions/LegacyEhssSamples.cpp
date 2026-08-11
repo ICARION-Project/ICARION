@@ -1,7 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
-#include "EHSSSamples.h"
+#include "LegacyEhssSamples.h"
 #include <json/json.h>
 #include <fstream>
 
@@ -12,14 +12,14 @@ namespace {
 bool load_json_file(const std::filesystem::path& path, Json::Value& root, std::string& error_msg) {
     std::ifstream file(path);
     if (!file.is_open()) {
-        error_msg = "Failed to open EHSS samples file: " + path.string();
+        error_msg = "Failed to open Legacy EHSS samples file: " + path.string();
         return false;
     }
 
     Json::CharReaderBuilder builder;
     std::string errs;
     if (!Json::parseFromStream(builder, file, &root, &errs)) {
-        error_msg = "Failed to parse EHSS samples file: " + errs;
+        error_msg = "Failed to parse Legacy EHSS samples file: " + errs;
         return false;
     }
 
@@ -28,9 +28,9 @@ bool load_json_file(const std::filesystem::path& path, Json::Value& root, std::s
 
 }  // namespace
 
-bool load_ehss_samples_file(
+bool load_legacy_ehss_samples_file(
     const std::filesystem::path& path,
-    EHSSOrientationSamples& out,
+    LegacyEhssOrientationSamples& out,
     std::string* error_msg
 ) {
     Json::Value root;
@@ -44,7 +44,7 @@ bool load_ehss_samples_file(
 
     if (!root.isObject()) {
         if (error_msg) {
-            *error_msg = "EHSS samples root must be a JSON object";
+            *error_msg = "Legacy EHSS samples root must be a JSON object";
         }
         return false;
     }
@@ -52,7 +52,7 @@ bool load_ehss_samples_file(
     const Json::Value& orientations = root["orientations_quat"];
     if (!orientations.isArray() || orientations.empty()) {
         if (error_msg) {
-            *error_msg = "EHSS samples must contain non-empty 'orientations_quat' array";
+            *error_msg = "Legacy EHSS samples must contain non-empty 'orientations_quat' array";
         }
         return false;
     }
@@ -84,7 +84,7 @@ bool load_ehss_samples_file(
     const Json::Value& areas = root["areas_by_gas_m2"];
     if (!areas.isObject()) {
         if (error_msg) {
-            *error_msg = "EHSS samples must contain 'areas_by_gas_m2' object";
+            *error_msg = "Legacy EHSS samples must contain 'areas_by_gas_m2' object";
         }
         return false;
     }

@@ -40,7 +40,7 @@
 #pragma once
 
 #include "ICollisionHandler.h"
-#include "EHSSCollisionHandler.h"
+#include "GrHssCollisionHandler.h"
 #include "HSSCollisionHandler.h"
 #include "InteractionPotentialCollisionHandler.h"
 #include "OUCollisionHandler.h"

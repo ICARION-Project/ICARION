@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "EHSSCollisionHandler.h"  // GeometryData, GeometryMap
+#include "GrHssCollisionHandler.h"  // GeometryData, GeometryMap
 #include "core/io/moleculeLoader.h"
 #include <string>
 #include <unordered_set>

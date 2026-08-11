@@ -14,10 +14,10 @@
 using namespace ICARION;
 using namespace ICARION::physics::collision_core;
 using ICARION::physics::PhysicsRng;
-using ICARION::physics::EHSSParams;
+using ICARION::physics::LegacyEhssParams;
 
 int main() {
-    EHSSParams p;
+    LegacyEhssParams p;
     p.mi = 19.0 * AMU_TO_KG;
     p.mn = 28.0 * AMU_TO_KG;  // N2
     p.kB = BOLTZMANN_CONSTANT;

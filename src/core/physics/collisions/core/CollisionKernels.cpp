@@ -195,7 +195,7 @@ Vec3 CollisionKernels::gr_hss_collision(
     return v_ion_lab;
 }
 
-Vec3 CollisionKernels::ehss_collision(
+Vec3 CollisionKernels::legacy_ehss_collision(
     const Vec3& v_ion_lab,
     const Vec3& v_neutral_lab,
     double ion_mass,
@@ -210,7 +210,7 @@ Vec3 CollisionKernels::ehss_collision(
     double Rm[3][3];
     CollisionGeometry::generate_random_rotation(rng, Rm);
 
-    return ehss_collision_with_orientation(
+    return legacy_ehss_collision_with_orientation(
         v_ion_lab,
         v_neutral_lab,
         ion_mass,
@@ -226,7 +226,7 @@ Vec3 CollisionKernels::ehss_collision(
     );
 }
 
-Vec3 CollisionKernels::ehss_collision_with_orientation(
+Vec3 CollisionKernels::legacy_ehss_collision_with_orientation(
     const Vec3& v_ion_lab,
     const Vec3& v_neutral_lab,
     double ion_mass,
@@ -240,7 +240,7 @@ Vec3 CollisionKernels::ehss_collision_with_orientation(
     double sigma_eff_m2,
     bool force_hit
 ) {
-    // PHYSICS: Same kernel as ehss_collision, with caller-provided orientation
+    // PHYSICS: Same kernel as legacy_ehss_collision, with caller-provided orientation
     // ========================================================================
     // Step 1: Validate geometry
     // ========================================================================

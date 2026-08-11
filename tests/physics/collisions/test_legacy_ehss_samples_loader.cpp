@@ -9,13 +9,13 @@
 #include <filesystem>
 #include <fstream>
 
-#include "core/physics/collisions/EHSSOfflineSampleSet.h"
-#include "core/physics/collisions/EHSSSamples.h"
+#include "core/physics/collisions/LegacyEhssOfflineSampleSet.h"
+#include "core/physics/collisions/LegacyEhssSamples.h"
 
-using ICARION::physics::EHSSOfflineSampleSet;
-using ICARION::physics::EHSSOrientationSamples;
-using ICARION::physics::load_ehss_offline_sample_set_file;
-using ICARION::physics::load_ehss_samples_file;
+using ICARION::physics::LegacyEhssOfflineSampleSet;
+using ICARION::physics::LegacyEhssOrientationSamples;
+using ICARION::physics::load_legacy_ehss_offline_sample_set_file;
+using ICARION::physics::load_legacy_ehss_samples_file;
 
 namespace {
 
@@ -100,9 +100,9 @@ TEST_CASE("EHSS samples file loads", "[collision][ehss][samples]") {
         << "}\n";
     ofs.close();
 
-    EHSSOrientationSamples samples;
+    LegacyEhssOrientationSamples samples;
     std::string error;
-    REQUIRE(load_ehss_samples_file(path, samples, &error));
+    REQUIRE(load_legacy_ehss_samples_file(path, samples, &error));
     REQUIRE(samples.orientations_quat.size() == 2);
     REQUIRE(samples.areas_by_gas_m2.count("He") == 1);
     REQUIRE(samples.areas_by_gas_m2.at("He").size() == 2);
@@ -127,9 +127,9 @@ TEST_CASE("EHSS offline samples file loads", "[collision][ehss][samples][offline
         << "}\n";
     ofs.close();
 
-    EHSSOfflineSampleSet samples;
+    LegacyEhssOfflineSampleSet samples;
     std::string error;
-    REQUIRE(load_ehss_offline_sample_set_file(path, samples, &error));
+    REQUIRE(load_legacy_ehss_offline_sample_set_file(path, samples, &error));
     REQUIRE(samples.gas == "He");
     REQUIRE(samples.sigma_eff_m2.size() == 2);
     REQUIRE(samples.mu_stride == 3);
@@ -155,9 +155,9 @@ TEST_CASE("EHSS offline samples reject non-physical values", "[collision][ehss][
         << "}\n";
     ofs.close();
 
-    EHSSOfflineSampleSet samples;
+    LegacyEhssOfflineSampleSet samples;
     std::string error;
-    REQUIRE_FALSE(load_ehss_offline_sample_set_file(path, samples, &error));
+    REQUIRE_FALSE(load_legacy_ehss_offline_sample_set_file(path, samples, &error));
     REQUIRE_FALSE(error.empty());
 
     std::filesystem::remove(path);
@@ -184,9 +184,9 @@ TEST_CASE("EHSS offline samples reject inconsistent metadata", "[collision][ehss
         << "}\n";
     ofs.close();
 
-    EHSSOfflineSampleSet samples;
+    LegacyEhssOfflineSampleSet samples;
     std::string error;
-    REQUIRE_FALSE(load_ehss_offline_sample_set_file(path, samples, &error));
+    REQUIRE_FALSE(load_legacy_ehss_offline_sample_set_file(path, samples, &error));
     REQUIRE_FALSE(error.empty());
 
     std::filesystem::remove(path);
@@ -202,9 +202,9 @@ TEST_CASE("EHSS offline HDF5 samples reject inconsistent metadata", "[collision]
     };
     write_ehss_offline_h5_fixture(path, 3, 3, sigma, mu, 3);
 
-    EHSSOfflineSampleSet samples;
+    LegacyEhssOfflineSampleSet samples;
     std::string error;
-    REQUIRE_FALSE(load_ehss_offline_sample_set_file(path, samples, &error));
+    REQUIRE_FALSE(load_legacy_ehss_offline_sample_set_file(path, samples, &error));
     REQUIRE_THAT(error, Catch::Matchers::ContainsSubstring("n_orientations"));
 
     std::filesystem::remove(path);
@@ -220,9 +220,9 @@ TEST_CASE("EHSS offline HDF5 samples reject non-physical values", "[collision][e
     };
     write_ehss_offline_h5_fixture(path, 2, 3, sigma, mu, 3);
 
-    EHSSOfflineSampleSet samples;
+    LegacyEhssOfflineSampleSet samples;
     std::string error;
-    REQUIRE_FALSE(load_ehss_offline_sample_set_file(path, samples, &error));
+    REQUIRE_FALSE(load_legacy_ehss_offline_sample_set_file(path, samples, &error));
     REQUIRE_THAT(error, Catch::Matchers::ContainsSubstring("sigma_eff_m2"));
 
     std::filesystem::remove(path);

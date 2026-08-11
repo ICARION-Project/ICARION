@@ -313,8 +313,8 @@ bool HSSCollisionHandler::handle_collision(
         return false;  // Invalid CCS
     }
     
-    // Setup EHSS parameters for collision helper
-    EHSSParams p;
+    // Setup the shared legacy hard-sphere parameter structure.
+    LegacyEhssParams p;
     p.n = n;
     p.dt = dt;
     p.mi = ion.mass_kg;
@@ -421,7 +421,7 @@ double HSSCollisionHandler::derive_ccs_for_target_gas(
     const std::string& gas_ref,
     const std::string& gas_target
 ) const {
-    // Gas radii lookup (same as EHSS)
+    // Gas radii lookup for the isotropic HSS model.
     static const std::unordered_map<std::string, double> GAS_RADII = {
         {"He", RADIUS_HE_M},
         {"N2", RADIUS_N2_M},

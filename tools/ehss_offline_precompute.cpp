@@ -21,7 +21,7 @@
 #include "utils/constants.h"
 #include "core/io/moleculeLoader.h"
 #include "core/types/Vec3.h"
-#include "core/physics/collisions/EHSSOfflineSampleSet.h"
+#include "core/physics/collisions/LegacyEhssOfflineSampleSet.h"
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/physics/collisions/core/CollisionGeometry.h"
 
@@ -224,8 +224,8 @@ void write_json(
     out["version"] = 1;
     out["species_id"] = opt.species_id;
     out["gas"] = opt.gas;
-    out["format"] = ICARION::physics::EHSS_OFFLINE_SAMPLE_SET_FORMAT;
-    out["units"] = ICARION::physics::EHSS_OFFLINE_SAMPLE_SET_UNITS;
+    out["format"] = ICARION::physics::LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT;
+    out["units"] = ICARION::physics::LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS;
     out["n_orientations"] = static_cast<int>(orientations.size());
     out["n_sigma_samples"] = opt.n_sigma_samples;
     out["n_mu_samples"] = opt.n_mu_samples;
@@ -289,10 +289,10 @@ void write_hdf5(
         attr.write(H5::PredType::NATIVE_LLONG, &value);
     };
 
-    write_attr_str("format", ICARION::physics::EHSS_OFFLINE_SAMPLE_SET_FORMAT);
+    write_attr_str("format", ICARION::physics::LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT);
     write_attr_str("species_id", opt.species_id);
     write_attr_str("gas", opt.gas);
-    write_attr_str("units", ICARION::physics::EHSS_OFFLINE_SAMPLE_SET_UNITS);
+    write_attr_str("units", ICARION::physics::LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS);
     write_attr_int("version", 1);
     write_attr_int("n_orientations", static_cast<long long>(n_orient));
     write_attr_int("n_sigma_samples", opt.n_sigma_samples);

@@ -48,16 +48,16 @@ SpeciesDatabase SpeciesLoader::load_from_json(const Json::Value& json,
                 species.geometry_file = (base_path / geom_path).string();
             }
         }
-        if (!base_path.empty() && species.ehss_samples_file) {
-            std::filesystem::path sample_path(*species.ehss_samples_file);
+        if (!base_path.empty() && species.legacy_ehss_samples_file) {
+            std::filesystem::path sample_path(*species.legacy_ehss_samples_file);
             if (sample_path.is_relative()) {
-                species.ehss_samples_file = (base_path / sample_path).string();
+                species.legacy_ehss_samples_file = (base_path / sample_path).string();
             }
         }
-        if (!base_path.empty() && species.ehss_offline_samples_file) {
-            std::filesystem::path sample_path(*species.ehss_offline_samples_file);
+        if (!base_path.empty() && species.legacy_ehss_offline_samples_file) {
+            std::filesystem::path sample_path(*species.legacy_ehss_offline_samples_file);
             if (sample_path.is_relative()) {
-                species.ehss_offline_samples_file = (base_path / sample_path).string();
+                species.legacy_ehss_offline_samples_file = (base_path / sample_path).string();
             }
         }
         if (!base_path.empty() && species.gr_hss_precompute_file) {
@@ -133,8 +133,8 @@ SpeciesProperties SpeciesLoader::parse_species(const std::string& id, const Json
     // Optional metadata
     species.name = get_optional_string(json, "name");
     species.geometry_file = get_optional_string(json, "geometry_file");
-    species.ehss_samples_file = get_optional_string(json, "EHSS_samples_file");
-    species.ehss_offline_samples_file = get_optional_string(json, "EHSS_offline_samples_file");
+    species.legacy_ehss_samples_file = get_optional_string(json, "EHSS_samples_file");
+    species.legacy_ehss_offline_samples_file = get_optional_string(json, "EHSS_offline_samples_file");
     species.gr_hss_precompute_file = get_optional_string(json, "gr_hss_precompute_file");
     species.ipm_samples_file = get_optional_string(json, "ipm_samples_file");
     
@@ -158,7 +158,7 @@ SpeciesProperties SpeciesLoader::parse_species(const std::string& id, const Json
         parse_ccs_map(json["CCS_HSS"], species.ccs_hss_m2);
     }
     if (json.isMember("CCS_EHSS") && json["CCS_EHSS"].isObject()) {
-        parse_ccs_map(json["CCS_EHSS"], species.ccs_ehss_m2);
+        parse_ccs_map(json["CCS_EHSS"], species.legacy_ehss_ccs_m2);
     }
 
     return species;

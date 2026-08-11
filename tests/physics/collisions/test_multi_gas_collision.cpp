@@ -10,7 +10,7 @@
 #include "core/physics/collisions/HSSCollisionHandler.h"
 #include "core/config/types/EnvironmentConfig.h"
 #include "core/config/types/SpeciesConfig.h"
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/geometryUtils.h"
 #include "core/types/IonEnsemble.h"
 #include "utils/constants.h"
@@ -58,7 +58,7 @@ size_t count_collisions(physics::HSSCollisionHandler& handler,
 
 TEST_CASE("EHSS throws on missing geometry", "[collision][ehss][safety]") {
     physics::GeometryMap empty_geom;
-    REQUIRE_THROWS(physics::EHSSCollisionHandler(empty_geom, false, nullptr));
+    REQUIRE_THROWS(physics::GrHssCollisionHandler(empty_geom, false, nullptr));
 }
 
 TEST_CASE("EHSS uses CCS_EHSS map in mixture", "[collision][ehss][multigas]") {
@@ -68,14 +68,14 @@ TEST_CASE("EHSS uses CCS_EHSS map in mixture", "[collision][ehss][multigas]") {
     sp.mass_amu = 28.0;
     sp.charge = 1;
     sp.CCS_m2 = 1.0e-18;
-    sp.ccs_ehss_m2["N2"] = 1.0e-18;
-    sp.ccs_ehss_m2["O2"] = 2.0e-18;
+    sp.legacy_ehss_ccs_m2["N2"] = 1.0e-18;
+    sp.legacy_ehss_ccs_m2["O2"] = 2.0e-18;
     db.species[sp.id] = sp;
 
     // Minimal geometry (unused because CCS_EHSS available)
     physics::GeometryMap geom;
     geom["X+"] = physics::GeometryData{{Vec3{0,0,0}}, {1e-10}};
-    physics::EHSSCollisionHandler handler(geom, false, &db);
+    physics::GrHssCollisionHandler handler(geom, false, &db);
     PhysicsRng rng(123);
 
     IonState ion;
@@ -115,7 +115,7 @@ TEST_CASE("EHSS missing CCS in mixture falls back to geometry", "[collision][ehs
     gd.second.push_back(1e-10);
     geom["Y+"] = gd;
 
-    physics::EHSSCollisionHandler handler(geom, false, nullptr);
+    physics::GrHssCollisionHandler handler(geom, false, nullptr);
     PhysicsRng rng(7);
 
     IonState ion;

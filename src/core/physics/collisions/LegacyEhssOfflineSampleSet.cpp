@@ -1,7 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
-#include "EHSSOfflineSampleSet.h"
+#include "LegacyEhssOfflineSampleSet.h"
 #include "core/io/hdf5Utils.h"
 #include <json/json.h>
 #include <fstream>
@@ -12,7 +12,7 @@ namespace ICARION::physics {
 
 namespace {
 
-constexpr int EXPECTED_EHSS_OFFLINE_VERSION = 1;
+constexpr int EXPECTED_LEGACY_EHSS_OFFLINE_VERSION = 1;
 
 bool validate_optional_string_field(
     const Json::Value& root,
@@ -54,20 +54,20 @@ bool validate_optional_int_field(
     return true;
 }
 
-bool validate_json_metadata(const Json::Value& root, const EHSSOfflineSampleSet& out, std::string& error_msg) {
+bool validate_json_metadata(const Json::Value& root, const LegacyEhssOfflineSampleSet& out, std::string& error_msg) {
     if (root.isMember("gas")) {
         if (!root["gas"].isString() || root["gas"].asString().empty()) {
             error_msg = "'gas' must be a non-empty string when present";
             return false;
         }
     }
-    if (!validate_optional_string_field(root, "format", EHSS_OFFLINE_SAMPLE_SET_FORMAT, error_msg)) {
+    if (!validate_optional_string_field(root, "format", LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT, error_msg)) {
         return false;
     }
-    if (!validate_optional_string_field(root, "units", EHSS_OFFLINE_SAMPLE_SET_UNITS, error_msg)) {
+    if (!validate_optional_string_field(root, "units", LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS, error_msg)) {
         return false;
     }
-    if (!validate_optional_int_field(root, "version", EXPECTED_EHSS_OFFLINE_VERSION, error_msg)) {
+    if (!validate_optional_int_field(root, "version", EXPECTED_LEGACY_EHSS_OFFLINE_VERSION, error_msg)) {
         return false;
     }
     if (!validate_optional_int_field(root, "n_orientations", static_cast<int>(out.sigma_eff_m2.size()), error_msg)) {
@@ -79,7 +79,7 @@ bool validate_json_metadata(const Json::Value& root, const EHSSOfflineSampleSet&
     return true;
 }
 
-bool validate_physical_values(const EHSSOfflineSampleSet& out, std::string& error_msg) {
+bool validate_physical_values(const LegacyEhssOfflineSampleSet& out, std::string& error_msg) {
     for (double sigma : out.sigma_eff_m2) {
         if (!std::isfinite(sigma)) {
             error_msg = "sigma_eff_m2 entries must be finite";
@@ -103,7 +103,7 @@ bool validate_physical_values(const EHSSOfflineSampleSet& out, std::string& erro
     }
 
     if (!out.valid()) {
-        error_msg = "EHSS offline samples are internally inconsistent";
+        error_msg = "Legacy EHSS offline samples are internally inconsistent";
         return false;
     }
 
@@ -113,28 +113,28 @@ bool validate_physical_values(const EHSSOfflineSampleSet& out, std::string& erro
 bool load_json_file(const std::filesystem::path& path, Json::Value& root, std::string& error_msg) {
     std::ifstream file(path);
     if (!file.is_open()) {
-        error_msg = "Failed to open EHSS offline samples file: " + path.string();
+        error_msg = "Failed to open Legacy EHSS offline samples file: " + path.string();
         return false;
     }
 
     Json::CharReaderBuilder builder;
     std::string errs;
     if (!Json::parseFromStream(builder, file, &root, &errs)) {
-        error_msg = "Failed to parse EHSS offline samples file: " + errs;
+        error_msg = "Failed to parse Legacy EHSS offline samples file: " + errs;
         return false;
     }
 
     return true;
 }
 
-bool load_json_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& out, std::string& error_msg) {
+bool load_json_samples(const std::filesystem::path& path, LegacyEhssOfflineSampleSet& out, std::string& error_msg) {
     Json::Value root;
     if (!load_json_file(path, root, error_msg)) {
         return false;
     }
 
     if (!root.isObject()) {
-        error_msg = "EHSS offline samples root must be a JSON object";
+        error_msg = "Legacy EHSS offline samples root must be a JSON object";
         return false;
     }
 
@@ -145,13 +145,13 @@ bool load_json_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& 
 
     const Json::Value& sigma = root["sigma_eff_m2"];
     if (!sigma.isArray() || sigma.empty()) {
-        error_msg = "EHSS offline samples must contain non-empty 'sigma_eff_m2' array";
+        error_msg = "Legacy EHSS offline samples must contain non-empty 'sigma_eff_m2' array";
         return false;
     }
 
     const Json::Value& mu = root["mu_samples"];
     if (!mu.isArray() || mu.empty()) {
-        error_msg = "EHSS offline samples must contain non-empty 'mu_samples' array";
+        error_msg = "Legacy EHSS offline samples must contain non-empty 'mu_samples' array";
         return false;
     }
 
@@ -199,7 +199,7 @@ bool load_json_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& 
                 && validate_physical_values(out, error_msg);
 }
 
-bool load_hdf5_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& out, std::string& error_msg) {
+bool load_hdf5_samples(const std::filesystem::path& path, LegacyEhssOfflineSampleSet& out, std::string& error_msg) {
     try {
         H5::H5File file(path.string(), H5F_ACC_RDONLY);
 
@@ -208,17 +208,17 @@ bool load_hdf5_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& 
             error_msg = "'gas' attribute must be non-empty when present";
             return false;
         }
-        if (file.attrExists("format") && ICARION::io::read_hdf5_attr_string(file, "format") != EHSS_OFFLINE_SAMPLE_SET_FORMAT) {
-            error_msg = std::string("'format' attribute must be '") + EHSS_OFFLINE_SAMPLE_SET_FORMAT + "'";
+        if (file.attrExists("format") && ICARION::io::read_hdf5_attr_string(file, "format") != LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT) {
+            error_msg = std::string("'format' attribute must be '") + LEGACY_EHSS_OFFLINE_SAMPLE_SET_FORMAT + "'";
             return false;
         }
-        if (file.attrExists("units") && ICARION::io::read_hdf5_attr_string(file, "units") != EHSS_OFFLINE_SAMPLE_SET_UNITS) {
-            error_msg = std::string("'units' attribute must be '") + EHSS_OFFLINE_SAMPLE_SET_UNITS + "'";
+        if (file.attrExists("units") && ICARION::io::read_hdf5_attr_string(file, "units") != LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS) {
+            error_msg = std::string("'units' attribute must be '") + LEGACY_EHSS_OFFLINE_SAMPLE_SET_UNITS + "'";
             return false;
         }
 
         long long attr_value = 0;
-        if (ICARION::io::read_hdf5_attr_long_long(file, "version", attr_value) && attr_value != EXPECTED_EHSS_OFFLINE_VERSION) {
+        if (ICARION::io::read_hdf5_attr_long_long(file, "version", attr_value) && attr_value != EXPECTED_LEGACY_EHSS_OFFLINE_VERSION) {
             error_msg = "'version' attribute is not supported";
             return false;
         }
@@ -282,9 +282,9 @@ bool load_hdf5_samples(const std::filesystem::path& path, EHSSOfflineSampleSet& 
 
 }  // namespace
 
-bool load_ehss_offline_sample_set_file(
+bool load_legacy_ehss_offline_sample_set_file(
     const std::filesystem::path& path,
-    EHSSOfflineSampleSet& out,
+    LegacyEhssOfflineSampleSet& out,
     std::string* error_msg
 ) {
     std::string err;

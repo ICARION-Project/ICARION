@@ -4,7 +4,7 @@
 #pragma once
 
 #include "ICollisionHandler.h"
-#include "EHSSCollisionHandler.h"
+#include "GrHssCollisionHandler.h"
 #include <memory>
 
 #ifdef ICARION_USE_GPU

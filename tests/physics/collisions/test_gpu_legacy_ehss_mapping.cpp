@@ -62,7 +62,7 @@ int main() {
     const double dt = 1e-7;
     bool ok = helper->process_collisions_batch(ions, dt, env);
     if (!ok) {
-        throw std::runtime_error("GPU EHSS batch processing failed");
+        throw std::runtime_error("GPU legacy EHSS batch processing failed");
     }
 
     // At least one ion velocity should change if collisions executed with correct mapping
@@ -74,7 +74,7 @@ int main() {
         }
     }
     if (!changed) {
-        throw std::runtime_error("GPU EHSS mapping did not modify velocities (species index mapping may be wrong)");
+        throw std::runtime_error("GPU legacy EHSS mapping did not modify velocities (species index mapping may be wrong)");
     }
 
     return 0;

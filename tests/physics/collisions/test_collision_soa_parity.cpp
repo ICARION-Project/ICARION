@@ -4,7 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "core/physics/collisions/HSSCollisionHandler.h"
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/physics/collisions/OUCollisionHandler.h"
 #include "core/config/types/EnvironmentConfig.h"
 #include "core/types/IonEnsemble.h"

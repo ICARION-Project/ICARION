@@ -97,7 +97,7 @@ public:
      * Physics modules are injected to enable:
      * - Testing with mock implementations
      * - Runtime algorithm selection (RK4 vs RK45 vs Boris)
-     * - Modular collision model swapping (EHSS vs HSS vs OU)
+     * - Modular collision model swapping (GR-HSS vs HSS vs OU)
      * 
      * @note force_registries.size() must equal config.domains.size()
      */

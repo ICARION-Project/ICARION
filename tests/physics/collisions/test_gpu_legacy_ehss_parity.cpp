@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 #ifdef ICARION_USE_GPU
 
-#include "core/physics/collisions/EHSSCollisionHandler.h"
+#include "core/physics/collisions/GrHssCollisionHandler.h"
 #include "core/gpu/core/GPUContext.h"
 #include "core/gpu/collisions/GPUCollisionHelper.h"
 #include "core/config/types/EnvironmentConfig.h"
@@ -19,7 +19,7 @@ using namespace ICARION;
 using namespace ICARION::config;
 using namespace ICARION::physics;
 
-// Simple thermalization check: CPU vs GPU EHSS should both move toward thermal KE
+// Simple thermalization check: CPU vs GPU legacy EHSS should both move toward thermal KE
 int main() {
     auto ctx = icarion::gpu::GPUContext::create(0);
     if (!ctx) {
@@ -61,7 +61,7 @@ int main() {
     }
 
     // CPU handler
-    EHSSCollisionHandler cpu_handler(geom, false, nullptr);
+    GrHssCollisionHandler cpu_handler(geom, false, nullptr);
     PhysicsRng rng_cpu(1234);
 
     // GPU helper
@@ -104,12 +104,12 @@ int main() {
         throw std::runtime_error("CPU EHSS failed to thermalize: ratio=" + std::to_string(cpu_ratio));
     }
     if (!(gpu_ratio > 0.3 && gpu_ratio < 2.5)) {
-        throw std::runtime_error("GPU EHSS failed to thermalize: ratio=" + std::to_string(gpu_ratio));
+        throw std::runtime_error("GPU legacy EHSS failed to thermalize: ratio=" + std::to_string(gpu_ratio));
     }
 
     // Parity: expect similar thermalization level
     if (std::fabs(cpu_ratio - gpu_ratio) > 0.3) {
-        throw std::runtime_error("GPU EHSS thermalization deviates from CPU (cpu=" +
+        throw std::runtime_error("GPU legacy EHSS thermalization deviates from CPU (cpu=" +
                                  std::to_string(cpu_ratio) + ", gpu=" + std::to_string(gpu_ratio) + ")");
     }
 

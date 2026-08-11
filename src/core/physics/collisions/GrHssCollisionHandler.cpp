@@ -11,6 +11,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -149,6 +150,17 @@ GrHssCollisionHandler::GrHssCollisionHandler(
         gr_hss_runtime_->neutral_geometries.empty()) {
         throw std::invalid_argument(
             "GR-HSS runtime requires resolved ion and neutral geometries");
+    }
+    for (const auto& species_id : gr_hss_runtime_->precompute_required_species) {
+        for (const auto& [neutral_id, _] : gr_hss_runtime_->neutral_geometries) {
+            const std::string pair_key = species_id + "\n" + neutral_id;
+            if (gr_hss_runtime_->offline_precomputes.find(pair_key) ==
+                gr_hss_runtime_->offline_precomputes.end()) {
+                throw std::invalid_argument(
+                    "GR-HSS precompute coverage is incomplete for required pair '" +
+                    species_id + ":" + neutral_id + "'");
+            }
+        }
     }
 }
 
@@ -615,27 +627,31 @@ bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
         double rate;
         Vec3 neutral_velocity;
         const GrHssPrecompute* offline;
-        std::size_t offline_orientation;
         double sigma;
     };
     std::vector<Candidate> candidates;
-    auto add_candidate = [&](const std::string& gas, double density, double mass_kg) {
+    auto add_candidate = [&](const std::string& gas, double density) {
         const auto neutral_it = gr_hss_runtime_->neutral_geometries.find(gas);
         if (neutral_it == gr_hss_runtime_->neutral_geometries.end()) {
             throw std::runtime_error("GR-HSS has no resolved neutral geometry for '" + gas + "'");
         }
         const RigidSiteGeometry& neutral_geometry = neutral_it->second;
+        const double mass_kg = neutral_geometry.total_mass_u * AMU_TO_KG;
+        if (!(mass_kg > 0.0) || !std::isfinite(mass_kg)) {
+            throw std::runtime_error(
+                "GR-HSS neutral geometry for '" + gas +
+                "' has invalid total_mass_u");
+        }
         const std::string offline_key = ion_id + "\n" + gas;
         const auto offline_it = gr_hss_runtime_->offline_precomputes.find(offline_key);
         const GrHssPrecompute* offline = offline_it == gr_hss_runtime_->offline_precomputes.end()
             ? nullptr : &offline_it->second;
-        std::size_t orientation = 0;
         double sigma = 0.0;
         if (offline) {
-            orientation = std::min(
-                static_cast<std::size_t>(rng.uniform01() * offline->effective_areas_m2.size()),
-                offline->effective_areas_m2.size() - 1);
-            sigma = offline->effective_areas_m2[orientation];
+            sigma = std::accumulate(
+                offline->effective_areas_m2.begin(),
+                offline->effective_areas_m2.end(), 0.0) /
+                static_cast<double>(offline->effective_areas_m2.size());
         } else {
             sigma = compute_gr_hss_ccs(ion_geometry, neutral_geometry);
         }
@@ -643,15 +659,15 @@ bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
             env.temperature_K, mass_kg, env.gas_velocity_m_s, rng);
         const double speed = norm(view.kin.vel() - neutral_velocity);
         candidates.push_back(Candidate{&neutral_geometry, density, mass_kg,
-            density * sigma * speed, neutral_velocity, offline, orientation, sigma});
+            density * sigma * speed, neutral_velocity, offline, sigma});
     };
 
     if (env.gas_mixture.empty()) {
-        add_candidate(env.gas_species, env.particle_density_m_3, env.gas_mass_kg);
+        add_candidate(env.gas_species, env.particle_density_m_3);
     } else {
         for (const auto& component : env.gas_mixture) {
             if (component.participates_in_collisions && component.density_m3 > 0.0)
-                add_candidate(component.species, component.density_m3, component.mass_kg);
+                add_candidate(component.species, component.density_m3);
         }
     }
     double total_rate = 0.0;
@@ -668,11 +684,23 @@ bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
     Vec3 post_velocity;
     if (chosen->offline) {
         const auto& samples = *chosen->offline;
+        const double total_area = std::accumulate(
+            samples.effective_areas_m2.begin(),
+            samples.effective_areas_m2.end(), 0.0);
+        double area_selection = rng.uniform01() * total_area;
+        std::size_t offline_orientation = samples.effective_areas_m2.size() - 1;
+        for (std::size_t index = 0; index < samples.effective_areas_m2.size(); ++index) {
+            area_selection -= samples.effective_areas_m2[index];
+            if (area_selection <= 0.0) {
+                offline_orientation = index;
+                break;
+            }
+        }
         const std::size_t mu_index = std::min(
             static_cast<std::size_t>(rng.uniform01() * samples.mu_stride),
             samples.mu_stride - 1);
         const double mu = samples.mu_samples_flat[
-            chosen->offline_orientation * samples.mu_stride + mu_index];
+            offline_orientation * samples.mu_stride + mu_index];
         const Vec3 relative = ion_velocity - chosen->neutral_velocity;
         const Vec3 axis = relative / norm(relative);
         Vec3 tangent1, tangent2;
@@ -693,9 +721,13 @@ bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
         for (const auto& site : chosen->geometry->sites) {
             neutral_centers.push_back(site.position_m); neutral_radii.push_back(site.radius_m);
         }
-        post_velocity = collision_core::CollisionKernels::gr_hss_collision(
+        const auto collision = collision_core::CollisionKernels::gr_hss_collision(
             ion_velocity, chosen->neutral_velocity, view.kin.get_mass(), chosen->mass_kg,
             ion_centers, ion_radii, neutral_centers, neutral_radii, rng);
+        if (!collision.hit) {
+            return false;
+        }
+        post_velocity = collision.ion_velocity_lab;
     }
     view.kin.set_vel(post_velocity);
     if (diagnostics) {

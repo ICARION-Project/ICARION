@@ -164,11 +164,13 @@ TEST_CASE("CollisionKernels: complete GR-HSS CPU collision", "[collision][kernel
     const double energy_before = kinetic_energy(v_ion, ion_mass)
                                + kinetic_energy(v_neutral, neutral_mass);
 
-    const Vec3 ion_after = CollisionKernels::gr_hss_collision(
+    const auto collision = CollisionKernels::gr_hss_collision(
         v_ion, v_neutral, ion_mass, neutral_mass,
         {{-0.8e-10, 0.0, 0.0}, {0.8e-10, 0.0, 0.0}},
         {1.7e-10, 1.7e-10},
         {{0.0, 0.0, 0.0}}, {1.4e-10}, rng);
+    REQUIRE(collision.hit);
+    const Vec3 ion_after = collision.ion_velocity_lab;
     const Vec3 neutral_after =
         (momentum_before - ion_after * ion_mass) / neutral_mass;
     const double energy_after = kinetic_energy(ion_after, ion_mass)
@@ -178,14 +180,25 @@ TEST_CASE("CollisionKernels: complete GR-HSS CPU collision", "[collision][kernel
     REQUIRE_THAT(energy_after, WithinRel(energy_before, 1e-12));
 
     PhysicsRng rng_again(104729);
-    const Vec3 repeated = CollisionKernels::gr_hss_collision(
+    const auto repeated = CollisionKernels::gr_hss_collision(
         v_ion, v_neutral, ion_mass, neutral_mass,
         {{-0.8e-10, 0.0, 0.0}, {0.8e-10, 0.0, 0.0}},
         {1.7e-10, 1.7e-10},
         {{0.0, 0.0, 0.0}}, {1.4e-10}, rng_again);
-    REQUIRE_THAT(repeated.x, WithinAbs(ion_after.x, 1e-14));
-    REQUIRE_THAT(repeated.y, WithinAbs(ion_after.y, 1e-14));
-    REQUIRE_THAT(repeated.z, WithinAbs(ion_after.z, 1e-14));
+    REQUIRE(repeated.hit);
+    REQUIRE_THAT(repeated.ion_velocity_lab.x, WithinAbs(ion_after.x, 1e-14));
+    REQUIRE_THAT(repeated.ion_velocity_lab.y, WithinAbs(ion_after.y, 1e-14));
+    REQUIRE_THAT(repeated.ion_velocity_lab.z, WithinAbs(ion_after.z, 1e-14));
+
+    SECTION("exhausted rejection sampling reports no collision") {
+        PhysicsRng exhausted_rng(7);
+        const auto exhausted = CollisionKernels::gr_hss_collision(
+            v_ion, v_neutral, ion_mass, neutral_mass,
+            {{0.0, 0.0, 0.0}}, {1.0e-10},
+            {{0.0, 0.0, 0.0}}, {1.0e-10}, exhausted_rng, 0);
+        REQUIRE_FALSE(exhausted.hit);
+        REQUIRE_THAT(norm(exhausted.ion_velocity_lab - v_ion), WithinAbs(0.0, 0.0));
+    }
 }
 
 TEST_CASE("CollisionKernels: HSS collision basics", "[collision][kernels][hss]") {

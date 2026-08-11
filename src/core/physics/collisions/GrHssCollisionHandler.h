@@ -67,6 +67,7 @@ struct GrHssRuntimeData {
     RigidSiteGeometryMap neutral_geometries;
     std::unordered_map<std::string, GrHssPrecompute> offline_precomputes;
     std::unordered_map<std::string, std::string> offline_precompute_filenames;
+    std::unordered_set<std::string> precompute_required_species;
     bool cuda_requested = false;
 };
 

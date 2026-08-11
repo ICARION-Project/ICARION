@@ -89,6 +89,15 @@ physics::GrHssRuntimeData load_gr_hss_runtime_or_throw(const config::FullConfig&
         const auto species = config.species_db.species.find(species_id);
         if (species == config.species_db.species.end() ||
             !species->second.gr_hss_precompute_file) continue;
+        runtime.precompute_required_species.insert(species_id);
+        if (runtime.neutral_geometries.size() != 1) {
+            throw std::runtime_error(
+                "GR-HSS species '" + species_id +
+                "' selects one gr_hss_precompute_file, but the run has " +
+                std::to_string(runtime.neutral_geometries.size()) +
+                " collision-active neutrals; strict precomputation requires "
+                "exactly one neutral per run");
+        }
         bool loaded = false;
         std::string errors;
         for (const auto& [neutral_id, neutral_geometry] : runtime.neutral_geometries) {
@@ -107,7 +116,6 @@ physics::GrHssRuntimeData load_gr_hss_runtime_or_throw(const config::FullConfig&
                     std::filesystem::path(*species->second.gr_hss_precompute_file)
                         .filename().string());
                 loaded = true;
-                break;
             } catch (const std::exception& error) {
                 if (!errors.empty()) errors += "; ";
                 errors += neutral_id + ": " + error.what();

@@ -126,8 +126,8 @@ private:
     /**
      * @brief Create collision handler from config
      * 
-     * Loads molecular geometries for GR-HSS if needed.
-     * Falls back to HSS if geometry loading fails.
+     * Resolves strict ion/neutral geometries for GR-HSS. Missing or
+     * incompatible geometry and precompute inputs are fatal.
      */
     static std::shared_ptr<physics::ICollisionHandler> create_collision_handler(
         const config::FullConfig& config

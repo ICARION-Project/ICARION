@@ -40,6 +40,11 @@ public:
         Vec3 normal_ion_frame{0.0, 0.0, 0.0};
     };
 
+    struct GrHssCollisionResult {
+        bool hit = false;
+        Vec3 ion_velocity_lab{0.0, 0.0, 0.0};
+    };
+
     /** Sample the non-redundant relative configuration S² x SO(3). */
     static GrHssOrientation sample_gr_hss_orientation(PhysicsRng& rng);
 
@@ -77,7 +82,7 @@ public:
      * orientation-independent enclosing disk, so accepted orientations are
      * weighted by their projected collision area.
      */
-    static Vec3 gr_hss_collision(
+    static GrHssCollisionResult gr_hss_collision(
         const Vec3& v_ion_lab,
         const Vec3& v_neutral_lab,
         double ion_mass,

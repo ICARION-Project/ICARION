@@ -23,6 +23,10 @@ All notable changes to this project follow [Semantic Versioning](https://semver.
 ### Fixed
 
 - Collision-conditioned orientation sampling now weights accepted orientations by projected area while preserving deterministic seeded behavior.
+- Geometry rejection exhaustion is reported as no contact and is no longer counted as an accepted collision.
+- Strict offline tables use their mean projected area for the Poisson hazard and select post-acceptance orientations proportional to stored area, matching online GR-HSS semantics at finite time steps.
+- A singular strict precompute is rejected for multi-neutral runs instead of silently producing mixed pair coverage.
+- Strict GR-HSS thermal sampling and impulses use the resolved neutral-geometry mass rather than duplicate environment gas properties.
 - HSS and the interaction-potential model remain numerically isolated from the GR-HSS migration.
 
 ## [1.1.2] - 2026-07-22

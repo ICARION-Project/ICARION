@@ -135,7 +135,7 @@ Vec3 CollisionKernels::gr_hss_single_contact_velocity(
         reflected, v_ion_lab, v_neutral_lab, ion_mass, neutral_mass);
 }
 
-Vec3 CollisionKernels::gr_hss_collision(
+CollisionKernels::GrHssCollisionResult CollisionKernels::gr_hss_collision(
     const Vec3& v_ion_lab,
     const Vec3& v_neutral_lab,
     double ion_mass,
@@ -151,7 +151,7 @@ Vec3 CollisionKernels::gr_hss_collision(
         || ion_site_centers.size() != ion_site_radii.size()
         || neutral_site_centers.size() != neutral_site_radii.size()
         || max_attempts <= 0) {
-        return v_ion_lab;
+        return {false, v_ion_lab};
     }
 
     // This bound is independent of both sampled orientations. Rejection from
@@ -170,7 +170,7 @@ Vec3 CollisionKernels::gr_hss_collision(
     }
     const double b_max = ion_extent + neutral_extent;
     if (!(b_max > 0.0)) {
-        return v_ion_lab;
+        return {false, v_ion_lab};
     }
 
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
@@ -187,12 +187,12 @@ Vec3 CollisionKernels::gr_hss_collision(
             neutral_site_centers, neutral_site_radii,
             direction, orientation.neutral_rotation_ion_frame, impact_offset);
         if (contact.hit) {
-            return gr_hss_single_contact_velocity(
+            return {true, gr_hss_single_contact_velocity(
                 v_ion_lab, v_neutral_lab, ion_mass, neutral_mass,
-                direction, contact.normal_ion_frame);
+                direction, contact.normal_ion_frame)};
         }
     }
-    return v_ion_lab;
+    return {false, v_ion_lab};
 }
 
 Vec3 CollisionKernels::legacy_ehss_collision(

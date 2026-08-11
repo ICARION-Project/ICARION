@@ -193,6 +193,7 @@ public:
         const std::vector<double>& event_vz_before_ms,
         const std::vector<double>& event_vz_after_ms,
         const std::vector<double>& event_v_rel_before_ms,
+        const std::vector<double>& event_sigma_event_m2,
         const std::vector<double>& event_sigma_mt_m2,
         const std::vector<double>& event_radius_m,
         const std::vector<double>& event_vr_before_ms,

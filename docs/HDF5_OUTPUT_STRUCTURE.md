@@ -585,6 +585,24 @@ where:
 
 ---
 
+## Deep collision event cross sections
+
+When event storage is enabled, `/analysis/deep_collision/events/` contains two
+distinct cross-section datasets:
+
+| Name | Meaning | Units |
+|------|---------|-------|
+| `sigma_event_m2` | Cross section used in the collision event-rate hazard | m² |
+| `sigma_mt_m2` | True momentum-transfer cross section, when supplied by the selected model | m² |
+
+For strict GR-HSS, `sigma_event_m2` is the orientation-averaged projected
+geometric area. It is not a momentum-transfer cross section, so
+`sigma_mt_m2` is NaN. HSS reports its effective cross section in both fields;
+the interaction-potential model reports its separately tabulated event and
+momentum-transfer cross sections.
+
+---
+
 ## Compatibility
 
 ### HDF5 Version

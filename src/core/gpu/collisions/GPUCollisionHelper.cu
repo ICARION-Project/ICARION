@@ -256,7 +256,7 @@ static EnvironmentParams_GPU convert_environment_params(
 void GPUCollisionHelper::set_geometry(const GeometryMap& geometry_map) {
     geometry_map_host_ = &geometry_map;
     
-    if (collision_model_ == "GR-HSS") {
+    if (collision_model_ == "LEGACY-EHSS") {
         upload_geometry_to_gpu();
     }
 }
@@ -315,7 +315,7 @@ bool GPUCollisionHelper::process_collisions_batch(
         cudaMalloc(&d_ccs_, new_capacity * sizeof(double));
         cudaMalloc(&d_active_, new_capacity * sizeof(uint8_t));
         
-        if (collision_model_ == "GR-HSS") {
+        if (collision_model_ == "LEGACY-EHSS") {
             cudaMalloc(&d_species_indices_, new_capacity * sizeof(int));
         }
         
@@ -338,7 +338,7 @@ bool GPUCollisionHelper::process_collisions_batch(
             mass_host[i] = ions[i].mass_kg;
             ccs_host[i] = ions[i].CCS_m2;
             active_host[i] = ions[i].active ? 1 : 0;
-            if (collision_model_ == "GR-HSS") {
+            if (collision_model_ == "LEGACY-EHSS") {
                 auto it = species_index_map_.find(ions[i].species_id);
                 if (it != species_index_map_.end()) {
                     species_indices_host[i] = it->second;
@@ -372,7 +372,7 @@ bool GPUCollisionHelper::process_collisions_batch(
         cudaMemcpyAsync(d_active_, active_host.data(), n_ions * sizeof(uint8_t), 
                         cudaMemcpyHostToDevice, stream);
         
-        if (collision_model_ == "GR-HSS") {
+        if (collision_model_ == "LEGACY-EHSS") {
             cudaMemcpyAsync(d_species_indices_, species_indices_host.data(), 
                             n_ions * sizeof(int), 
                             cudaMemcpyHostToDevice, stream);
@@ -390,7 +390,7 @@ bool GPUCollisionHelper::process_collisions_batch(
                 env_gpu, dt, n_ions,
                 stream
             );
-        } else {  // GR-HSS
+        } else {  // Explicitly historical LEGACY-EHSS helper API.
             if (!geometry_uploaded_) {
                 // Fallback to HSS if geometry not uploaded
                 launch_hss_collision_batch(

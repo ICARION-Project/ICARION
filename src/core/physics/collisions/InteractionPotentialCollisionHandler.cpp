@@ -545,6 +545,7 @@ bool InteractionPotentialCollisionHandler::handle_collision(
     view.kin.set_vel(v_post);
     if (diagnostics) {
         diagnostics->v_rel_before_m_s = v_rel_mag;
+        diagnostics->sigma_event_m2 = sigma_event;
         diagnostics->sigma_mt_m2 = sigma_mt;
     }
     record_attempt(k, false, true);

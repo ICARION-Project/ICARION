@@ -933,6 +933,7 @@ void HDF5Writer::write_deep_collision_diagnostics(
     const std::vector<double>& event_vz_before_ms,
     const std::vector<double>& event_vz_after_ms,
     const std::vector<double>& event_v_rel_before_ms,
+    const std::vector<double>& event_sigma_event_m2,
     const std::vector<double>& event_sigma_mt_m2,
     const std::vector<double>& event_radius_m,
     const std::vector<double>& event_vr_before_ms,
@@ -975,6 +976,7 @@ void HDF5Writer::write_deep_collision_diagnostics(
         !same_event_size(event_vz_before_ms.size()) ||
         !same_event_size(event_vz_after_ms.size()) ||
         !same_event_size(event_v_rel_before_ms.size()) ||
+        !same_event_size(event_sigma_event_m2.size()) ||
         !same_event_size(event_sigma_mt_m2.size()) ||
         !same_event_size(event_radius_m.size()) ||
         !same_event_size(event_vr_before_ms.size()) ||
@@ -1054,6 +1056,7 @@ void HDF5Writer::write_deep_collision_diagnostics(
             write_array(events, "vz_before_ms", event_vz_before_ms);
             write_array(events, "vz_after_ms", event_vz_after_ms);
             write_array(events, "v_rel_before_ms", event_v_rel_before_ms);
+            write_array(events, "sigma_event_m2", event_sigma_event_m2);
             write_array(events, "sigma_mt_m2", event_sigma_mt_m2);
             write_array(events, "radius_m", event_radius_m);
             write_array(events, "vr_before_ms", event_vr_before_ms);

@@ -7,6 +7,7 @@
 #include "utils/constants.h"
 #include <cmath>
 #include <algorithm>
+#include <stdexcept>
 
 namespace ICARION::physics::collision_core {
 
@@ -192,7 +193,10 @@ CollisionKernels::GrHssCollisionResult CollisionKernels::gr_hss_collision(
                 direction, contact.normal_ion_frame)};
         }
     }
-    return {false, v_ion_lab};
+    throw std::runtime_error(
+        "GR-HSS collision-conditioned geometry sampler exhausted " +
+        std::to_string(max_attempts) +
+        " attempts after an event was accepted");
 }
 
 Vec3 CollisionKernels::legacy_ehss_collision(

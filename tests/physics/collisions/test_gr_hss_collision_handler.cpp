@@ -96,7 +96,8 @@ TEST_CASE("GR-HSS strict runtime uses resolved additive site geometries",
     REQUIRE(handler.handle_collision(view, 1.0, rng, env, &diagnostics));
     REQUIRE(norm(view.kin.vel() - Vec3{500.0, 0.0, 0.0}) > 1e-9);
     const double expected_area = M_PI * std::pow(1.52e-10 + 1.40e-10, 2);
-    REQUIRE(diagnostics.sigma_mt_m2 == Approx(expected_area).epsilon(1e-12));
+    REQUIRE(diagnostics.sigma_event_m2 == Approx(expected_area).epsilon(1e-12));
+    REQUIRE(std::isnan(diagnostics.sigma_mt_m2));
 }
 
 TEST_CASE("GR-HSS strict projected area does not double-count coincident sites",
@@ -121,7 +122,8 @@ TEST_CASE("GR-HSS strict projected area does not double-count coincident sites",
 
     REQUIRE(handler.handle_collision(view, 1.0, rng, env, &diagnostics));
     const double expected_area = M_PI * std::pow(1.52e-10 + 1.40e-10, 2);
-    REQUIRE(diagnostics.sigma_mt_m2 == Approx(expected_area).epsilon(1e-12));
+    REQUIRE(diagnostics.sigma_event_m2 == Approx(expected_area).epsilon(1e-12));
+    REQUIRE(std::isnan(diagnostics.sigma_mt_m2));
 }
 
 TEST_CASE("GR-HSS strict runtime rejects an unresolved neutral",
@@ -244,7 +246,8 @@ TEST_CASE("GR-HSS strict precompute uses mean area for event rate diagnostics",
     CollisionEventDiagnostics diagnostics;
 
     REQUIRE(handler.handle_collision(view, 1.0, rng, env, &diagnostics));
-    REQUIRE(diagnostics.sigma_mt_m2 == Approx(2.0e-20).epsilon(1e-12));
+    REQUIRE(diagnostics.sigma_event_m2 == Approx(2.0e-20).epsilon(1e-12));
+    REQUIRE(std::isnan(diagnostics.sigma_mt_m2));
 }
 
 TEST_CASE("GR-HSS strict online runtime thermalizes in He",

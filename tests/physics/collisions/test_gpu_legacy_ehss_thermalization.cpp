@@ -106,7 +106,7 @@ int main() {
     
     // GPU context and helper (EHSS mode)
     auto gpu_ctx = icarion::gpu::GPUContext::create(0);
-    auto gpu_helper = icarion::gpu::GPUCollisionHelper::create(*gpu_ctx, 1000, "EHSS", 42);
+    auto gpu_helper = icarion::gpu::GPUCollisionHelper::create(*gpu_ctx, 1000, "LEGACY-EHSS", 42);
     
     // Load H3O+ geometry from data/molecules/H3O+.json
     std::cout << "Loading H3O+ geometry...\n";

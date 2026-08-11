@@ -35,6 +35,17 @@ with multiple collision-active neutrals must use online geometry. Offline event
 hazards use the mean stored area, after which orientations are selected
 proportional to their projected area, matching the online two-stage model.
 
+Strict GR-HSS cannot be selected through the experimental CUDA collision
+helper in this release. The application uses the complete CPU reference
+handler; the historical CUDA geometry kernel is reachable only through the
+explicit developer-facing `LEGACY-EHSS` helper mode.
+
+Deep collision event output distinguishes `sigma_event_m2`, the cross section
+used in the Poisson event hazard, from `sigma_mt_m2`. GR-HSS reports its mean
+projected geometric area only as `sigma_event_m2` and writes NaN for
+`sigma_mt_m2`, because it does not calculate a true per-event momentum-transfer
+cross section.
+
 See `examples/ims/ims_gr_hss_basic.json` for a minimal He configuration.
 
 ## Reproducibility

@@ -660,6 +660,10 @@ with probability proportional to its area. The mean CCS controls only event
 frequency; the collision impulse remains geometry/contact resolved and is not
 an effective-sphere HSS update. No rotational state is retained.
 
+Deep collision diagnostics record this mean projected area as
+`sigma_event_m2`. GR-HSS leaves `sigma_mt_m2` as NaN because the runtime does
+not compute a true per-event momentum-transfer cross section.
+
 ### Practical timestep criterion
 
 For stochastic collision models, the time step is not only an integrator setting. It also controls how well individual collision events are resolved.

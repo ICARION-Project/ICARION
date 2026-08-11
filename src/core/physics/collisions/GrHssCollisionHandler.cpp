@@ -382,7 +382,7 @@ bool GrHssCollisionHandler::handle_collision(
         view.kin.set_vel(ion.vel);
         if (diagnostics) {
             diagnostics->v_rel_before_m_s = v_rel_mag;
-            diagnostics->sigma_mt_m2 = sigma_eff;
+            diagnostics->sigma_event_m2 = sigma_eff;
         }
         record_collision();
         return true;
@@ -732,7 +732,7 @@ bool GrHssCollisionHandler::handle_strict_gr_hss_collision(
     view.kin.set_vel(post_velocity);
     if (diagnostics) {
         diagnostics->v_rel_before_m_s = norm(ion_velocity - chosen->neutral_velocity);
-        diagnostics->sigma_mt_m2 = chosen->sigma;
+        diagnostics->sigma_event_m2 = chosen->sigma;
     }
     record_collision();
     return true;

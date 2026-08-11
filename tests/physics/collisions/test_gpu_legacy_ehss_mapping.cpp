@@ -23,7 +23,7 @@ int main() {
         return 0; // Skip silently if no GPU
     }
 
-    auto helper = icarion::gpu::GPUCollisionHelper::create(*ctx, 1, "EHSS", 123);
+    auto helper = icarion::gpu::GPUCollisionHelper::create(*ctx, 1, "LEGACY-EHSS", 123);
     if (!helper) {
         throw std::runtime_error("Failed to create GPUCollisionHelper");
     }

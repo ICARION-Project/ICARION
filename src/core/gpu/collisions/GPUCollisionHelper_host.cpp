@@ -58,14 +58,15 @@ GPUCollisionHelper::GPUCollisionHelper(
 )
     : cuda_stream_(extract_cuda_stream_impl(context)),
       threshold_(threshold),
-      collision_model_(collision_model == "EHSS" ? "GR-HSS" : collision_model),
+      collision_model_(collision_model),
       rng_seed_(rng_seed),
       stats_{}
 {
-    if (collision_model_ != "HSS" && collision_model_ != "GR-HSS") {
+    if (collision_model_ != "HSS" && collision_model_ != "LEGACY-EHSS") {
         throw std::invalid_argument(
             "GPUCollisionHelper: Unsupported collision model '" + collision_model +
-            "'. Supported: 'HSS', 'GR-HSS' ('EHSS' is a legacy alias)."
+            "'. Supported: 'HSS' and the explicitly historical 'LEGACY-EHSS'. "
+            "Strict GR-HSS has no CUDA implementation."
         );
     }
 }

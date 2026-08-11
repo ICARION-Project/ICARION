@@ -65,7 +65,7 @@ int main() {
     PhysicsRng rng_cpu(1234);
 
     // GPU helper
-    auto gpu_helper = icarion::gpu::GPUCollisionHelper::create(*ctx, 1, "EHSS", 1234);
+    auto gpu_helper = icarion::gpu::GPUCollisionHelper::create(*ctx, 1, "LEGACY-EHSS", 1234);
     gpu_helper->set_geometry(geom);
 
     const double dt = 1e-8;

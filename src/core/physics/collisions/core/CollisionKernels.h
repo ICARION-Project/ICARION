@@ -80,7 +80,9 @@ public:
      * Sample a collision-conditioned relative configuration and apply one
      * multi-site GR-HSS contact. Joint orientation/impact proposals use one
      * orientation-independent enclosing disk, so accepted orientations are
-     * weighted by their projected collision area.
+     * weighted by their projected collision area. Invalid inputs return
+     * `hit == false`; positive-attempt exhaustion throws instead of silently
+     * thinning an already accepted Poisson process.
      */
     static GrHssCollisionResult gr_hss_collision(
         const Vec3& v_ion_lab,

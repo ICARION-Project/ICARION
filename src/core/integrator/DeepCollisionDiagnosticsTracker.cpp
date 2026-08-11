@@ -53,6 +53,7 @@ void DeepCollisionDiagnosticsTracker::reset(size_t n_ions) {
         event_vz_before_ms_.clear();
         event_vz_after_ms_.clear();
         event_v_rel_before_ms_.clear();
+        event_sigma_event_m2_.clear();
         event_sigma_mt_m2_.clear();
         event_radius_m_.clear();
         event_vr_before_ms_.clear();
@@ -87,6 +88,7 @@ void DeepCollisionDiagnosticsTracker::reset(size_t n_ions) {
     event_vz_before_ms_.clear();
     event_vz_after_ms_.clear();
     event_v_rel_before_ms_.clear();
+    event_sigma_event_m2_.clear();
     event_sigma_mt_m2_.clear();
     event_radius_m_.clear();
     event_vr_before_ms_.clear();
@@ -100,6 +102,7 @@ void DeepCollisionDiagnosticsTracker::note_collision(size_t ion_idx,
                                                      double ion_mass_kg,
                                                      const Vec3& pos_m,
                                                      double v_rel_before_m_s,
+                                                     double sigma_event_m2,
                                                      double sigma_mt_m2,
                                                      const Vec3& vel_before_m_s,
                                                      const Vec3& vel_after_m_s,
@@ -180,6 +183,7 @@ void DeepCollisionDiagnosticsTracker::note_collision(size_t ion_idx,
     event_vz_before_ms_.push_back(vel_before_m_s.z);
     event_vz_after_ms_.push_back(vel_after_m_s.z);
     event_v_rel_before_ms_.push_back(v_rel_before_m_s);
+    event_sigma_event_m2_.push_back(sigma_event_m2);
     event_sigma_mt_m2_.push_back(sigma_mt_m2);
     event_radius_m_.push_back(radius_m);
     event_vr_before_ms_.push_back(radial_velocity_before_ms);
@@ -241,6 +245,7 @@ void DeepCollisionDiagnosticsTracker::write_hdf5(const std::string& hdf5_filenam
         event_vz_before_ms_,
         event_vz_after_ms_,
         event_v_rel_before_ms_,
+        event_sigma_event_m2_,
         event_sigma_mt_m2_,
         event_radius_m_,
         event_vr_before_ms_,

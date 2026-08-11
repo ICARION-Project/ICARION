@@ -26,10 +26,10 @@ GPUCollisionHandler::GPUCollisionHandler(
 #ifdef ICARION_USE_GPU
     try {
         gpu_context_ = icarion::gpu::GPUContext::create(0);
-        if (gpu_context_) {
+        if (gpu_context_ && model_name_ != "GR-HSS") {
             gpu_helper_ = icarion::gpu::GPUCollisionHelper::create(
                 *gpu_context_, threshold_, model_name_, rng_seed);
-            if (gpu_helper_ && geometry_copy_ && model_name_ == "GR-HSS") {
+            if (gpu_helper_ && geometry_copy_ && model_name_ == "LEGACY-EHSS") {
                 gpu_helper_->set_geometry(*geometry_copy_);
             }
         }

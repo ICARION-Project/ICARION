@@ -34,6 +34,7 @@ public:
                         double ion_mass_kg,
                         const Vec3& pos_m,
                         double v_rel_before_m_s,
+                        double sigma_event_m2,
                         double sigma_mt_m2,
                         const Vec3& vel_before_m_s,
                         const Vec3& vel_after_m_s,
@@ -77,6 +78,7 @@ private:
     std::vector<double> event_vz_before_ms_;
     std::vector<double> event_vz_after_ms_;
     std::vector<double> event_v_rel_before_ms_;
+    std::vector<double> event_sigma_event_m2_;
     std::vector<double> event_sigma_mt_m2_;
     std::vector<double> event_radius_m_;
     std::vector<double> event_vr_before_ms_;

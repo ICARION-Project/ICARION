@@ -16,6 +16,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include "core/physics/collisions/core/CollisionKernels.h"
 #include "core/utils/mathUtils.h"
 #include "utils/constants.h"
@@ -190,14 +191,25 @@ TEST_CASE("CollisionKernels: complete GR-HSS CPU collision", "[collision][kernel
     REQUIRE_THAT(repeated.ion_velocity_lab.y, WithinAbs(ion_after.y, 1e-14));
     REQUIRE_THAT(repeated.ion_velocity_lab.z, WithinAbs(ion_after.z, 1e-14));
 
-    SECTION("exhausted rejection sampling reports no collision") {
-        PhysicsRng exhausted_rng(7);
-        const auto exhausted = CollisionKernels::gr_hss_collision(
+    SECTION("zero attempt budget reports invalid collision request") {
+        PhysicsRng invalid_rng(7);
+        const auto invalid = CollisionKernels::gr_hss_collision(
             v_ion, v_neutral, ion_mass, neutral_mass,
             {{0.0, 0.0, 0.0}}, {1.0e-10},
-            {{0.0, 0.0, 0.0}}, {1.0e-10}, exhausted_rng, 0);
-        REQUIRE_FALSE(exhausted.hit);
-        REQUIRE_THAT(norm(exhausted.ion_velocity_lab - v_ion), WithinAbs(0.0, 0.0));
+            {{0.0, 0.0, 0.0}}, {1.0e-10}, invalid_rng, 0);
+        REQUIRE_FALSE(invalid.hit);
+        REQUIRE_THAT(norm(invalid.ion_velocity_lab - v_ion), WithinAbs(0.0, 0.0));
+    }
+
+    SECTION("positive rejection budget exhaustion fails loudly") {
+        PhysicsRng exhausted_rng(7);
+        REQUIRE_THROWS_WITH(
+            CollisionKernels::gr_hss_collision(
+                v_ion, v_neutral, ion_mass, neutral_mass,
+                {{-100.0e-10, 0.0, 0.0}, {100.0e-10, 0.0, 0.0}},
+                {1.0e-12, 1.0e-12},
+                {{0.0, 0.0, 0.0}}, {1.0e-12}, exhausted_rng, 1),
+            Catch::Matchers::ContainsSubstring("exhausted 1 attempts"));
     }
 }
 

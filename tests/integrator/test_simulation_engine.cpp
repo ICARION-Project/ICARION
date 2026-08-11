@@ -141,6 +141,7 @@ public:
         view.kin.set_vel(vel);
         if (diagnostics) {
             diagnostics->v_rel_before_m_s = 123.0;
+            diagnostics->sigma_event_m2 = 5.5e-19;
             diagnostics->sigma_mt_m2 = 4.5e-19;
         }
         return true;
@@ -728,7 +729,17 @@ TEST_CASE("SimulationEngine writes deep collision diagnostics", "[simulation][en
 
     H5::Group events = deep.openGroup("events");
     REQUIRE(H5Lexists(events.getId(), "v_rel_before_ms", H5P_DEFAULT) > 0);
+    REQUIRE(H5Lexists(events.getId(), "sigma_event_m2", H5P_DEFAULT) > 0);
     REQUIRE(H5Lexists(events.getId(), "sigma_mt_m2", H5P_DEFAULT) > 0);
+
+    std::vector<double> sigma_event(2, 0.0);
+    std::vector<double> sigma_mt(2, 0.0);
+    events.openDataSet("sigma_event_m2").read(
+        sigma_event.data(), H5::PredType::NATIVE_DOUBLE);
+    events.openDataSet("sigma_mt_m2").read(
+        sigma_mt.data(), H5::PredType::NATIVE_DOUBLE);
+    REQUIRE(sigma_event == std::vector<double>{5.5e-19, 5.5e-19});
+    REQUIRE(sigma_mt == std::vector<double>{4.5e-19, 4.5e-19});
 }
 
 TEST_CASE("SimulationEngine surfaces collision exceptions with context", "[simulation][engine][collision]") {

@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <vector>
 #include <optional>
+#include <limits>
 
 namespace ICARION::physics {
 
@@ -34,7 +35,9 @@ struct CollisionStats {
 
 struct CollisionEventDiagnostics {
     double v_rel_before_m_s = 0.0;  ///< Exact pre-collision relative speed [m/s]
-    double sigma_mt_m2 = 0.0;       ///< Momentum-transfer cross section used for this event [m^2]
+    double sigma_event_m2 = 0.0;    ///< Cross section used in the event-rate hazard [m^2]
+    double sigma_mt_m2 = std::numeric_limits<double>::quiet_NaN();
+                                    ///< True momentum-transfer cross section [m^2], NaN if unavailable
 };
 
 struct CollisionGeometryProvenance {

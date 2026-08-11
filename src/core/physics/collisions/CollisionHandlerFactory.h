@@ -89,7 +89,8 @@ public:
         const config::SpeciesDatabase* species_db = nullptr,
         bool enable_gpu = false,
         unsigned long long gpu_seed = 42,
-        size_t gpu_threshold = 5000
+        size_t gpu_threshold = 5000,
+        const GrHssRuntimeData* gr_hss_runtime = nullptr
     );
 
 private:

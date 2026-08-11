@@ -154,36 +154,30 @@ Vec3 CollisionKernels::gr_hss_collision(
         return v_ion_lab;
     }
 
-    const GrHssOrientation orientation = sample_gr_hss_orientation(rng);
-    std::vector<Vec3> rotated_neutral_sites;
-    rotated_neutral_sites.reserve(neutral_site_centers.size());
-    for (const Vec3& center : neutral_site_centers) {
-        rotated_neutral_sites.push_back(CollisionGeometry::rotate_vector(
-            center, orientation.neutral_rotation_ion_frame));
-    }
-
-    const Vec3 direction = orientation.incident_direction_ion_frame;
-    double b_max = 0.0;
+    // This bound is independent of both sampled orientations. Rejection from
+    // its disk therefore weights accepted orientations by projected area.
+    double ion_extent = 0.0;
     for (std::size_t ion_index = 0; ion_index < ion_site_centers.size(); ++ion_index) {
-        for (std::size_t neutral_index = 0;
-             neutral_index < rotated_neutral_sites.size(); ++neutral_index) {
-            const Vec3 pair_center = ion_site_centers[ion_index]
-                                   - rotated_neutral_sites[neutral_index];
-            const Vec3 perpendicular = pair_center
-                                     - direction * dot(direction, pair_center);
-            b_max = std::max(
-                b_max,
-                norm(perpendicular) + ion_site_radii[ion_index]
-                                    + neutral_site_radii[neutral_index]);
-        }
+        ion_extent = std::max(
+            ion_extent, norm(ion_site_centers[ion_index]) + ion_site_radii[ion_index]);
     }
+    double neutral_extent = 0.0;
+    for (std::size_t neutral_index = 0;
+         neutral_index < neutral_site_centers.size(); ++neutral_index) {
+        neutral_extent = std::max(
+            neutral_extent, norm(neutral_site_centers[neutral_index]) +
+                            neutral_site_radii[neutral_index]);
+    }
+    const double b_max = ion_extent + neutral_extent;
     if (!(b_max > 0.0)) {
         return v_ion_lab;
     }
 
-    Vec3 tangent1, tangent2;
-    CollisionGeometry::construct_orthonormal_basis(direction, tangent1, tangent2);
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        const GrHssOrientation orientation = sample_gr_hss_orientation(rng);
+        const Vec3 direction = orientation.incident_direction_ion_frame;
+        Vec3 tangent1, tangent2;
+        CollisionGeometry::construct_orthonormal_basis(direction, tangent1, tangent2);
         const double impact_radius = b_max * std::sqrt(rng.uniform01());
         const double impact_angle = 2.0 * M_PI * rng.uniform01();
         const Vec3 impact_offset = tangent1 * (impact_radius * std::cos(impact_angle))

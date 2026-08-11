@@ -76,6 +76,16 @@
               "description": "Optional path to legacy EHSS orientation samples (JSON)",
               "minLength": 1
             },
+            "EHSS_offline_samples_file": {
+              "type": "string",
+              "description": "Optional path to legacy EHSS offline collision samples",
+              "minLength": 1
+            },
+            "gr_hss_precompute_file": {
+              "type": "string",
+              "description": "Optional path to strict version-2 GR-HSS offline samples",
+              "minLength": 1
+            },
             "ipm_samples_file": {
               "type": "string",
               "description": "Optional path to precomputed InteractionPotential collision samples (HDF5)",

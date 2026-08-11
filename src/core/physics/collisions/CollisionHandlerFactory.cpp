@@ -15,7 +15,8 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
     const config::SpeciesDatabase* species_db,
     bool enable_gpu,
     unsigned long long gpu_seed,
-    size_t gpu_threshold) {
+    size_t gpu_threshold,
+    const GrHssRuntimeData* gr_hss_runtime) {
     using config::CollisionModel;
 
 #ifndef ICARION_USE_GPU
@@ -28,7 +29,17 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
     switch (config.collision_model) {
         
         case CollisionModel::GRHSS: {
-            // The legacy handler is retained while the GR-HSS kernel is replaced.
+            if (gr_hss_runtime) {
+                if (enable_gpu) {
+                    ICARION::log::Logger::get("collision")->warn(
+                        "[GR-HSS] CUDA multi-site scattering is not available yet; "
+                        "using the whole-handler CPU path.");
+                }
+                return std::make_unique<EHSSCollisionHandler>(
+                    *gr_hss_runtime, enable_logging);
+            }
+            // Compatibility constructor for embedding code not yet supplying
+            // fully resolved GR-HSS runtime data.
             if (!geometry_map) {
                 throw std::invalid_argument(
                     "[CollisionHandlerFactory] GR-HSS collision model requires "

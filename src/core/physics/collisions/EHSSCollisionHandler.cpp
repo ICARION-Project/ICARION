@@ -90,6 +90,22 @@ EHSSCollisionHandler::EHSSCollisionHandler(
     }
 }
 
+EHSSCollisionHandler::EHSSCollisionHandler(
+    GrHssRuntimeData runtime_data,
+    bool enable_logging
+)
+    : geometry_map_()
+    , enable_logging_(enable_logging)
+    , stats_state_(std::make_shared<EHSSCollisionStatsState>())
+    , gr_hss_runtime_(std::make_unique<GrHssRuntimeData>(std::move(runtime_data)))
+{
+    if (gr_hss_runtime_->ion_geometries.empty() ||
+        gr_hss_runtime_->neutral_geometries.empty()) {
+        throw std::invalid_argument(
+            "GR-HSS runtime requires resolved ion and neutral geometries");
+    }
+}
+
 void EHSSCollisionHandler::record_collision() const {
     auto state = stats_state_;
     EHSSStatsSlot* slot = nullptr;
@@ -135,6 +151,10 @@ bool EHSSCollisionHandler::handle_collision(
     const config::EnvironmentConfig& env,
     CollisionEventDiagnostics* diagnostics
 ) {
+    if (gr_hss_runtime_) {
+        return handle_strict_gr_hss_collision(view, dt, rng, env, diagnostics);
+    }
+
     IonState ion;
     ion.vel = view.kin.vel();
     ion.mass_kg = view.kin.get_mass();
@@ -452,6 +472,192 @@ bool EHSSCollisionHandler::handle_collision(
         offline_idx,
         nullptr
     );
+}
+
+double EHSSCollisionHandler::compute_gr_hss_ccs(
+    const RigidSiteGeometry& ion,
+    const RigidSiteGeometry& neutral
+) const {
+    const std::string key = ion.geometry_sha256 + ":" + neutral.geometry_sha256;
+    {
+        std::lock_guard<std::mutex> lock(gr_hss_ccs_mutex_);
+        const auto found = gr_hss_ccs_cache_.find(key);
+        if (found != gr_hss_ccs_cache_.end()) return found->second;
+    }
+
+    std::vector<Vec3> ion_centers, neutral_centers;
+    std::vector<double> ion_radii, neutral_radii;
+    for (const auto& site : ion.sites) {
+        ion_centers.push_back(site.position_m);
+        ion_radii.push_back(site.radius_m);
+    }
+    for (const auto& site : neutral.sites) {
+        neutral_centers.push_back(site.position_m);
+        neutral_radii.push_back(site.radius_m);
+    }
+
+    // Deterministic Monte Carlo integration of the orientation-averaged
+    // projected union area. It is performed once per geometry pair and cached.
+    PhysicsRng integration_rng(0x4752485353434353ULL);
+    constexpr int orientation_count = 128;
+    constexpr int rays_per_orientation = 2048;
+    double area_sum = 0.0;
+    for (int orientation_index = 0; orientation_index < orientation_count;
+         ++orientation_index) {
+        const auto orientation = collision_core::CollisionKernels::sample_gr_hss_orientation(
+            integration_rng);
+        const Vec3 direction = orientation.incident_direction_ion_frame;
+        std::vector<Vec3> rotated_neutral;
+        rotated_neutral.reserve(neutral_centers.size());
+        for (const Vec3& center : neutral_centers) {
+            rotated_neutral.push_back(collision_core::CollisionGeometry::rotate_vector(
+                center, orientation.neutral_rotation_ion_frame));
+        }
+        double b_max = 0.0;
+        for (std::size_t i = 0; i < ion_centers.size(); ++i) {
+            for (std::size_t j = 0; j < rotated_neutral.size(); ++j) {
+                const Vec3 pair = ion_centers[i] - rotated_neutral[j];
+                const Vec3 perpendicular = pair - direction * dot(direction, pair);
+                b_max = std::max(b_max, norm(perpendicular) + ion_radii[i] + neutral_radii[j]);
+            }
+        }
+        Vec3 tangent1, tangent2;
+        collision_core::CollisionGeometry::construct_orthonormal_basis(
+            direction, tangent1, tangent2);
+        int hits = 0;
+        for (int ray = 0; ray < rays_per_orientation; ++ray) {
+            const double radius = b_max * std::sqrt(integration_rng.uniform01());
+            const double angle = 2.0 * M_PI * integration_rng.uniform01();
+            const Vec3 offset = tangent1 * (radius * std::cos(angle)) +
+                                tangent2 * (radius * std::sin(angle));
+            if (collision_core::CollisionKernels::find_gr_hss_first_contact(
+                    ion_centers, ion_radii, neutral_centers, neutral_radii,
+                    direction, orientation.neutral_rotation_ion_frame, offset).hit) {
+                ++hits;
+            }
+        }
+        area_sum += M_PI * b_max * b_max *
+                    (static_cast<double>(hits) / rays_per_orientation);
+    }
+    const double result = area_sum / orientation_count;
+    if (!(result > 0.0) || !std::isfinite(result)) {
+        throw std::runtime_error("GR-HSS projected-area integration failed for " +
+                                 ion.species_id + ":" + neutral.species_id);
+    }
+    std::lock_guard<std::mutex> lock(gr_hss_ccs_mutex_);
+    return gr_hss_ccs_cache_.emplace(key, result).first->second;
+}
+
+bool EHSSCollisionHandler::handle_strict_gr_hss_collision(
+    core::IonCollisionData& view,
+    double dt,
+    PhysicsRng& rng,
+    const config::EnvironmentConfig& env,
+    CollisionEventDiagnostics* diagnostics
+) {
+    const std::string ion_id = view.species_id();
+    const auto ion_it = gr_hss_runtime_->ion_geometries.find(ion_id);
+    if (ion_it == gr_hss_runtime_->ion_geometries.end()) {
+        throw std::runtime_error("GR-HSS has no resolved ion geometry for '" + ion_id + "'");
+    }
+    const RigidSiteGeometry& ion_geometry = ion_it->second;
+
+    struct Candidate {
+        const RigidSiteGeometry* geometry;
+        double density;
+        double mass_kg;
+        double rate;
+        Vec3 neutral_velocity;
+        const GrHssPrecompute* offline;
+        std::size_t offline_orientation;
+        double sigma;
+    };
+    std::vector<Candidate> candidates;
+    auto add_candidate = [&](const std::string& gas, double density, double mass_kg) {
+        const auto neutral_it = gr_hss_runtime_->neutral_geometries.find(gas);
+        if (neutral_it == gr_hss_runtime_->neutral_geometries.end()) {
+            throw std::runtime_error("GR-HSS has no resolved neutral geometry for '" + gas + "'");
+        }
+        const RigidSiteGeometry& neutral_geometry = neutral_it->second;
+        const std::string offline_key = ion_id + "\n" + gas;
+        const auto offline_it = gr_hss_runtime_->offline_precomputes.find(offline_key);
+        const GrHssPrecompute* offline = offline_it == gr_hss_runtime_->offline_precomputes.end()
+            ? nullptr : &offline_it->second;
+        std::size_t orientation = 0;
+        double sigma = 0.0;
+        if (offline) {
+            orientation = std::min(
+                static_cast<std::size_t>(rng.uniform01() * offline->effective_areas_m2.size()),
+                offline->effective_areas_m2.size() - 1);
+            sigma = offline->effective_areas_m2[orientation];
+        } else {
+            sigma = compute_gr_hss_ccs(ion_geometry, neutral_geometry);
+        }
+        const Vec3 neutral_velocity = collision_core::VelocitySampling::sample_neutral_velocity(
+            env.temperature_K, mass_kg, env.gas_velocity_m_s, rng);
+        const double speed = norm(view.kin.vel() - neutral_velocity);
+        candidates.push_back(Candidate{&neutral_geometry, density, mass_kg,
+            density * sigma * speed, neutral_velocity, offline, orientation, sigma});
+    };
+
+    if (env.gas_mixture.empty()) {
+        add_candidate(env.gas_species, env.particle_density_m_3, env.gas_mass_kg);
+    } else {
+        for (const auto& component : env.gas_mixture) {
+            if (component.participates_in_collisions && component.density_m3 > 0.0)
+                add_candidate(component.species, component.density_m3, component.mass_kg);
+        }
+    }
+    double total_rate = 0.0;
+    for (const auto& candidate : candidates) total_rate += candidate.rate;
+    if (!(total_rate > 0.0) || rng.uniform01() >= 1.0 - std::exp(-total_rate * dt)) return false;
+    double selection = rng.uniform01() * total_rate;
+    Candidate* chosen = &candidates.back();
+    for (auto& candidate : candidates) {
+        selection -= candidate.rate;
+        if (selection <= 0.0) { chosen = &candidate; break; }
+    }
+
+    const Vec3 ion_velocity = view.kin.vel();
+    Vec3 post_velocity;
+    if (chosen->offline) {
+        const auto& samples = *chosen->offline;
+        const std::size_t mu_index = std::min(
+            static_cast<std::size_t>(rng.uniform01() * samples.mu_stride),
+            samples.mu_stride - 1);
+        const double mu = samples.mu_samples_flat[
+            chosen->offline_orientation * samples.mu_stride + mu_index];
+        const Vec3 relative = ion_velocity - chosen->neutral_velocity;
+        const Vec3 axis = relative / norm(relative);
+        Vec3 tangent1, tangent2;
+        collision_core::CollisionGeometry::construct_orthonormal_basis(axis, tangent1, tangent2);
+        const double phi = 2.0 * M_PI * rng.uniform01();
+        const double transverse = std::sqrt(std::max(0.0, 1.0 - mu * mu));
+        const Vec3 normal = axis * (-mu) + tangent1 * (transverse * std::cos(phi)) +
+                            tangent2 * (transverse * std::sin(phi));
+        post_velocity = collision_core::CollisionKernels::gr_hss_single_contact_velocity(
+            ion_velocity, chosen->neutral_velocity, view.kin.get_mass(), chosen->mass_kg,
+            axis, normal);
+    } else {
+        std::vector<Vec3> ion_centers, neutral_centers;
+        std::vector<double> ion_radii, neutral_radii;
+        for (const auto& site : ion_geometry.sites) {
+            ion_centers.push_back(site.position_m); ion_radii.push_back(site.radius_m);
+        }
+        for (const auto& site : chosen->geometry->sites) {
+            neutral_centers.push_back(site.position_m); neutral_radii.push_back(site.radius_m);
+        }
+        post_velocity = collision_core::CollisionKernels::gr_hss_collision(
+            ion_velocity, chosen->neutral_velocity, view.kin.get_mass(), chosen->mass_kg,
+            ion_centers, ion_radii, neutral_centers, neutral_radii, rng);
+    }
+    view.kin.set_vel(post_velocity);
+    if (diagnostics) {
+        diagnostics->v_rel_before_m_s = norm(ion_velocity - chosen->neutral_velocity);
+        diagnostics->sigma_mt_m2 = chosen->sigma;
+    }
+    record_collision();
+    return true;
 }
 
 double EHSSCollisionHandler::compute_effective_ccs(

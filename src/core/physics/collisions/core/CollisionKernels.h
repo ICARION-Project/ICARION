@@ -72,9 +72,10 @@ public:
     );
 
     /**
-     * Sample a relative configuration and apply one multi-site GR-HSS contact.
-     * Orientations are sampled once per collision event; impact parameters are
-     * rejection-sampled uniformly over a conservative enclosing disk.
+     * Sample a collision-conditioned relative configuration and apply one
+     * multi-site GR-HSS contact. Joint orientation/impact proposals use one
+     * orientation-independent enclosing disk, so accepted orientations are
+     * weighted by their projected collision area.
      */
     static Vec3 gr_hss_collision(
         const Vec3& v_ion_lab,

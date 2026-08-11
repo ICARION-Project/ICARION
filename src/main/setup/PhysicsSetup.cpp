@@ -26,7 +26,7 @@ namespace ICARION::setup {
 
 namespace {
 
-physics::GeometryMap load_gr_hss_geometry_map_or_throw(const config::FullConfig& config) {
+physics::GrHssRuntimeData load_gr_hss_runtime_or_throw(const config::FullConfig& config) {
     std::unordered_set<std::string> species_ids;
     for (const auto& species : config.ions.species) {
         species_ids.insert(species.species_id);
@@ -40,7 +40,9 @@ physics::GeometryMap load_gr_hss_geometry_map_or_throw(const config::FullConfig&
         throw std::runtime_error("GR-HSS collision model requires a non-empty species database");
     }
 
-    physics::GeometryMap geometry_map;
+    physics::GrHssRuntimeData runtime;
+    runtime.vdw_parameters = physics::resolve_gr_hss_vdw_parameter_set(
+        config.physics.gr_hss_vdw_parameter_set);
     for (const auto& species_id : species_ids) {
         auto species_it = config.species_db.species.find(species_id);
         if (species_it == config.species_db.species.end()) {
@@ -51,15 +53,68 @@ physics::GeometryMap load_gr_hss_geometry_map_or_throw(const config::FullConfig&
             throw std::runtime_error("GR-HSS geometry setup: species '" + species_id + "' has no geometry_file");
         }
 
-        io::Molecule molecule = io::load_molecule(*props.geometry_file);
-        physics::GeometryData geometry = physics::convert_molecule_to_geometry(molecule, true);
-        if (geometry.first.empty() || geometry.second.empty()) {
-            throw std::runtime_error("GR-HSS geometry setup: species '" + species_id + "' geometry is empty");
-        }
-        geometry_map.emplace(species_id, std::move(geometry));
+        runtime.ion_geometries.emplace(species_id,
+            physics::load_rigid_site_geometry_file(
+                species_id, *props.geometry_file, runtime.vdw_parameters));
     }
 
-    return geometry_map;
+    std::unordered_set<std::string> neutral_ids;
+    for (const auto& domain : config.domains) {
+        if (domain.environment.gas_mixture.empty()) {
+            neutral_ids.insert(domain.environment.gas_species);
+        } else {
+            for (const auto& component : domain.environment.gas_mixture) {
+                if (component.participates_in_collisions) neutral_ids.insert(component.species);
+            }
+        }
+    }
+    physics::RigidSiteGeometryMap molecular_neutrals;
+    if (!config.physics.gr_hss_neutral_geometries_file.empty()) {
+        molecular_neutrals = physics::load_neutral_rigid_site_geometries(
+            config.physics.gr_hss_neutral_geometries_file, runtime.vdw_parameters);
+    }
+    for (const auto& neutral_id : neutral_ids) {
+        const auto molecular = molecular_neutrals.find(neutral_id);
+        if (molecular != molecular_neutrals.end()) {
+            runtime.neutral_geometries.emplace(neutral_id, molecular->second);
+            continue;
+        }
+        runtime.neutral_geometries.emplace(neutral_id,
+            physics::resolve_monatomic_neutral_geometry(
+                neutral_id, runtime.vdw_parameters));
+    }
+
+    for (const auto& [species_id, ion_geometry] : runtime.ion_geometries) {
+        const auto species = config.species_db.species.find(species_id);
+        if (species == config.species_db.species.end() ||
+            !species->second.gr_hss_precompute_file) continue;
+        bool loaded = false;
+        std::string errors;
+        for (const auto& [neutral_id, neutral_geometry] : runtime.neutral_geometries) {
+            try {
+                physics::GrHssPrecomputeCompatibility expected{
+                    species_id, ion_geometry.geometry_sha256,
+                    neutral_id, neutral_geometry.geometry_sha256,
+                    runtime.vdw_parameters.physical_sha256,
+                    physics::GR_HSS_CONTACT_RULE};
+                auto precompute = physics::load_gr_hss_precompute_file(
+                    *species->second.gr_hss_precompute_file, expected);
+                runtime.offline_precomputes.emplace(
+                    species_id + "\n" + neutral_id, std::move(precompute));
+                loaded = true;
+                break;
+            } catch (const std::exception& error) {
+                if (!errors.empty()) errors += "; ";
+                errors += neutral_id + ": " + error.what();
+            }
+        }
+        if (!loaded) {
+            throw std::runtime_error(
+                "GR-HSS precompute for '" + species_id +
+                "' is incompatible with every active neutral: " + errors);
+        }
+    }
+    return runtime;
 }
 
 } // namespace
@@ -340,9 +395,7 @@ std::shared_ptr<integrator::IIntegrationStrategy> PhysicsSetup::create_integrato
 std::shared_ptr<physics::ICollisionHandler> PhysicsSetup::create_collision_handler(
     const config::FullConfig& config
 ) {
-    // Load the legacy geometry map until the new GR-HSS runtime wiring lands.
-    std::unique_ptr<physics::GeometryMap> geometry_map_ptr = nullptr;
-    const physics::GeometryMap* geometry_map = nullptr;
+    std::unique_ptr<physics::GrHssRuntimeData> gr_hss_runtime;
     
     if (config.physics.collision_model == config::CollisionModel::GRHSS) {
         if (config.physics.collision_model_used_legacy_alias) {
@@ -350,25 +403,27 @@ std::shared_ptr<physics::ICollisionHandler> PhysicsSetup::create_collision_handl
                 "Collision model token '{}' is a legacy alias; use 'GR-HSS'.",
                 config.physics.collision_model_input_token);
         }
-        log::Logger::main()->info("Loading molecular geometries for GR-HSS collision model");
-        geometry_map_ptr = std::make_unique<physics::GeometryMap>(
-            load_gr_hss_geometry_map_or_throw(config)
-        );
-        geometry_map = geometry_map_ptr.get();
-        log::Logger::main()->info("Loaded {} molecular geometries", geometry_map->size());
+        log::Logger::main()->info("Resolving strict ion/neutral geometries for GR-HSS");
+        gr_hss_runtime = std::make_unique<physics::GrHssRuntimeData>(
+            load_gr_hss_runtime_or_throw(config));
+        log::Logger::main()->info(
+            "Resolved {} ion and {} neutral GR-HSS geometries",
+            gr_hss_runtime->ion_geometries.size(),
+            gr_hss_runtime->neutral_geometries.size());
     }
     
     constexpr double gamma_for_ou = 0.0;  // OU damping coefficient not used for stochastic models
     
     return physics::CollisionHandlerFactory::create(
         config.physics,
-        geometry_map,
+        nullptr,
         gamma_for_ou,
         false,  // enable_logging
         &config.species_db,
         config.simulation.enable_gpu,
         static_cast<unsigned long long>(config.simulation.rng_seed),
-        5000
+        5000,
+        gr_hss_runtime.get()
     );
 }
 

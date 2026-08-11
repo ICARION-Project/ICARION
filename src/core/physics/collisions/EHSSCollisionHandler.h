@@ -32,6 +32,9 @@
 #include "core/config/types/SpeciesConfig.h"
 #include "EHSSSamples.h"
 #include "EHSSOfflineSampleSet.h"
+#include "GrHssPrecompute.h"
+#include "GrHssVdwParameterSet.h"
+#include "RigidSiteGeometry.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -58,6 +61,13 @@ using GeometryData = std::pair<std::vector<Vec3>, std::vector<double>>;
  * Value: Geometry data (atom centers, radii)
  */
 using GeometryMap = std::unordered_map<std::string, GeometryData>;
+
+struct GrHssRuntimeData {
+    GrHssVdwParameterSet vdw_parameters;
+    RigidSiteGeometryMap ion_geometries;
+    RigidSiteGeometryMap neutral_geometries;
+    std::unordered_map<std::string, GrHssPrecompute> offline_precomputes;
+};
 
 /**
  * @brief Geometry-resolved single-contact hard-sphere scattering handler
@@ -107,6 +117,11 @@ public:
         bool enable_logging = false,
         const config::SpeciesDatabase* species_db = nullptr
     );
+
+    explicit EHSSCollisionHandler(
+        GrHssRuntimeData runtime_data,
+        bool enable_logging = false
+    );
     
     /**
      * @brief Handle GR-HSS collision for single timestep (SoA)
@@ -135,6 +150,21 @@ private:
     std::unordered_map<std::string, EHSSOfflineSampleSet> offline_samples_;
     mutable std::unordered_set<std::string> warned_offline_gas_;
     mutable std::unordered_set<std::string> logged_offline_use_;
+    std::unique_ptr<GrHssRuntimeData> gr_hss_runtime_;
+    mutable std::unordered_map<std::string, double> gr_hss_ccs_cache_;
+    mutable std::mutex gr_hss_ccs_mutex_;
+
+    bool handle_strict_gr_hss_collision(
+        core::IonCollisionData& view,
+        double dt,
+        PhysicsRng& rng,
+        const config::EnvironmentConfig& env,
+        CollisionEventDiagnostics* diagnostics
+    );
+    double compute_gr_hss_ccs(
+        const RigidSiteGeometry& ion,
+        const RigidSiteGeometry& neutral
+    ) const;
     
     /**
      * @brief Compute effective collision cross-section from geometry

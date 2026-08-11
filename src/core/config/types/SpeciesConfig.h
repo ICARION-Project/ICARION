@@ -36,6 +36,7 @@ struct SpeciesProperties {
     std::optional<std::string> geometry_file; ///< Path to molecular geometry JSON
     std::optional<std::string> ehss_samples_file; ///< Path to precomputed EHSS orientation samples
     std::optional<std::string> ehss_offline_samples_file; ///< Path to offline EHSS collision samples
+    std::optional<std::string> gr_hss_precompute_file; ///< Strict v2 GR-HSS offline samples
     std::optional<std::string> ipm_samples_file; ///< Path to offline InteractionPotentialModel collision samples
     
     // === Reference conditions (optional) ===

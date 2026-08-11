@@ -60,6 +60,12 @@ SpeciesDatabase SpeciesLoader::load_from_json(const Json::Value& json,
                 species.ehss_offline_samples_file = (base_path / sample_path).string();
             }
         }
+        if (!base_path.empty() && species.gr_hss_precompute_file) {
+            std::filesystem::path sample_path(*species.gr_hss_precompute_file);
+            if (sample_path.is_relative()) {
+                species.gr_hss_precompute_file = (base_path / sample_path).string();
+            }
+        }
         if (!base_path.empty() && species.ipm_samples_file) {
             std::filesystem::path sample_path(*species.ipm_samples_file);
             if (sample_path.is_relative()) {
@@ -129,6 +135,7 @@ SpeciesProperties SpeciesLoader::parse_species(const std::string& id, const Json
     species.geometry_file = get_optional_string(json, "geometry_file");
     species.ehss_samples_file = get_optional_string(json, "EHSS_samples_file");
     species.ehss_offline_samples_file = get_optional_string(json, "EHSS_offline_samples_file");
+    species.gr_hss_precompute_file = get_optional_string(json, "gr_hss_precompute_file");
     species.ipm_samples_file = get_optional_string(json, "ipm_samples_file");
     
     // Optional reference conditions

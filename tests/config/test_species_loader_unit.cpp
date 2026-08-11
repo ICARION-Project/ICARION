@@ -120,6 +120,25 @@ TEST_CASE("SpeciesLoader - Accepts ipm_samples_file alias", "[species][loader][i
     CHECK(ion.ipm_samples_file->find("samples/H3O+_He_ipm.h5") != std::string::npos);
 }
 
+TEST_CASE("SpeciesLoader - resolves strict GR-HSS precompute path",
+          "[species][loader][gr-hss]") {
+    TempSpeciesFile tmp_file(R"({
+        "species": {
+            "H3O+": {
+                "mass_amu": 19.02,
+                "charge": 1,
+                "gr_hss_precompute_file": "samples/H3O+_He_gr_hss_v2.json"
+            }
+        }
+    })");
+    const auto db = SpeciesLoader::load(tmp_file.path);
+    const auto& ion = db.get("H3O+");
+    REQUIRE(ion.gr_hss_precompute_file.has_value());
+    CHECK(std::filesystem::path(*ion.gr_hss_precompute_file).is_absolute());
+    CHECK(std::filesystem::path(*ion.gr_hss_precompute_file).filename() ==
+          "H3O+_He_gr_hss_v2.json");
+}
+
 TEST_CASE("SpeciesLoader - Accepts lowercase legacy ipm_samples_file alias", "[species][loader][ipm]") {
     TempSpeciesFile tmp_file(R"({
         "species": {

@@ -70,6 +70,28 @@ TEST_CASE("CollisionHandlerFactory: GR-HSS requires geometry", "[collision][fact
     );
 }
 
+TEST_CASE("CollisionHandlerFactory: strict GR-HSS runtime does not require legacy geometry",
+          "[collision][factory][gr-hss]") {
+    CollisionFactoryTestFixture fixture;
+    fixture.config_.collision_model = ICARION::config::CollisionModel::GRHSS;
+    GrHssRuntimeData runtime;
+    RigidSiteGeometry ion;
+    ion.species_id = "test_species";
+    ion.total_mass_u = 10.0;
+    ion.sites.push_back({"C", {0.0, 0.0, 0.0}, 1.7e-10, 10.0});
+    runtime.ion_geometries.emplace(ion.species_id, ion);
+    RigidSiteGeometry neutral;
+    neutral.species_id = "He";
+    neutral.total_mass_u = 4.0;
+    neutral.sites.push_back({"He", {0.0, 0.0, 0.0}, 1.4e-10, 4.0});
+    runtime.neutral_geometries.emplace(neutral.species_id, neutral);
+
+    auto handler = CollisionHandlerFactory::create(
+        fixture.config_, nullptr, 0.0, false, nullptr, false, 42, 5000, &runtime);
+    REQUIRE(handler != nullptr);
+    REQUIRE(handler->name() == "GR-HSS");
+}
+
 TEST_CASE("CollisionHandlerFactory: HSS handler creation", "[collision][factory]") {
     CollisionFactoryTestFixture fixture;
     fixture.config_.collision_model = ICARION::config::CollisionModel::HSS;

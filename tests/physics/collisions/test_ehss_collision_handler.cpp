@@ -59,6 +59,60 @@ GeometryMap make_test_h3o_geometry() {
     return geometry;
 }
 
+GrHssRuntimeData make_strict_gr_hss_runtime() {
+    GrHssRuntimeData runtime;
+    RigidSiteGeometry ion;
+    ion.species_id = "H3O+";
+    ion.total_mass_u = 19.0;
+    ion.geometry_sha256 = std::string(64, '1');
+    ion.sites.push_back({"O", {0.0, 0.0, 0.0}, 1.52e-10, 16.0});
+    runtime.ion_geometries.emplace(ion.species_id, ion);
+    RigidSiteGeometry neutral;
+    neutral.species_id = "He";
+    neutral.total_mass_u = 4.002602;
+    neutral.geometry_sha256 = std::string(64, '2');
+    neutral.sites.push_back({"He", {0.0, 0.0, 0.0}, 1.40e-10, 4.002602});
+    runtime.neutral_geometries.emplace(neutral.species_id, neutral);
+    return runtime;
+}
+
+TEST_CASE("GR-HSS strict runtime uses resolved additive site geometries",
+          "[collision][gr-hss][runtime]") {
+    EHSSCollisionHandler handler(make_strict_gr_hss_runtime());
+    EnvironmentConfig env;
+    env.gas_species = "He";
+    env.temperature_K = 300.0;
+    env.pressure_Pa = 100000.0;
+    env.compute_derived_properties();
+    IonState ion;
+    ion.species_id = "H3O+";
+    ion.mass_kg = 19.0 * AMU_TO_KG;
+    ion.vel = {500.0, 0.0, 0.0};
+    PhysicsRng rng(887);
+    auto ensemble = IonEnsemble::from_legacy({ion});
+    auto view = ensemble.collision_data(0);
+    CollisionEventDiagnostics diagnostics;
+
+    REQUIRE(handler.handle_collision(view, 1.0, rng, env, &diagnostics));
+    REQUIRE(norm(view.kin.vel() - Vec3{500.0, 0.0, 0.0}) > 1e-9);
+    const double expected_area = M_PI * std::pow(1.52e-10 + 1.40e-10, 2);
+    REQUIRE(diagnostics.sigma_mt_m2 == Approx(expected_area).epsilon(1e-12));
+}
+
+TEST_CASE("GR-HSS strict runtime rejects an unresolved neutral",
+          "[collision][gr-hss][runtime]") {
+    EHSSCollisionHandler handler(make_strict_gr_hss_runtime());
+    EnvironmentConfig env;
+    env.gas_species = "N2";
+    env.compute_derived_properties();
+    IonState ion;
+    ion.species_id = "H3O+";
+    ion.mass_kg = 19.0 * AMU_TO_KG;
+    ion.vel = {100.0, 0.0, 0.0};
+    PhysicsRng rng(11);
+    REQUIRE_THROWS_AS(run_collision(handler, ion, 1e-8, rng, env), std::runtime_error);
+}
+
 TEST_CASE("EHSSCollisionHandler: Thermalization of H3O+", "[collision][ehss][thermalization]") {
     // ================================================================
     // Setup: 1000 H3O+ ions in He buffer gas at 300 K

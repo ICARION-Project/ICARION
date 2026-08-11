@@ -100,7 +100,7 @@ inline SimpleSimResult run_simple_simulation(
     {
         auto handler = physics::CollisionHandlerFactory::create(
             cfg.physics,
-            geometry_map,     // geometry_map (needed for EHSS)
+            geometry_map,     // geometry_map (legacy EHSS compatibility only)
             gamma_for_ou,     // gamma_for_ou (for OU with deterministic models)
             false,            // logging
             &cfg.species_db

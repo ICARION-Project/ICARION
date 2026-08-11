@@ -26,7 +26,7 @@ Start with `ICARION-Launcher-Guide.md` if you use the Windows or Linux launcher.
 
 # Release & API
 
-- **Versioning:** v1.1.3 (semantic versioning). See `CHANGELOG.md`.
+- **Versioning:** ICARION uses MAJOR.MINOR.PATCH release numbering; see `CHANGELOG.md` for compatibility and scientific behavior changes.
 - **Stable surface:** JSON configuration schema is considered stable for v1.1.x.
 - **Internal API:** C++ headers/classes are internal and may evolve between minor releases.
 - **License:** GPL-3.0-only (see `LICENSE`); third-party dependencies listed in `CMakeLists.txt` and `cmake/`.

@@ -5,8 +5,8 @@
  * @file test_gr_hss_collision_handler.cpp
  * @brief Thermalization test for GrHssCollisionHandler
  * 
- * Tests that EHSS collision handler correctly thermalizes ions to
- * the environment temperature over many collision steps.
+ * Tests strict GR-HSS runtime behavior and explicitly retained legacy EHSS
+ * compatibility behavior, including thermalization.
  */
 
 #include "core/physics/collisions/GrHssCollisionHandler.h"

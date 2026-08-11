@@ -356,7 +356,7 @@ Use GR-HSS when:
 
 GR-HSS is still a hard-sphere model. It does not automatically include long-range ion-neutral interactions, inelasticity, or reactive chemistry. Reactions are handled separately; see [Reactions](reactions.md).
 
-GR-HSS is also more sensitive to input quality. Poor geometries, inconsistent radii, inconsistent CCS values, or missing gas-specific data can produce misleading results. For production work, compare GR-HSS results against HSS and/or Friction baselines and run the relevant checks in [Validation](validation.md).
+GR-HSS is also more sensitive to input quality. Poor geometries, inconsistent radii, or missing gas-specific data can produce misleading results. For production work, compare GR-HSS results against HSS and/or Friction baselines and run the relevant checks in [Validation](validation.md).
 
 ---
 

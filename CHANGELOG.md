@@ -1,6 +1,6 @@
 # ICARION Changelog
 
-All notable changes to this project follow [Semantic Versioning](https://semver.org/) and are documented in this file.
+ICARION uses MAJOR.MINOR.PATCH release numbering. Notable compatibility and scientific behavior changes are documented in this file.
 
 ## [1.1.3] - 2026-08-11
 

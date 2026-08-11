@@ -14,6 +14,7 @@
 #include "core/types/Vec3.h"
 #include "core/types/IonState.h"
 #include "core/types/CollisionTypes.h"  // For PhysicsRng
+#include <cstddef>
 #include <vector>
 
 namespace ICARION::physics::collision_core {
@@ -26,6 +27,68 @@ namespace ICARION::physics::collision_core {
  */
 class CollisionKernels {
 public:
+    struct GrHssOrientation {
+        Vec3 incident_direction_ion_frame;
+        double neutral_rotation_ion_frame[3][3];
+    };
+
+    struct GrHssContact {
+        bool hit = false;
+        std::size_t ion_site_index = 0;
+        std::size_t neutral_site_index = 0;
+        double trajectory_coordinate_m = 0.0;
+        Vec3 normal_ion_frame{0.0, 0.0, 0.0};
+    };
+
+    /** Sample the non-redundant relative configuration S² x SO(3). */
+    static GrHssOrientation sample_gr_hss_orientation(PhysicsRng& rng);
+
+    /**
+     * Find the first additive-radius contact along an ion COM trajectory.
+     *
+     * The ion geometry is fixed in its body frame. The neutral geometry is
+     * rotated into that frame and its COM is at the origin. At longitudinal
+     * coordinate s the ion COM is at impact_offset + s*incident_direction.
+     * impact_offset must be perpendicular to incident_direction.
+     */
+    static GrHssContact find_gr_hss_first_contact(
+        const std::vector<Vec3>& ion_site_centers,
+        const std::vector<double>& ion_site_radii,
+        const std::vector<Vec3>& neutral_site_centers,
+        const std::vector<double>& neutral_site_radii,
+        const Vec3& incident_direction_ion_frame,
+        const double neutral_rotation_ion_frame[3][3],
+        const Vec3& impact_offset_ion_frame
+    );
+
+    /** Apply one frictionless elastic impulse at a resolved GR-HSS contact. */
+    static Vec3 gr_hss_single_contact_velocity(
+        const Vec3& v_ion_lab,
+        const Vec3& v_neutral_lab,
+        double ion_mass,
+        double neutral_mass,
+        const Vec3& incident_direction_ion_frame,
+        const Vec3& contact_normal_ion_frame
+    );
+
+    /**
+     * Sample a relative configuration and apply one multi-site GR-HSS contact.
+     * Orientations are sampled once per collision event; impact parameters are
+     * rejection-sampled uniformly over a conservative enclosing disk.
+     */
+    static Vec3 gr_hss_collision(
+        const Vec3& v_ion_lab,
+        const Vec3& v_neutral_lab,
+        double ion_mass,
+        double neutral_mass,
+        const std::vector<Vec3>& ion_site_centers,
+        const std::vector<double>& ion_site_radii,
+        const std::vector<Vec3>& neutral_site_centers,
+        const std::vector<double>& neutral_site_radii,
+        PhysicsRng& rng,
+        int max_attempts = 4096
+    );
+
     /**
      * @brief EHSS collision with explicit molecular geometry
      * 

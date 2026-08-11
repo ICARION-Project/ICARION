@@ -10,6 +10,197 @@
 
 namespace ICARION::physics::collision_core {
 
+CollisionKernels::GrHssOrientation CollisionKernels::sample_gr_hss_orientation(
+    PhysicsRng& rng
+) {
+    GrHssOrientation orientation{};
+    orientation.incident_direction_ion_frame = sample_isotropic_direction(rng);
+    CollisionGeometry::generate_random_rotation(
+        rng, orientation.neutral_rotation_ion_frame);
+    return orientation;
+}
+
+CollisionKernels::GrHssContact CollisionKernels::find_gr_hss_first_contact(
+    const std::vector<Vec3>& ion_site_centers,
+    const std::vector<double>& ion_site_radii,
+    const std::vector<Vec3>& neutral_site_centers,
+    const std::vector<double>& neutral_site_radii,
+    const Vec3& incident_direction_ion_frame,
+    const double neutral_rotation_ion_frame[3][3],
+    const Vec3& impact_offset_ion_frame
+) {
+    GrHssContact best{};
+    if (ion_site_centers.empty() || neutral_site_centers.empty()
+        || ion_site_centers.size() != ion_site_radii.size()
+        || neutral_site_centers.size() != neutral_site_radii.size()) {
+        return best;
+    }
+
+    const double direction_norm = norm(incident_direction_ion_frame);
+    if (!(direction_norm > 0.0)) {
+        return best;
+    }
+    const Vec3 direction = incident_direction_ion_frame / direction_norm;
+
+    std::vector<Vec3> rotated_neutral_sites;
+    rotated_neutral_sites.reserve(neutral_site_centers.size());
+    for (const Vec3& center : neutral_site_centers) {
+        rotated_neutral_sites.push_back(
+            CollisionGeometry::rotate_vector(center, neutral_rotation_ion_frame));
+    }
+
+    // At coordinate s, pair separation (neutral -> ion) is rel + s*u.
+    // The smaller quadratic root is the entry contact. Iteration order makes
+    // exact ties deterministic by ion-site index, then neutral-site index.
+    for (std::size_t ion_index = 0; ion_index < ion_site_centers.size(); ++ion_index) {
+        if (!(ion_site_radii[ion_index] > 0.0)) {
+            continue;
+        }
+        for (std::size_t neutral_index = 0;
+             neutral_index < rotated_neutral_sites.size(); ++neutral_index) {
+            if (!(neutral_site_radii[neutral_index] > 0.0)) {
+                continue;
+            }
+
+            const Vec3 rel = impact_offset_ion_frame
+                           + ion_site_centers[ion_index]
+                           - rotated_neutral_sites[neutral_index];
+            const double longitudinal = dot(direction, rel);
+            const Vec3 perpendicular = rel - direction * longitudinal;
+            const double radius_sum = ion_site_radii[ion_index]
+                                    + neutral_site_radii[neutral_index];
+            const double discriminant = radius_sum * radius_sum
+                                      - dot(perpendicular, perpendicular);
+            if (discriminant < 0.0) {
+                continue;
+            }
+
+            const double s_hit = -longitudinal - std::sqrt(std::max(0.0, discriminant));
+            if (best.hit && !(s_hit < best.trajectory_coordinate_m)) {
+                continue;
+            }
+
+            Vec3 normal = rel + direction * s_hit;
+            const double normal_length = norm(normal);
+            if (normal_length > 0.0) {
+                normal = normal / normal_length;
+            } else {
+                normal = direction * -1.0;
+            }
+            if (dot(direction, normal) > 0.0) {
+                normal = normal * -1.0;
+            }
+
+            best.hit = true;
+            best.ion_site_index = ion_index;
+            best.neutral_site_index = neutral_index;
+            best.trajectory_coordinate_m = s_hit;
+            best.normal_ion_frame = normal;
+        }
+    }
+    return best;
+}
+
+Vec3 CollisionKernels::gr_hss_single_contact_velocity(
+    const Vec3& v_ion_lab,
+    const Vec3& v_neutral_lab,
+    double ion_mass,
+    double neutral_mass,
+    const Vec3& incident_direction_ion_frame,
+    const Vec3& contact_normal_ion_frame
+) {
+    const Vec3 relative_velocity = v_ion_lab - v_neutral_lab;
+    const double relative_speed = norm(relative_velocity);
+    const double incident_norm = norm(incident_direction_ion_frame);
+    const double normal_norm = norm(contact_normal_ion_frame);
+    if (!(relative_speed > MIN_VELOCITY_MAG) || !(incident_norm > 0.0)
+        || !(normal_norm > 0.0) || !(ion_mass > 0.0) || !(neutral_mass > 0.0)) {
+        return v_ion_lab;
+    }
+
+    const Vec3 source_axis = incident_direction_ion_frame / incident_norm;
+    const Vec3 target_axis = relative_velocity / relative_speed;
+    Vec3 source_t1, source_t2, target_t1, target_t2;
+    CollisionGeometry::construct_orthonormal_basis(source_axis, source_t1, source_t2);
+    CollisionGeometry::construct_orthonormal_basis(target_axis, target_t1, target_t2);
+
+    const Vec3 body_normal = contact_normal_ion_frame / normal_norm;
+    Vec3 lab_normal = target_t1 * dot(body_normal, source_t1)
+                    + target_t2 * dot(body_normal, source_t2)
+                    + target_axis * dot(body_normal, source_axis);
+    lab_normal = lab_normal / norm(lab_normal);
+
+    const Vec3 reflected = compute_reflected_velocity(relative_velocity, lab_normal);
+    return to_lab_frame(
+        reflected, v_ion_lab, v_neutral_lab, ion_mass, neutral_mass);
+}
+
+Vec3 CollisionKernels::gr_hss_collision(
+    const Vec3& v_ion_lab,
+    const Vec3& v_neutral_lab,
+    double ion_mass,
+    double neutral_mass,
+    const std::vector<Vec3>& ion_site_centers,
+    const std::vector<double>& ion_site_radii,
+    const std::vector<Vec3>& neutral_site_centers,
+    const std::vector<double>& neutral_site_radii,
+    PhysicsRng& rng,
+    int max_attempts
+) {
+    if (ion_site_centers.empty() || neutral_site_centers.empty()
+        || ion_site_centers.size() != ion_site_radii.size()
+        || neutral_site_centers.size() != neutral_site_radii.size()
+        || max_attempts <= 0) {
+        return v_ion_lab;
+    }
+
+    const GrHssOrientation orientation = sample_gr_hss_orientation(rng);
+    std::vector<Vec3> rotated_neutral_sites;
+    rotated_neutral_sites.reserve(neutral_site_centers.size());
+    for (const Vec3& center : neutral_site_centers) {
+        rotated_neutral_sites.push_back(CollisionGeometry::rotate_vector(
+            center, orientation.neutral_rotation_ion_frame));
+    }
+
+    const Vec3 direction = orientation.incident_direction_ion_frame;
+    double b_max = 0.0;
+    for (std::size_t ion_index = 0; ion_index < ion_site_centers.size(); ++ion_index) {
+        for (std::size_t neutral_index = 0;
+             neutral_index < rotated_neutral_sites.size(); ++neutral_index) {
+            const Vec3 pair_center = ion_site_centers[ion_index]
+                                   - rotated_neutral_sites[neutral_index];
+            const Vec3 perpendicular = pair_center
+                                     - direction * dot(direction, pair_center);
+            b_max = std::max(
+                b_max,
+                norm(perpendicular) + ion_site_radii[ion_index]
+                                    + neutral_site_radii[neutral_index]);
+        }
+    }
+    if (!(b_max > 0.0)) {
+        return v_ion_lab;
+    }
+
+    Vec3 tangent1, tangent2;
+    CollisionGeometry::construct_orthonormal_basis(direction, tangent1, tangent2);
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        const double impact_radius = b_max * std::sqrt(rng.uniform01());
+        const double impact_angle = 2.0 * M_PI * rng.uniform01();
+        const Vec3 impact_offset = tangent1 * (impact_radius * std::cos(impact_angle))
+                                 + tangent2 * (impact_radius * std::sin(impact_angle));
+        const GrHssContact contact = find_gr_hss_first_contact(
+            ion_site_centers, ion_site_radii,
+            neutral_site_centers, neutral_site_radii,
+            direction, orientation.neutral_rotation_ion_frame, impact_offset);
+        if (contact.hit) {
+            return gr_hss_single_contact_velocity(
+                v_ion_lab, v_neutral_lab, ion_mass, neutral_mass,
+                direction, contact.normal_ion_frame);
+        }
+    }
+    return v_ion_lab;
+}
+
 Vec3 CollisionKernels::ehss_collision(
     const Vec3& v_ion_lab,
     const Vec3& v_neutral_lab,

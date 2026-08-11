@@ -40,6 +40,154 @@ Vec3 total_momentum(const Vec3& v1, double m1, const Vec3& v2, double m2) {
     return v1 * m1 + v2 * m2;
 }
 
+TEST_CASE("CollisionKernels: GR-HSS multi-site contact", "[collision][kernels][gr-hss]") {
+    const double identity[3][3] = {
+        {1.0, 0.0, 0.0},
+        {0.0, 1.0, 0.0},
+        {0.0, 0.0, 1.0}
+    };
+
+    SECTION("additive radii determine center-to-center contact") {
+        const auto contact = CollisionKernels::find_gr_hss_first_contact(
+            {{0.0, 0.0, 0.0}}, {1.7e-10},
+            {{0.0, 0.0, 0.0}}, {1.4e-10},
+            {1.0, 0.0, 0.0}, identity, {0.0, 0.0, 0.0});
+
+        REQUIRE(contact.hit);
+        REQUIRE(contact.ion_site_index == 0);
+        REQUIRE(contact.neutral_site_index == 0);
+        REQUIRE_THAT(contact.trajectory_coordinate_m, WithinAbs(-3.1e-10, 1e-24));
+        REQUIRE_THAT(contact.normal_ion_frame.x, WithinAbs(-1.0, 1e-14));
+    }
+
+    SECTION("earliest contact is selected across every site pair") {
+        const auto contact = CollisionKernels::find_gr_hss_first_contact(
+            {{2.0e-10, 0.0, 0.0}, {-1.0e-10, 0.0, 0.0}},
+            {1.0e-10, 1.0e-10},
+            {{0.0, 0.0, 0.0}, {4.0e-10, 5.0e-10, 0.0}},
+            {1.0e-10, 1.0e-10},
+            {1.0, 0.0, 0.0}, identity, {0.0, 0.0, 0.0});
+
+        REQUIRE(contact.hit);
+        REQUIRE(contact.ion_site_index == 0);
+        REQUIRE(contact.neutral_site_index == 0);
+        REQUIRE_THAT(contact.trajectory_coordinate_m, WithinAbs(-4.0e-10, 1e-24));
+    }
+
+    SECTION("exact ties use stable ion-then-neutral site order") {
+        const auto contact = CollisionKernels::find_gr_hss_first_contact(
+            {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}, {1.0, 1.0},
+            {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}, {1.0, 1.0},
+            {1.0, 0.0, 0.0}, identity, {0.0, 0.0, 0.0});
+
+        REQUIRE(contact.hit);
+        REQUIRE(contact.ion_site_index == 0);
+        REQUIRE(contact.neutral_site_index == 0);
+    }
+
+    SECTION("trajectory outside all additive radii misses") {
+        const auto contact = CollisionKernels::find_gr_hss_first_contact(
+            {{0.0, 0.0, 0.0}}, {1.0},
+            {{0.0, 0.0, 0.0}}, {1.0},
+            {1.0, 0.0, 0.0}, identity, {0.0, 2.1, 0.0});
+        REQUIRE_FALSE(contact.hit);
+    }
+
+    SECTION("one impulse conserves total momentum and kinetic energy") {
+        const Vec3 v_ion{300.0, 40.0, -20.0};
+        const Vec3 v_neutral{-30.0, 15.0, 5.0};
+        const double ion_mass = 73.0 * AMU_TO_KG;
+        const double neutral_mass = 44.0 * AMU_TO_KG;
+        const Vec3 incident_body{1.0, 0.0, 0.0};
+        const Vec3 normal_body{-0.8, 0.6, 0.0};
+
+        const Vec3 momentum_before = total_momentum(
+            v_ion, ion_mass, v_neutral, neutral_mass);
+        const double energy_before = kinetic_energy(v_ion, ion_mass)
+                                   + kinetic_energy(v_neutral, neutral_mass);
+        const Vec3 ion_after = CollisionKernels::gr_hss_single_contact_velocity(
+            v_ion, v_neutral, ion_mass, neutral_mass,
+            incident_body, normal_body);
+        const Vec3 neutral_after =
+            (momentum_before - ion_after * ion_mass) / neutral_mass;
+        const Vec3 momentum_after = total_momentum(
+            ion_after, ion_mass, neutral_after, neutral_mass);
+        const double energy_after = kinetic_energy(ion_after, ion_mass)
+                                  + kinetic_energy(neutral_after, neutral_mass);
+
+        REQUIRE_THAT(momentum_after.x, WithinAbs(momentum_before.x, 1e-35));
+        REQUIRE_THAT(momentum_after.y, WithinAbs(momentum_before.y, 1e-35));
+        REQUIRE_THAT(momentum_after.z, WithinAbs(momentum_before.z, 1e-35));
+        REQUIRE_THAT(energy_after, WithinRel(energy_before, 1e-12));
+    }
+}
+
+TEST_CASE("CollisionKernels: GR-HSS orientation sampling", "[collision][kernels][gr-hss]") {
+    PhysicsRng rng(20260312);
+    constexpr int sample_count = 20000;
+    Vec3 direction_sum{0.0, 0.0, 0.0};
+    double direction_x2 = 0.0;
+    double rotated_x_sum[3] = {0.0, 0.0, 0.0};
+    double rotated_x2[3] = {0.0, 0.0, 0.0};
+
+    for (int sample = 0; sample < sample_count; ++sample) {
+        const auto orientation = CollisionKernels::sample_gr_hss_orientation(rng);
+        direction_sum = direction_sum + orientation.incident_direction_ion_frame;
+        direction_x2 += orientation.incident_direction_ion_frame.x
+                      * orientation.incident_direction_ion_frame.x;
+        for (int row = 0; row < 3; ++row) {
+            const double component = orientation.neutral_rotation_ion_frame[row][0];
+            rotated_x_sum[row] += component;
+            rotated_x2[row] += component * component;
+        }
+    }
+
+    direction_sum = direction_sum / sample_count;
+    REQUIRE_THAT(direction_sum.x, WithinAbs(0.0, 0.02));
+    REQUIRE_THAT(direction_sum.y, WithinAbs(0.0, 0.02));
+    REQUIRE_THAT(direction_sum.z, WithinAbs(0.0, 0.02));
+    REQUIRE_THAT(direction_x2 / sample_count, WithinAbs(1.0 / 3.0, 0.02));
+    for (int component = 0; component < 3; ++component) {
+        REQUIRE_THAT(rotated_x_sum[component] / sample_count, WithinAbs(0.0, 0.02));
+        REQUIRE_THAT(rotated_x2[component] / sample_count, WithinAbs(1.0 / 3.0, 0.02));
+    }
+}
+
+TEST_CASE("CollisionKernels: complete GR-HSS CPU collision", "[collision][kernels][gr-hss]") {
+    PhysicsRng rng(104729);
+    const Vec3 v_ion{250.0, -30.0, 15.0};
+    const Vec3 v_neutral{-20.0, 10.0, -5.0};
+    const double ion_mass = 87.0 * AMU_TO_KG;
+    const double neutral_mass = 4.0 * AMU_TO_KG;
+    const Vec3 momentum_before = total_momentum(
+        v_ion, ion_mass, v_neutral, neutral_mass);
+    const double energy_before = kinetic_energy(v_ion, ion_mass)
+                               + kinetic_energy(v_neutral, neutral_mass);
+
+    const Vec3 ion_after = CollisionKernels::gr_hss_collision(
+        v_ion, v_neutral, ion_mass, neutral_mass,
+        {{-0.8e-10, 0.0, 0.0}, {0.8e-10, 0.0, 0.0}},
+        {1.7e-10, 1.7e-10},
+        {{0.0, 0.0, 0.0}}, {1.4e-10}, rng);
+    const Vec3 neutral_after =
+        (momentum_before - ion_after * ion_mass) / neutral_mass;
+    const double energy_after = kinetic_energy(ion_after, ion_mass)
+                              + kinetic_energy(neutral_after, neutral_mass);
+
+    REQUIRE(norm(ion_after - v_ion) > 1e-9);
+    REQUIRE_THAT(energy_after, WithinRel(energy_before, 1e-12));
+
+    PhysicsRng rng_again(104729);
+    const Vec3 repeated = CollisionKernels::gr_hss_collision(
+        v_ion, v_neutral, ion_mass, neutral_mass,
+        {{-0.8e-10, 0.0, 0.0}, {0.8e-10, 0.0, 0.0}},
+        {1.7e-10, 1.7e-10},
+        {{0.0, 0.0, 0.0}}, {1.4e-10}, rng_again);
+    REQUIRE_THAT(repeated.x, WithinAbs(ion_after.x, 1e-14));
+    REQUIRE_THAT(repeated.y, WithinAbs(ion_after.y, 1e-14));
+    REQUIRE_THAT(repeated.z, WithinAbs(ion_after.z, 1e-14));
+}
+
 TEST_CASE("CollisionKernels: HSS collision basics", "[collision][kernels][hss]") {
     SECTION("Momentum conservation") {
         PhysicsRng rng(42);

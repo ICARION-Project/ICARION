@@ -1,6 +1,13 @@
 # ICARION Tools
 
-## ccs_precompute
+> **Legacy EHSS compatibility tools:** `ccs_precompute --model EHSS`,
+> `ehss_samples_precompute`, `ehss_samples_sanity`, and
+> `ehss_offline_precompute` reproduce earlier EHSS workflows. Their outputs are
+> not `icarion-gr-hss-offline-samples` version 2 files and are not consumed by
+> the strict v1.1.3 GR-HSS runtime. New GR-HSS runs use rigid-site geometry
+> online or a strictly compatible version 2 precompute.
+
+## ccs_precompute (HSS and legacy EHSS maps)
 
 Derive gas-specific CCS maps from a reference CCS value and store them in a
 species database JSON.
@@ -64,9 +71,9 @@ See `docs/CONFIG_GUIDE.md` for how the CCS maps are referenced in configurations
 
 ---
 
-## ehss_samples_precompute
+## ehss_samples_precompute (legacy v1.x)
 
-Precompute orientation-sampled projection areas for EHSS and store them in a
+Precompute orientation-sampled projection areas for the legacy EHSS workflow and store them in a
 per-species JSON file that can be referenced from `EHSS_samples_file`.
 
 ### Build
@@ -104,7 +111,7 @@ build/ehss_samples_precompute \
 
 ---
 
-## ehss_samples_sanity
+## ehss_samples_sanity (legacy v1.x)
 
 Sanity checks for EHSS samples: summary stats, optional OAPA comparison, and
 histogram plots (Agg backend).
@@ -127,15 +134,16 @@ tools/ehss_samples_sanity.py --input samples.json --geometry-file molecule.json 
 
 ### References
 
-See `docs/CONFIG_GUIDE.md` for how `EHSS_samples_file` is used at runtime.
+This legacy field is not used by the strict v1.1.3 GR-HSS runtime; see
+`docs/CONFIG_GUIDE.md` for the current geometry and precompute fields.
 
 ---
 
-## ehss_offline_precompute
+## ehss_offline_precompute (legacy v1.x)
 
-Precompute single-gas EHSS collision samples for `EHSS_offline_samples_file`.
+Precompute single-gas legacy EHSS collision samples for `EHSS_offline_samples_file`.
 The runtime uses these files instead of atom-sphere ray casting in single-gas
-EHSS runs.
+legacy EHSS runs.
 
 ### Build
 

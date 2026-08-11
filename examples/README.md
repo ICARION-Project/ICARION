@@ -35,7 +35,7 @@ Results written to `results/`. GPU runtime paths require an explicit CUDA-capabl
 - **ims_with_field_array.json**: Field array example (200 V/cm base array scaled by DC.axial_V to 400 V/cm).
 - **ims_field_array_time_varying.json**: Superposition of DC (500 V/cm) + RF (+/-100 V @ 1 MHz)
 - **ims_field_array_multi_domain.json**: Two-stage drift (600 V/cm to 300 V/cm)
-- **ims_ehss_offline_basic.json**: EHSS run using a precomputed single gas offline sample file.
+- **ims_gr_hss_basic.json**: strict online GR-HSS run in He using the built-in Mantina-2009 vdW parameter set.
 - **ims_ipm_basic.json**: InteractionPotentialModel setup using bundled example `ipm_offline_samples` tables in `data/molecules/precomputed_ipm/`.
 - **ims_output_diagnostics_minimal.json**: Minimal trajectory output plus sampled deep collision diagnostics.
 

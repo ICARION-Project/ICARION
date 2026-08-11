@@ -13,7 +13,7 @@ This document contains the detailed GPU architecture information for ICARION. Fo
 ICARION uses automatic dispatch inside `SimulationEngine::process_timestep()` via the strategy/handler interfaces:
 
 - Integration: `IntegrationStrategyFactory` wraps the selected CPU strategy in `GPUIntegrationStrategy` when `simulation.enable_gpu` is true and ICARION is built with CUDA. Batch dispatch happens inside `SimulationEngine::perform_integration()` when all active ions share the same `dt`. The GPU path requires a single domain with exactly one `ElectricFieldForce` and a field provider; it falls back on space charge, magnetic forces, damping unless GPU damping is enabled, unsupported force mixes, or missing field providers. `GridFieldProvider` + `FieldArray` is required for non-zero fields; non-grid or snapshot-based providers run with zero fields, so avoid GPU dispatch in those cases. GPU damping must be enabled explicitly via `GPUIntegrationStrategy` setters (not wired from config).
-- Collisions: `CollisionHandlerFactory` can return a `GPUCollisionHandler` for HSS/GR-HSS when `simulation.enable_gpu` is true. `SimulationEngine::perform_collisions()` groups ions per domain and calls `handle_batch()` when the handler advertises `supports_batch()` and the domain has uniform `dt`. The handler falls back to CPU below its threshold or on GPU errors.
+- Collisions: `CollisionHandlerFactory` can return a `GPUCollisionHandler` for HSS when `simulation.enable_gpu` is true. Strict multi-site GR-HSS remains on the reference CPU handler in v1.1.3 and records a whole-handler fallback when GPU execution was requested. Eligible HSS batches still use threshold-based dispatch and automatic CPU fallback.
 - Reactions: `ReactionHandlerFactory` can return a `GPUReactionHandler` (wrapper around `GPUReactionBackend`) when GPU is enabled; `SimulationEngine::perform_reactions()` uses the batch hook when available and `dt` is uniform across active ions.
 - Space charge: `SpaceChargeModelFactory` may construct `SpaceChargeGPUModel` when `physics.enable_space_charge_gpu` is set and CUDA is available; `SimulationEngine::update_space_charge_models()` calls `update_fields()` on the chosen model.
 - Boundary checks: A helper exists for absorption/cylindrical domains but is not currently dispatched in the main loop.
@@ -36,9 +36,9 @@ ICARION uses automatic dispatch inside `SimulationEngine::process_timestep()` vi
 
 ### GPU Collision Implementation
 
-**Collision Helper (HSS/GR-HSS):**
+**Collision Helper (HSS; legacy GR-HSS plumbing):**
 - Uses active ion count threshold (default 5000).
-- The legacy geometry upload path exists, but real multi-site GR-HSS CUDA parity is not claimed until the v1.1.3 parity work is complete.
+- The legacy geometry upload path remains buildable, but v1.1.3 does not claim a real multi-site GR-HSS CUDA implementation or event-level parity.
 
 ### Field Array GPU Implementation
 

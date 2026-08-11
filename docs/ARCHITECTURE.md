@@ -151,7 +151,7 @@ GPU acceleration uses threshold-based dispatch (default integration/collisions: 
 
 **GPU Features (current state):**
 - Integration: `GPUIntegrationStrategy` uses `GPUIntegrationHelper` to run RK4/RK45/Boris batches when one domain + `ElectricFieldForce` is active and no unsupported forces are present; `GridFieldProvider` + `FieldArray` is required for non-zero fields (non-grid or snapshot providers yield zero-field integration)
-- Collisions: `GPUCollisionHandler` wraps GR-HSS/HSS CPU models, advertises `supports_batch()`, and `SimulationEngine::perform_collisions()` groups ions per domain before invoking the GPU helper with automatic CPU fallback. Multi-gas mixtures are supported (up to 8 components per domain; additional entries are truncated with a warning)
+- Collisions: `GPUCollisionHandler` provides the HSS batch path. Strict multi-site GR-HSS uses its reference CPU handler in v1.1.3; a GPU request produces a recorded whole-handler CPU fallback rather than substituting HSS physics. Multi-gas mixtures are supported (up to 8 components per domain; additional entries are truncated with a warning)
 - Reactions: `GPUReactionHandler` wraps the stochastic CPU handler and invokes `GPUReactionBackend` batches when enabled and `dt` is uniform across active ions; otherwise it falls back to CPU
 - Space charge: P³M helper exposed through `SpaceChargeGPUModel`; enabled when `physics.enable_space_charge_gpu=true` and `ICARION_USE_GPU` is defined (falls back to Grid/Direct otherwise)
 - Boundary checks: Helper exists for absorption/cylindrical only, not wired into the loop

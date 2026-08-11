@@ -98,18 +98,24 @@ config::CollisionModel::HSS
 **Usage:**
 ```cpp
 config::CollisionModel::GRHSS
-// Prefer: CCS_EHSS map or geometry; falls back to derived/reference CCS with warnings
+// Requires resolved rigid-site geometry and one complete vdW parameter set
 ```
 
 **Note**
 - Does not account for long-range interactions
 - Does not account for inelastic collisions
-- GPU helper plumbing supports HSS/GR-HSS dispatch, but real multi-site CUDA parity remains required for v1.1.3.
+- In v1.1.3 GR-HSS executes through the reference CPU handler. A requested GPU path is recorded as a whole-handler CPU fallback; no HSS kernel is substituted.
 
-**Optional orientation-sampled mode**
-- Provide `EHSS_samples_file` in the species database to sample orientation-dependent
-  projection areas per collision. The sampled orientation is reused in the GR-HSS
-  kernel (force-hit path) to keep rate and scattering consistent.
+**Geometry and orientation sampling**
+- Ion incidence is sampled uniformly on `S²`, and a molecular neutral orientation is sampled uniformly on `SO(3)`.
+- All ion-neutral site pairs are tested. The earliest contact receives one elastic specular impulse; no rotational dynamics are propagated.
+- Atomic contact distances are additive Mantina-2009 vdW radii, or radii from one complete custom parameter set.
+- Use `gr_hss_precompute_file` for a strictly compatible version 2 precompute; otherwise sampling is online. Legacy `CCS_EHSS` and EHSS sample files are not GR-HSS fallbacks.
+
+**Collision rate versus scattering event**
+- Online GR-HSS deterministically integrates and caches the orientation-averaged projected union area for each resolved ion/neutral geometry pair. This mean geometric CCS enters the event rate `k = n σ̄ |v_rel|`.
+- Once an event is selected, scattering remains geometry-resolved: the runtime samples the relative configuration and impact parameter, finds the earliest atomic-site contact, and applies the impulse at that contact.
+- Collision-conditioned orientations are weighted by projected area through rejection sampling from an orientation-independent enclosing disk. The mean rate therefore does not turn the scattering event into an effective-sphere HSS collision.
 
 **When to use:**
 - Studying structure-dependent effects
@@ -192,7 +198,7 @@ CCS = (3*q)/(16*N₀*K₀) × √(2π/(μ*kB*T))
 ### Structure-Dependent Scattering Studies
 **Use:** `GR-HSS` model (`EHSS` is accepted as a legacy selector alias)
 - Detailed scattering physics
-- Requires geometry or CCS_EHSS map (DFT/ab initio recommended)
+- Requires an ion geometry and, for molecular gases, an explicit neutral geometry manifest
 
 ### High-Pressure Stochastic Runs
 

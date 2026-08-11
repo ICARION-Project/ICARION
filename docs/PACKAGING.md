@@ -28,8 +28,8 @@ The `Release Packages` GitHub Actions workflow builds release assets
 automatically for tags matching `v*`.
 
 ```bash
-git tag v1.1.2
-git push origin v1.1.2
+git tag v1.1.3
+git push origin v1.1.3
 ```
 
 The workflow creates a draft GitHub Release with:
@@ -130,8 +130,8 @@ Installed command-line tools:
 - `icarion-launcher`
 - `icarion_main`
 - `ccs_precompute`
-- `ehss_samples_precompute`
-- `ehss_offline_precompute`
+- `ehss_samples_precompute` (legacy v1.x compatibility)
+- `ehss_offline_precompute` (legacy v1.x compatibility)
 - `interaction_potential_precompute`
 
 Installed resource layout:

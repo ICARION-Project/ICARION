@@ -9,11 +9,16 @@
     "rng_seed": 123
   },
   "physics": {
-    "collision_model": "EHSS",
-    "enable_space_charge": false
+    "collision_model": "GR-HSS",
+    "enable_space_charge": false,
+    "gr_hss": {
+      "vdw_parameter_set": {
+        "builtin": "mantina-2009"
+      }
+    }
   },
   "output": {
-    "folder": "results/ims_ehss_offline_basic",
+    "folder": "results/ims_gr_hss_basic",
     "trajectory_file": "trajectories.h5",
     "print_progress": true
   },

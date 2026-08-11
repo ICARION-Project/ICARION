@@ -104,7 +104,7 @@ ICARION uses a hierarchical JSON configuration with four main sections:
 
 Attach human-readable context at the top level with either `metadata.note` or `metadata.note_file` (mutually exclusive), for example `{"metadata":{"note":"Production simulation for manuscript Figure 4"}}`. A relative note file resolves from the main config. Notes preserve exact bytes and line breaks, must be non-empty and NUL-free, and are limited to 65,536 UTF-8 bytes. They complement rather than replace resolved configuration, input, build, RNG, and completion provenance. User-entered notes may contain identifying information.
 
-### Gas-specific CCS maps (HSS/GR-HSS)
+### Gas-specific CCS maps (HSS and legacy data)
 
 You can store gas-dependent CCS values (generated via `ccs_precompute`):
 ```json
@@ -114,18 +114,18 @@ You can store gas-dependent CCS values (generated via `ccs_precompute`):
     \"charge\": 1,
     \"CCS_reference_gas\": \"He\",
     \"CCS_model\": \"HSS\",
-    \"CCS_HSS\": { \"He\": 110.0, \"N2\": 130.0, \"O2\": 140.0 },   // Å²
-    \"CCS_EHSS\": { \"He\": 120.0 }  // optional, Å² (nutzt geometry_file wenn nicht vorhanden)
+    \"CCS_HSS\": { \"He\": 110.0, \"N2\": 130.0, \"O2\": 140.0 }
   }
 }
 ```
 
 - HSS: uses σ per gas from `CCS_HSS[gas]`, else mixture override `cross_section_m2`, else `ion.CCS_m2`.
-- GR-HSS currently reads the legacy `CCS_EHSS[gas]` field if present, else legacy orientation samples (if provided), else geometry, else (without geometry) throws.
-- Legacy offline runs can reference `EHSS_offline_samples_file`; the new GR-HSS format will use separately versioned fields.
+- Strict GR-HSS does not consume `CCS_EHSS`, effective CCS values, Lennard-Jones radii, or legacy EHSS sample files. It resolves the ion and neutral as rigid atomic-site geometries whose radii come from one vdW parameter set.
+- He is provided as a built-in one-site neutral geometry. Molecular neutral gases require an explicit `physics.gr_hss.neutral_geometries_file` manifest.
+- Set a species `gr_hss_precompute_file` to use a compatible, completed `icarion-gr-hss-offline-samples` version 2 file. If it is absent, GR-HSS samples the geometry online.
 - InteractionPotentialModel runs reference self-describing offline HDF5 tables with the canonical `ipm_samples_file` key. Each table retains resolved settings, immutable input snapshots and hashes, RNG provenance, and completion state; retain the exact `.h5` file for scientific reproducibility.
-- Tool: `./ccs_precompute --input species.json --output out.json --species H3O+ --ref-gas He --ref-ccs-A2 110.0 [--model HSS|EHSS] [--override] [--n-orientations 300]`.
-- Orientation samples tool: `./ehss_samples_precompute --input species.json --output h3o_samples.json --species H3O+ [--n-orientations 300] [--n-samples 8000]`.
+- Legacy map tool: `./ccs_precompute --input species.json --output out.json --species H3O+ --ref-gas He --ref-ccs-A2 110.0 [--model HSS|EHSS] [--override] [--n-orientations 300]`.
+- Legacy orientation-samples tool: `./ehss_samples_precompute --input species.json --output h3o_samples.json --species H3O+ [--n-orientations 300] [--n-samples 8000]`.
 
 ---
 
@@ -177,8 +177,9 @@ Species databases define physical properties of ions and neutrals in user-friend
 **Optional metadata:**
 
 - `name`: Human-readable name
-- `geometry_file`: Path to molecular geometry (required for the current GR-HSS ion path)
-- `EHSS_samples_file`: Legacy path to precomputed EHSS orientation samples (JSON)
+- `geometry_file`: Path to molecular geometry (required for the GR-HSS ion path)
+- `gr_hss_precompute_file`: Optional strict GR-HSS version 2 precompute file
+- `EHSS_samples_file`, `EHSS_offline_samples_file`: Legacy EHSS fields; not consumed by strict GR-HSS
 - `reference_temperature_K`: Temperature for mobility/CCS measurements (just for reproducibility)
 - `reference_pressure_Pa`: Pressure for mobility measurements (just for reproducibility)
 - `ccs_method`: Method used to determine CCS (`"trajectory"`, `"projection"`, etc., for reproducibility)

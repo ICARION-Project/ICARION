@@ -1,4 +1,4 @@
-ICARION v1.1.2 — Ion Collision And Reaction IntegratiON
+ICARION v1.1.3 — Ion Collision And Reaction IntegratiON
 Modular C++/CUDA framework for multi-domain ion dynamics simulation.
 
 ---
@@ -26,11 +26,11 @@ Start with `ICARION-Launcher-Guide.md` if you use the Windows or Linux launcher.
 
 # Release & API
 
-- **Versioning:** v1.1.2 (semantic versioning). See `CHANGELOG.md`.
+- **Versioning:** v1.1.3 (semantic versioning). See `CHANGELOG.md`.
 - **Stable surface:** JSON configuration schema is considered stable for v1.1.x.
 - **Internal API:** C++ headers/classes are internal and may evolve between minor releases.
 - **License:** GPL-3.0-only (see `LICENSE`); third-party dependencies listed in `CMakeLists.txt` and `cmake/`.
-- **Experimental components (off-path for v1.1.0 results):** GPU EHSS geometry upload, GPU space-charge P³M, and adaptive field interpolation are present but incomplete; the primary runtime GPU path in `SimulationEngine` is disabled for v1.1.0 (helpers remain buildable for dev/testing).
+- **GPU status:** the multi-site GR-HSS reference implementation runs on the CPU in v1.1.3, including when GPU execution is requested; that fallback is recorded in output provenance. GPU space-charge P³M and adaptive field interpolation remain experimental.
 
 # Documentation
 
@@ -52,6 +52,7 @@ Additional repository documentation:
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common build/run issues (incl. WSL).
 - [docs/HDF5_OUTPUT_STRUCTURE.md](docs/HDF5_OUTPUT_STRUCTURE.md) — output file layout.
 - [docs/COLLISION_MODELS.md](docs/COLLISION_MODELS.md) — collision physics background and model guidance.
+- [docs/releases/RELEASE_NOTES_v1.1.3.md](docs/releases/RELEASE_NOTES_v1.1.3.md) — GR-HSS migration and v1.1.3 compatibility notes.
 - [docs/RELATED_SOFTWARE.md](docs/RELATED_SOFTWARE.md) — complementary CCS, mobility, and instrument-simulation software.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — high-level design and module overview.
 - [docs/GPU_ARCHITECTURE.md](docs/GPU_ARCHITECTURE.md) — GPU code structure and data flow.
@@ -62,7 +63,7 @@ Additional repository documentation:
 # What & Who
 
 - **What is ICARION?** Modular ion trajectory simulator (C++17) for mass spectrometry, ion mobility devices and ion optics with collision and reaction support.
-- **What can it do in v1.1.0?** IMS, TIMS, RF quadrupole, Orbitrap, TOF, LQIT, FT-ICR; EHSS/HSS/IPM stochastic collision models; Friction/Langevin/HardSphere deterministic collision models; Arrhenius and equilibrium-linked reactions; RK4/RK45/Boris integrators; HDF5 with reproducibility metadata, config snapshot, compact output, and collision diagnostics.
+- **What can it do in v1.1.3?** IMS, TIMS, RF quadrupole, Orbitrap, TOF, LQIT, FT-ICR; GR-HSS/HSS/IPM stochastic collision models; Friction/Langevin/HardSphere deterministic collision models; Arrhenius and equilibrium-linked reactions; RK4/RK45/Boris integrators; HDF5 with reproducibility metadata, config snapshot, compact output, and collision diagnostics.
 - **What can it not do yet?** No full-field solver, no optimizer loop, limited GPU coverage (see below), magnetic field map providers not wired (analytical/uniform B only).
 - **Who is it for?** Researchers/engineers needing reproducible ion mobility / MS simulations with configurable physics and domains or scientists researching on ion transport regimes/phenomena.
 - **Expectation management:** ICARION prioritizes physical correctness and modularity. Performance optimization and GPU offloading are active development areas.
@@ -77,7 +78,7 @@ Additional repository documentation:
 - TOF: Time-of-Flight analyzer
 - FT-ICR: Fourier Transform Ion Cyclotron Resonance
 - CCS: Collision Cross Section
-- EHSS / HSS: (Exact) Hard Sphere Scattering collision models
+- GR-HSS / HSS: geometry-resolved single-contact and isotropic hard-sphere scattering (`EHSS` is a legacy input alias)
 - P³M: Particle–Particle Particle–Mesh space-charge solver
 - EN_Td / E/N: Reduced electric field (Townsend; 1 Td = 1e-21 V·m²)
 - RK4 / RK45: Fixed-step and adaptive Runge–Kutta integrators (fourth order or fourth order with fifth-order error control)
@@ -130,7 +131,7 @@ SSOT architecture:
 - `config.json` (required): simulation, physics, output, domains, ions
 - `species_database` (optional, defaults to `data/species_database_v1.json`)
 - `reaction_database` (optional, defaults to `data/reactions_database_v1.json`)
-- `molecular_geometry.json` (optional, referenced by species for EHSS)
+- `molecular_geometry.json` (required for GR-HSS ion species)
 
 ## Output
 
@@ -229,7 +230,7 @@ ICARION uses an SSOT input architecture:
 1. `config.json` — simulation, physics, output, domains, ions (required)
 2. `species_database` — optional, defaults to `data/species_database_v1.json` (species properties)
 3. `reaction_database` — optional, defaults to `data/reactions_database_v1.json` (reaction kinetics)
-4. `molecular_geometry.json` — optional, referenced from species for EHSS (geometries)
+4. `molecular_geometry.json` — referenced from species for GR-HSS ion geometries
 
 Species database loaded via `SpeciesConfig` (`SpeciesLoader.cpp`).
 
@@ -350,8 +351,8 @@ Minimal working IMS example (from `examples/ims/ims_basic.json`):
 
 For more examples, see the `examples/` folder.
 
-4. molecular_geometry.json (optional)  
-   Molecular geometry definitions for ions (used in EHSS collision model).
+4. molecular_geometry.json (required for GR-HSS ion species)
+   Molecular geometry definitions for ions (used in GR-HSS).
 
 Defined in each species database entry via "geometry_file" field.
 
@@ -558,8 +559,8 @@ ICARION/
 │   └── README.md
 ├── tools/                      # Standalone tools
 │   ├── ccs_precompute.cpp
-│   ├── ehss_samples_precompute.cpp
-│   ├── ehss_offline_precompute.cpp
+│   ├── ehss_samples_precompute.cpp  # legacy v1.x compatibility tool
+│   ├── ehss_offline_precompute.cpp  # legacy v1.x compatibility tool
 │   └── interaction_potential_precompute.cpp
 ├── validation/                 # Physics validation suite
 │   ├── configs/                # Validation configurations (309 configs)

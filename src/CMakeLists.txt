@@ -1,5 +1,5 @@
 # =====================================================================
-#   ICARION v1.1.2 - Core Build
+#   ICARION v1.1.3 - Core Build
 # =====================================================================
 
 cmake_minimum_required(VERSION 3.16)
@@ -156,13 +156,13 @@ add_executable(ccs_precompute
 )
 target_link_libraries(ccs_precompute PRIVATE icarion_core)
 
-# EHSS samples precompute tool
+# Legacy EHSS samples precompute compatibility tool
 add_executable(ehss_samples_precompute
     ../tools/ehss_samples_precompute.cpp
 )
 target_link_libraries(ehss_samples_precompute PRIVATE icarion_core)
 
-# EHSS offline sample precompute tool
+# Legacy EHSS offline precompute compatibility tool
 add_executable(ehss_offline_precompute
     ../tools/ehss_offline_precompute.cpp
 )

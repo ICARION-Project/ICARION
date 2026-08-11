@@ -2,6 +2,29 @@
 
 All notable changes to this project follow [Semantic Versioning](https://semver.org/) and are documented in this file.
 
+## [1.1.3] - 2026-08-11
+
+### Added
+
+- Built-in Mantina-2009 vdW parameters and complete custom parameter sets with canonical hashes.
+- Shared rigid multi-site ion and neutral geometries, including molecular-neutral manifests.
+- Strict version 2 `icarion-gr-hss-offline-samples` serialization, compatibility checks, and deterministic scientific hashes.
+- HDF5 provenance for model selection, actual backend, vdW parameters, geometries, and precompute identity.
+
+### Changed
+
+- Renamed EHSS to **geometry-resolved single-contact hard-sphere scattering (GR-HSS)**. `EHSS` remains a legacy parser alias and produces canonical `GR-HSS` metadata.
+- Renamed the active handler, tests, and internal APIs to `GrHss…`; retained v1.x loaders, fields, kernels, and tools only under explicit `LegacyEhss…` or `legacy_ehss…` compatibility names.
+- GR-HSS samples incidence on `S²` and molecular-neutral orientation on `SO(3)`, tests every site pair, and applies one elastic impulse at the earliest contact without rotational dynamics.
+- Strict GR-HSS uses additive radii from one vdW set and does not fall back to `CCS_EHSS`, legacy EHSS samples, Lennard-Jones radii, effective molecular radii, or HSS physics.
+- GR-HSS uses the CPU reference handler in v1.1.3. A GPU request is recorded as a whole-handler CPU fallback; the actual multi-site CUDA kernel is deferred.
+- Replaced the legacy EHSS example with an online GR-HSS example for He.
+
+### Fixed
+
+- Collision-conditioned orientation sampling now weights accepted orientations by projected area while preserving deterministic seeded behavior.
+- HSS and the interaction-potential model remain numerically isolated from the GR-HSS migration.
+
 ## [1.1.2] - 2026-07-22
 
 ### Added
@@ -98,6 +121,7 @@ All notable changes to this project follow [Semantic Versioning](https://semver.
 - Validation suite shipped in-repo with scripts/results/figures.
 - Documentation: architecture, CLI usage, config schema, validation report.
 
+[1.1.3]: https://github.com/ICARION-Project/ICARION/releases/tag/v1.1.3
 [1.1.2]: https://github.com/ICARION-Project/ICARION/releases/tag/v1.1.2
 [1.1.1]: https://github.com/ICARION-Project/ICARION/releases/tag/v1.1.1
 [1.1.0]: https://github.com/ICARION-Project/ICARION/releases/tag/v1.1.0

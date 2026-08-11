@@ -35,7 +35,7 @@ Different physics requires different accuracy:
 |-------|-----------|---------|
 | Vacuum dynamics | ~1% | No stochastic effects |
 | HSS collisions | ~25% | Simple sphere model |
-| EHSS geometry | ~50% | Molecular orientation effects |
+| GR-HSS geometry | ~50% | Molecular orientation effects |
 | Langevin | ~60% | Velocity-dependent damping |
 
 ### 3. **Regression Prevention**
@@ -113,7 +113,7 @@ cd /path/to/ICARION
    - Runtime: ~20 seconds
    - **Manual run required**
 
-5. **EHSS molecular geometry** `[.]`
+5. **GR-HSS molecular geometry** `[.]`
    - Validates: Geometry-dependent collisions
    - Expected: Molecular structure affects mobility
    - Measured: 440 m/s vs 357 m/s (23% faster, ±50% tolerance)
@@ -159,7 +159,7 @@ domain.length_m = 0.01 + 0.02;             // +2cm buffer (1cm each side)
 
 #### 2. CTest Timeout (OPEN)
 
-**Problem:** HSS/EHSS tests timeout (30s) in CTest but complete in <1s when run manually.
+**Problem:** HSS/GR-HSS tests timeout (30s) in CTest but complete in <1s when run manually.
 
 **Symptoms:**
 - `ctest -R IMSDrift` hangs after 30 seconds
@@ -236,7 +236,7 @@ ctest -R "LQIT"     # LQIT tests only
 ```bash
 cd /path/to/ICARION
 
-# IMS mobility tests (HSS, EHSS)
+# IMS mobility tests (HSS, GR-HSS)
 ./build/tests/instruments/test_ims_drift "[!mayfail]"
 
 # TOF resolution test
@@ -400,4 +400,4 @@ Add header comment explaining:
 ---
 
 **Last Updated:** November 26, 2025  
-**Status:** HSS and EHSS tests complete and validated. Friction/Langevin/HSD+OU deferred to v1.1.
+**Status:** HSS and GR-HSS tests complete and validated. Friction/Langevin/HSD+OU deferred to v1.1.

@@ -690,7 +690,7 @@ ICARION's GPU acceleration is designed for **easy extensibility**. This guide sh
 
 **Current GPU Features (v1.0.0):**
 - RK4/RK45/Boris batch integrators via `GPUIntegrationStrategy` (factory-selected wrapper; intended for single-domain batches with exactly one `ElectricFieldForce` backed by a `GridFieldProvider`; falls back on space charge, magnetic forces, damping unless GPU damping is enabled, unsupported force types, or missing field providers. Non-grid providers or snapshot-based grids result in zero-field GPU integration, so avoid GPU dispatch in those cases.)
-- HSS/GR-HSS collision helper (active-ion threshold default 5000; legacy geometry upload path retained)
+- HSS collision helper (active-ion threshold default 5000); strict multi-site GR-HSS uses the CPU reference handler
 - Reactions via `GPUReactionBackend` (constant / Arrhenius / modified Arrhenius, mixtures). Flattens per-domain tables, launches XORWOW kernel, updates SoA species/mass/charge/CCS/mobility. Device buffers are pooled (RNG, species/domain/flags/reaction tables); CPU stochastic handler is the fallback.
 - Grid field arrays can be uploaded for integration when `ElectricFieldForce` uses a `GridFieldProvider` (`FieldArray` only). Non-grid providers are treated as unsupported (GPU helper falls back to zero fields).
 - Space charge P³M helper wired through `SpaceChargeGPUModel` (opt-in via `physics.enable_space_charge_gpu`, CPU fallback guaranteed)
@@ -818,7 +818,7 @@ void collision_batch(
 - `ICollisionHandler` exposes optional batch hooks:
   - `supports_batch()` advertises accelerator support.
   - `handle_batch(...)` receives the SoA ensemble plus an index list for the current domain and either processes the entire batch (returning `true`) or requests CPU fallback (`false`).
-- `GPUCollisionHandler` wraps a GR-HSS/HSS CPU handler, wires up `GPUCollisionHelper`, and implements the batch hook. It logs and falls back automatically if CUDA prerequisites are not met or if the batch is below the configured threshold.
+- `GPUCollisionHandler` wraps the HSS CPU handler, wires up `GPUCollisionHelper`, and implements the batch hook. Strict multi-site GR-HSS deliberately uses the whole CPU reference handler in v1.1.3 and records that fallback when CUDA was requested.
 - `SimulationEngine::perform_collisions(...)` groups indices per-domain after birth/domain detection, then:
   1. Calls `handle_batch(...)` when the handler advertises support.
   2. Falls back to `handle_collisions_cpu(...)` (per-ion RNG, SoA views) whenever the batch hook returns `false` or is unavailable.

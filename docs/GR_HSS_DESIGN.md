@@ -1,7 +1,8 @@
 # GR-HSS design for ICARION v1.1.3
 
-Status: proposed implementation contract. This document does not change the
-v1.1.2 numerical implementation by itself.
+Status: implemented v1.1.3 scientific and compatibility contract. The actual
+multi-site CUDA kernel is explicitly deferred; v1.1.3 uses the CPU reference
+handler for GR-HSS.
 
 ## Scope and terminology
 
@@ -14,8 +15,8 @@ ion or neutral rotational dynamics.
 
 `EHSS` remains accepted only as a legacy input alias. Parsed configurations,
 logs, newly generated files, HDF5 output, documentation, and enum-to-string
-conversion use `GR-HSS`. Existing v1.1.2 EHSS input files remain readable where
-their physical parameterization can be identified and validated.
+conversion use `GR-HSS`. Existing collision-model tokens remain readable, but
+legacy EHSS sample and CCS inputs are not silently promoted to strict GR-HSS.
 
 This work deliberately leaves the isotropic HSS and interaction-potential
 models numerically unchanged.
@@ -209,12 +210,11 @@ requires identical scientific datasets, metadata, and canonical hashes. HDF5
 container bytes are required to match only if the selected HDF5 writer can
 guarantee stable layout; otherwise a canonical content hash is authoritative.
 
-Legacy `ehss_offline_samples` files may be loaded only through an explicit
-compatibility reader. Files without enough metadata to prove geometry and
-radius compatibility must be rejected for GR-HSS rather than guessed. The
-legacy parser may continue serving the legacy `EHSS` alias with a prominent
-warning during a documented transition period, but newly produced results are
-always labelled GR-HSS.
+Legacy `ehss_offline_samples` files are retained only for reproducing older
+workflows. They are not accepted by strict GR-HSS. Strict offline input uses
+format `icarion-gr-hss-offline-samples`, version 2. The parser continues to
+accept the legacy `EHSS` model token with a warning, but it selects the same
+strict physics as `GR-HSS`; newly produced results are always labelled GR-HSS.
 
 ## Runtime compatibility checks
 
@@ -251,13 +251,12 @@ Paths are provenance hints only and are stored as portable basenames or
 user-provided logical labels. Reproducibility must depend on embedded content
 and hashes, not absolute local paths.
 
-## CPU and CUDA parity
+## CPU reference and deferred CUDA path
 
-The CPU contact implementation is the reference. CPU and CUDA share data
-layout, resolved radii, orientation samples, tie-breaking, and mathematical
-contact definition. CUDA support is not declared available until it uploads
-both ion and neutral multi-site geometries and executes the GR-HSS kernel; an
-HSS substitution is not parity.
+The CPU contact implementation is the reference. In v1.1.3, requesting GPU
+execution for GR-HSS selects a clearly recorded whole-handler CPU fallback.
+The legacy GPU geometry plumbing is not presented as a working multi-site
+GR-HSS device path, and an HSS substitution is never treated as parity.
 
 Parity tests use identical pre-generated neutral velocities, incident
 directions, relative orientations, impact parameters, and geometries. They
@@ -292,12 +291,13 @@ The implementation is accepted only with tests for:
 7. precompute determinism, full metadata, tamper detection, and strict runtime
    mismatch rejection;
 8. HSS and interaction-potential regression tests proving numerical isolation;
-9. real CPU/CUDA event-level parity where CUDA is available;
+9. whole-handler CPU fallback and truthful backend provenance when CUDA is requested;
 10. portable output with no required absolute paths.
 
 ## Implementation sequence
 
-Each stage should remain reviewable and receive its own approved commit:
+Stages 1–7 are implemented, stage 8 is deferred, and stage 9 completes the
+v1.1.3 release documentation:
 
 1. Add this design contract.
 2. Introduce the canonical Mantina/custom parameter-set resolver,
@@ -309,7 +309,7 @@ Each stage should remain reviewable and receive its own approved commit:
 6. Add the versioned deterministic GR-HSS precompute writer/reader and strict
    compatibility validation.
 7. Extend simulation HDF5 provenance and portable input snapshots.
-8. Implement the actual CUDA multi-site kernel and event-level parity suite.
+8. Deferred: implement the actual CUDA multi-site kernel and event-level parity suite.
 9. Migrate examples and documentation, add release notes, and bump to v1.1.3.
 
 Large regenerated scientific precompute tables, if distributed in the source

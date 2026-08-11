@@ -52,7 +52,6 @@ Additional repository documentation:
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common build/run issues (incl. WSL).
 - [docs/HDF5_OUTPUT_STRUCTURE.md](docs/HDF5_OUTPUT_STRUCTURE.md) — output file layout.
 - [docs/COLLISION_MODELS.md](docs/COLLISION_MODELS.md) — collision physics background and model guidance.
-- [docs/releases/RELEASE_NOTES_v1.1.3.md](docs/releases/RELEASE_NOTES_v1.1.3.md) — GR-HSS migration and v1.1.3 compatibility notes.
 - [docs/RELATED_SOFTWARE.md](docs/RELATED_SOFTWARE.md) — complementary CCS, mobility, and instrument-simulation software.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — high-level design and module overview.
 - [docs/GPU_ARCHITECTURE.md](docs/GPU_ARCHITECTURE.md) — GPU code structure and data flow.

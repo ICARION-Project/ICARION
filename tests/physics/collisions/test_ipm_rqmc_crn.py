@@ -104,12 +104,13 @@ def main() -> None:
         with h5py.File(checkpoint, "r") as handle:
             if not bool(handle["metadata/completion/is_checkpoint"][()]):
                 raise AssertionError("incomplete checkpoint not marked")
-        def reject(*extra: str, seed: str = "12345", bins: int = 3) -> None:
+        def reject(*extra: str, seed: str = "12345", bins: int = 3,
+                   orientations: int = 2, trials: int = 8, v_min: str = "500") -> None:
             cmd = [str(args.precompute_bin), "--input", str(args.repo_root / "data/species_database_v1.json"),
                    "--species", "H3O+", "--gas", "He", "--output", str(checkpoint),
                    "--gas-params", str(forcefield), "--element-params", str(forcefield),
-                   "--n-orientations", "2", "--n-trials", "8", "--v-bins", str(bins),
-                   "--v-min", "500", "--v-max", "5000", "--max-steps", "1000000",
+                   "--n-orientations", str(orientations), "--n-trials", str(trials), "--v-bins", str(bins),
+                   "--v-min", v_min, "--v-max", "5000", "--max-steps", "1000000",
                    "--max-non-asymptotic-frac", "0", "--threads", "1", "--seed", seed, *extra]
             result = subprocess.run(cmd, cwd=args.repo_root, text=True, capture_output=True)
             if result.returncode == 0:
@@ -117,7 +118,14 @@ def main() -> None:
 
         reject(*compact, "--resume", seed="12346")
         reject(*compact, "--resume", bins=5)
+        reject(*compact, "--resume", orientations=3)
+        reject(*compact, "--resume", trials=9)
+        reject(*compact, "--resume", v_min="600")
         reject("--orient-grid", "qmc", "--impact-grid", "rqmc", "--common-energy-samples",
+               "--compact-dp-stats", "--checkpoint-cells", "1", "--resume")
+        reject("--orient-grid", "rqmc", "--impact-grid", "random", "--common-energy-samples",
+               "--compact-dp-stats", "--checkpoint-cells", "1", "--resume")
+        reject("--orient-grid", "rqmc", "--impact-grid", "rqmc",
                "--compact-dp-stats", "--checkpoint-cells", "1", "--resume")
         run("checkpoint.h5", *compact, "--resume")
         for key in ("sigma_mt_m2", "sigma_event_m2", "b_max_m"):

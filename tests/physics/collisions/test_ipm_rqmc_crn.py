@@ -18,6 +18,8 @@ def main() -> None:
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--precompute-bin", type=Path, required=True)
     args = parser.parse_args()
+    args.repo_root = args.repo_root.resolve()
+    args.precompute_bin = args.precompute_bin.resolve()
 
     with tempfile.TemporaryDirectory(prefix="icarion_rqmc_crn_") as directory:
         root = Path(directory)

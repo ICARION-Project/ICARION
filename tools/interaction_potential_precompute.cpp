@@ -195,6 +195,9 @@ bool parse_args(int argc, char** argv, Options& opt) {
             opt.impact_grid = argv[++i];
         } else if (arg == "--common-energy-samples") {
             opt.common_energy_samples = true;
+        } else if (arg == "--orient-grid" || arg == "--impact-grid") {
+            std::cerr << arg << " requires a sampling mode.\n";
+            return false;
         } else if (arg == "--n-orientations" && i + 1 < argc) {
             opt.n_orientations = std::stoi(argv[++i]);
         } else if (arg == "--n-trials" && i + 1 < argc) {
@@ -302,17 +305,31 @@ bool parse_args(int argc, char** argv, Options& opt) {
     if (opt.n_orientations <= 0) {
         return false;
     }
+    if (opt.impact_grid != "random" && opt.impact_grid != "rqmc") {
+        std::cerr << "Unsupported --impact-grid '" << opt.impact_grid << "' (use random or rqmc).\n";
+        return false;
+    }
+    if (opt.orient_grid != "random" && opt.orient_grid != "qmc" &&
+        opt.orient_grid != "lebedev" && opt.orient_grid != "rqmc") {
+        std::cerr << "Unsupported --orient-grid '" << opt.orient_grid
+                  << "' (use qmc, random, lebedev, or rqmc).\n";
+        return false;
+    }
+    if ((opt.impact_grid == "rqmc" || opt.common_energy_samples || opt.orient_grid == "rqmc") &&
+        opt.gas_model != "mono") {
+        std::cerr << "RQMC and --common-energy-samples require --gas-model mono.\n";
+        return false;
+    }
+    if (opt.scan_deflection && (opt.impact_grid != "random" || opt.common_energy_samples)) {
+        std::cerr << "--impact-grid rqmc and --common-energy-samples require a velocity grid, not --scan-deflection.\n";
+        return false;
+    }
     if (opt.scan_deflection) {
         if (opt.scan_v_rel <= 0.0 || opt.scan_b_steps < 2 || opt.scan_path_stride <= 0) {
             return false;
         }
         return true;
     }
-    if (opt.impact_grid != "random" && opt.impact_grid != "rqmc") return false;
-    if (opt.orient_grid != "random" && opt.orient_grid != "qmc" &&
-        opt.orient_grid != "lebedev" && opt.orient_grid != "rqmc") return false;
-    if ((opt.impact_grid == "rqmc" || opt.common_energy_samples || opt.orient_grid == "rqmc") &&
-        opt.gas_model != "mono") return false;
     if (opt.n_trials <= 0 || opt.v_bins <= 0) {
         return false;
     }

@@ -199,6 +199,13 @@ if(Python3_EXECUTABLE)
             --expected-cuda $<BOOL:${USE_GPU_ACCEL}>
             --expected-core-only $<BOOL:${ICARION_BUILD_CORE_ONLY}>
     )
+    add_test(
+        NAME InteractionPotentialRQMCAndCRN
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_ipm_rqmc_crn.py
+            --repo-root ${CMAKE_SOURCE_DIR}
+            --precompute-bin $<TARGET_FILE:interaction_potential_precompute>
+    )
 endif()
 
 # Diagnostic: Energy distribution analysis

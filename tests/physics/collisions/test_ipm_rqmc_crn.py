@@ -67,6 +67,9 @@ def main() -> None:
         other_seed = run("other_seed.h5", *mode, seed="12346")
         if np.array_equal(values(rqmc, "orientations_quat"), values(other_seed, "orientations_quat")):
             raise AssertionError("RQMC orientations did not change with the seed")
+        threaded = run("threaded.h5", *mode, threads=2)
+        for key in ("orientations_quat", "sigma_mt_m2", "sigma_event_m2", "b_max_m"):
+            equal(rqmc, threaded, key)
         quats = values(rqmc, "orientations_quat")
         np.testing.assert_allclose(np.sum(quats * quats, axis=-1), 1, atol=1e-12)
         with h5py.File(rqmc, "r") as handle:
@@ -83,6 +86,16 @@ def main() -> None:
         nested = run("nested.h5", *mode, bins=5)
         for key in ("sigma_mt_m2", "sigma_event_m2", "b_max_m"):
             np.testing.assert_array_equal(values(rqmc, key), values(nested, key)[:, ::2], err_msg=key)
+        independent = ("--orient-grid", "qmc", "--impact-grid", "rqmc")
+        independent_3 = run("independent_3.h5", *independent)
+        independent_5 = run("independent_5.h5", *independent, bins=5)
+        if np.array_equal(values(independent_3, "sigma_mt_m2"),
+                          values(independent_5, "sigma_mt_m2")[:, ::2]):
+            raise AssertionError("without CRN, shared velocity nodes unexpectedly reused impact samples")
+        impact_other_seed = run("impact_other_seed.h5", *independent, seed="12346")
+        if np.array_equal(values(independent_3, "sigma_mt_m2"),
+                          values(impact_other_seed, "sigma_mt_m2")):
+            raise AssertionError("impact RQMC did not change with the seed")
 
         compact = ("--orient-grid", "rqmc", "--impact-grid", "rqmc",
                    "--common-energy-samples", "--compact-dp-stats", "--checkpoint-cells", "1")

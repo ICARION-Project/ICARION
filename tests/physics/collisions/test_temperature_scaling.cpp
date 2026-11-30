@@ -55,7 +55,7 @@ double thermal_energy_eV(double T_K) {
 
 // Helper: Load H3O+ geometry
 GeometryMap load_h3o_geometry() {
-    return ICARION::physics::load_geometry_map({"H3O+"}, "../../../../data/molecules");
+    return ICARION::physics::load_geometry_map({"H3O+"}, ICARION_TEST_MOLECULE_DIR, true);
 }
 
 TEST_CASE("Temperature scaling: Does equilibrium scale with T_gas?", "[collision][thermalization][temperature]") {

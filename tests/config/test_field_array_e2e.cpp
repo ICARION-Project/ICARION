@@ -10,9 +10,8 @@
  *   3. Field interpolation (interpolate_field)
  *   4. Voltage scaling (ScaleKind application)
  * 
- * Uses the example fields from examples/field_arrays/:
+ * Uses generated fixtures in the build directory:
  *   - dc_axial_unit.h5: 1V normalized (Ez = 20 V/m)
- *   - uniform_field.h5: Ez = 1000 V/m constant
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -76,7 +75,7 @@ DomainConfig load_config_from_json(const std::string& json_content) {
 
 TEST_CASE("Field array E2E: Load dc_axial_unit.h5 and verify structure", "[field_array][e2e]") {
     // Load the HDF5 file directly (bypass JSON config for now)
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     
     REQUIRE_NOTHROW([&]() {
         auto field = load_field_array(field_file);
@@ -109,7 +108,7 @@ TEST_CASE("Field array E2E: Load dc_axial_unit.h5 and verify structure", "[field
 
 
 TEST_CASE("Field array E2E: Interpolate dc_axial_unit at center", "[field_array][e2e]") {
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     // Test interpolation at center (x=0, y=0, z=25mm)
@@ -141,7 +140,7 @@ TEST_CASE("Field array E2E: Verify DC_Axial scaling logic", "[field_array][e2e][
      * This test verifies the scaling factor is correctly applied.
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     // Original field: Ez = 20 V/m
@@ -175,7 +174,7 @@ TEST_CASE("Field array E2E: Verify Constant scaling", "[field_array][e2e][scalin
      *   → Ez = 20 V/m * 50 = 1000 V/m
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     Vec3 pos(0.0, 0.0, 25e-3);
@@ -200,7 +199,7 @@ TEST_CASE("Field array E2E: Verify RF scaling (time-dependent)", "[field_array][
      *   → scale_factor = RF_amplitude * cos(π/2) = 0
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     Vec3 pos(0.0, 0.0, 25e-3);

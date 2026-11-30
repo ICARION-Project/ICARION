@@ -250,6 +250,9 @@ find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(test_temperature_scaling PRIVATE OpenMP::OpenMP_CXX)
 endif()
+target_compile_definitions(test_temperature_scaling PRIVATE
+    ICARION_TEST_MOLECULE_DIR="${CMAKE_SOURCE_DIR}/data/molecules"
+)
 add_test(NAME TemperatureScaling COMMAND test_temperature_scaling)
 
 # Diagnostic: Realistic energy transfer with sampled neutrals

@@ -36,6 +36,20 @@ Reference the result from the resolved ion entry:
 
 Use an explicit seed for publication calculations.
 
+## Optional randomized sampling
+
+`--orient-grid` defaults to deterministic `qmc`; `random` and `lebedev` remain available. Set `--orient-grid rqmc` to apply independent seed-dependent Cranley–Patterson shifts to Halton coordinates before Shoemake quaternion sampling. `--impact-grid` defaults to `random`; `--impact-grid rqmc` applies shifted Halton coordinates to the impact disk, with radius proportional to the square root of the first coordinate so the disk remains uniform in area. Each orientation and velocity cell uses its own randomization. An explicit `--seed` reproduces the realization; changing it changes the shifts. The default seed is derived from species and gas and its resolved value is stored in the output.
+
+`--common-energy-samples` reuses normalized impact coordinates across velocity bins for the same molecular orientation. This Common Random Numbers (CRN) option correlates sampling errors across energies and can improve the statistical resolution of an energy-dependent curve shape. A smoother curve does not automatically have greater absolute accuracy. The option works with either impact grid; it defaults to off. These three new options require `--gas-model mono` (the default), and impact RQMC and CRN do not apply to `--scan-deflection`. Existing default sampling is unchanged.
+
+```bash
+build/src/interaction_potential_precompute \
+  --input data/species_database_v1.json --species H3O+ --gas He \
+  --gas-params my_forcefield.json --element-params my_forcefield.json \
+  --output H3O+_He_rqmc.h5 --orient-grid rqmc --impact-grid rqmc \
+  --common-energy-samples --seed 12345
+```
+
 Optional context can be attached without changing numerical identity:
 
 ```bash
@@ -116,7 +130,7 @@ The operating system, kernel, logical CPU count, CPU model and total memory wher
 
 ### `/metadata/rng`
 
-The file stores the actual `base_seed`, whether it was explicitly supplied, its origin, `std::mt19937_64`, the orientation sampling mode, and the textual `splitmix64` per-cell derivation from base seed, orientation index, and velocity bin index. Automatic seeds use an implementation-dependent `std::hash`; the actual resolved value is nevertheless stored. Use an explicit seed for a strict cross-platform study definition.
+The file stores the actual `base_seed`, whether it was explicitly supplied, its origin, `std::mt19937_64`, the orientation sampling mode, and the textual `splitmix64` per-cell derivation from base seed, orientation index, and velocity bin index. With CRN, the velocity-bin index is replaced by zero for impact sampling. Automatic seeds use an implementation-dependent `std::hash`; the actual resolved value is nevertheless stored. Use an explicit seed for a strict cross-platform study definition.
 
 ### `/metadata/species` and `/metadata/neutral`
 
@@ -124,7 +138,7 @@ These groups describe the resolved calculation, not just source filenames. Speci
 
 ### `/metadata/precompute`
 
-This group stores values after defaults and overrides: potential and parameter models, mixing rule, polarization model, orientation grid and count, velocity range and bin count, trials, temperature, impact parameter controls, integration tolerances and maximum steps, scale factors, full-CDF/compact mode, checkpoint interval, requested resume mode, effective OpenMP thread count, a sanitized command line, and `resolved_options_json`. Filenames in the command line are reduced to basenames so absolute paths are not disclosed.
+This group stores values after defaults and overrides: potential and parameter models, mixing rule, polarization model, orientation grid and count, velocity range and bin count, trials, temperature, impact parameter controls, integration tolerances and maximum steps, scale factors, full-CDF/compact mode, checkpoint interval, requested resume mode, effective OpenMP thread count, a sanitized command line, and `resolved_options_json`. For new sampling modes, the JSON also records `impact_grid_type`, `common_energy_samples`, and `sampling_revision`. Legacy default-mode JSON remains unchanged for checkpoint compatibility. Filenames in the command line are reduced to basenames so absolute paths are not disclosed.
 
 ### `/metadata/inputs`
 
@@ -149,6 +163,8 @@ build/src/interaction_potential_precompute \
 ```
 
 Resume validates numerical settings, model choices, seed, velocity and orientation grids, and every used input hash before accepting completed cells. A mismatch aborts rather than mixing calculations.
+
+RQMC and CRN use the same compact checkpoint workflow. Their modes are part of the resolved options checked on resume. Full-CDF output cannot use periodic checkpoints; this restriction also applies to RQMC and CRN.
 
 Annotations are immutable across checkpoints. Resume without flags preserves an existing annotation. A supplied annotation must match the checkpoint content exactly, while the checkpoint's original source and filename are retained. Adding a note to an unannotated checkpoint, changing or removing one, or encountering malformed/hash-mismatched annotation metadata aborts with exit code 1.
 

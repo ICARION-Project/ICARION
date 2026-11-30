@@ -2,6 +2,19 @@
 
 ICARION uses MAJOR.MINOR.PATCH release numbering. Notable compatibility and scientific behavior changes are documented in this file.
 
+## [1.1.4] - Unreleased
+
+### Added
+
+- Optional shifted-Halton RQMC molecular orientations and uniform-area impact-disk samples in the offline IPM precompute tool for monoatomic gases.
+- Optional Common Random Numbers across velocity bins to improve resolution of energy-dependent curve shapes by correlating sampling errors. Smoother curves do not imply greater absolute accuracy.
+- Focused sampling, provenance, nested-grid, and checkpoint/resume regression coverage.
+
+### Compatibility
+
+- Default QMC orientations and random impact samples remain unchanged. Existing HDF5 numerical format version 1 remains readable; new settings are recorded in resolved metadata when selected.
+- Compact IPM checkpoints can resume only with matching sampling settings and inputs. Full-CDF output retains its existing checkpoint restriction.
+
 ## [1.1.3] - 2026-08-11
 
 ### Added

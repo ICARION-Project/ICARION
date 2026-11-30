@@ -50,6 +50,8 @@ struct Options {
     std::string param_model = "sigma_epsilon";
     std::string format = "hdf5";
     std::string orient_grid = "qmc";
+    std::string impact_grid = "random";
+    bool common_energy_samples = false;
     int n_orientations = 50;
     int n_trials = 20000;
     int threads = 0;
@@ -111,7 +113,9 @@ void print_usage() {
         << "  --potential <lj1264|exp6>   Potential model (default: lj1264)\\n"
         << "  --param-model <sigma_epsilon|mmff_reij>  Element parameterization (default: sigma_epsilon)\\n"
         << "  --format <hdf5|json>        Output format (default: hdf5)\\n"
-        << "  --orient-grid <qmc|random|lebedev>  Orientation grid (default: qmc)\\n"
+        << "  --orient-grid <qmc|random|lebedev|rqmc>  Orientation grid (default: qmc)\\n"
+        << "  --impact-grid <random|rqmc>  Impact disk sampling (default: random)\n"
+        << "  --common-energy-samples     Reuse normalized impact samples across energies (mono only)\n"
         << "  --n-orientations <int>      Number of orientations (default: 50)\\n"
         << "  --n-trials <int>            Monte Carlo trials per (E,Ω) (default: 20000)\\n"
         << "  --threads <int>             OpenMP thread count (0 = runtime default)\\n"
@@ -187,6 +191,10 @@ bool parse_args(int argc, char** argv, Options& opt) {
             opt.format = argv[++i];
         } else if (arg == "--orient-grid" && i + 1 < argc) {
             opt.orient_grid = argv[++i];
+        } else if (arg == "--impact-grid" && i + 1 < argc) {
+            opt.impact_grid = argv[++i];
+        } else if (arg == "--common-energy-samples") {
+            opt.common_energy_samples = true;
         } else if (arg == "--n-orientations" && i + 1 < argc) {
             opt.n_orientations = std::stoi(argv[++i]);
         } else if (arg == "--n-trials" && i + 1 < argc) {
@@ -300,6 +308,11 @@ bool parse_args(int argc, char** argv, Options& opt) {
         }
         return true;
     }
+    if (opt.impact_grid != "random" && opt.impact_grid != "rqmc") return false;
+    if (opt.orient_grid != "random" && opt.orient_grid != "qmc" &&
+        opt.orient_grid != "lebedev" && opt.orient_grid != "rqmc") return false;
+    if ((opt.impact_grid == "rqmc" || opt.common_energy_samples || opt.orient_grid == "rqmc") &&
+        opt.gas_model != "mono") return false;
     if (opt.n_trials <= 0 || opt.v_bins <= 0) {
         return false;
     }
@@ -401,6 +414,27 @@ std::vector<std::array<double, 4>> generate_orientations_qmc(int n) {
         const double u2 = radical_inverse(static_cast<uint64_t>(i + 1), 3);
         const double u3 = radical_inverse(static_cast<uint64_t>(i + 1), 5);
         out.push_back(sample_shoemake(u1, u2, u3));
+    }
+    return out;
+}
+
+// Cranley-Patterson shift of a Halton sequence. Independent shift per replicate.
+inline double shifted_unit(double x, double shift) {
+    const double y = x + shift;
+    return y - std::floor(y);
+}
+
+std::vector<std::array<double, 4>> generate_orientations_rqmc(int n, uint64_t seed) {
+    std::mt19937_64 rng(seed ^ 0xA5B85C5E198ED849ULL);
+    std::uniform_real_distribution<double> uni(0.0, 1.0);
+    const double s1 = uni(rng), s2 = uni(rng), s3 = uni(rng);
+    std::vector<std::array<double, 4>> out;
+    out.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        const auto k = static_cast<uint64_t>(i) + 1;
+        out.push_back(sample_shoemake(shifted_unit(radical_inverse(k, 2), s1),
+                                     shifted_unit(radical_inverse(k, 3), s2),
+                                     shifted_unit(radical_inverse(k, 5), s3)));
     }
     return out;
 }
@@ -2155,6 +2189,8 @@ int main(int argc, char** argv) {
         "lebedev_grid_file", "", "orientation grid", false, false);
     if (opt.orient_grid == "random") {
         orientations = generate_orientations_random(opt.n_orientations, rng);
+    } else if (opt.orient_grid == "rqmc") {
+        orientations = generate_orientations_rqmc(opt.n_orientations, opt.seed);
     } else if (opt.orient_grid == "lebedev") {
         std::string lebedev_path = opt.lebedev_file;
         // Allow --lebedev-file to accept a point count (e.g. 110) as well as a file path
@@ -2481,6 +2517,12 @@ int main(int argc, char** argv) {
     resolved_json["mixing_rule"] = opt.mixing_rule;
     resolved_json["polarization_model"] = opt.polarization;
     resolved_json["orientation_grid_type"] = opt.orient_grid;
+    // Preserve legacy resolved metadata for default-mode checkpoint compatibility.
+    if (opt.impact_grid != "random" || opt.common_energy_samples || opt.orient_grid == "rqmc") {
+        resolved_json["impact_grid_type"] = opt.impact_grid;
+        resolved_json["common_energy_samples"] = opt.common_energy_samples;
+        resolved_json["sampling_revision"] = "shifted_halton_v1";
+    }
     resolved_json["full_cdf_mode"] = opt.store_full_cdf;
     resolved_json["effective_openmp_thread_count"] = resolved_threads;
     resolved_json["deflection_epsilon"] = opt.epsilon_deflection;
@@ -2695,7 +2737,12 @@ int main(int argc, char** argv) {
         // One runtime lookup cell: fixed molecular orientation and fixed relative
         // speed bin. All trajectories in this cell share b_max and contribute to
         // the momentum-transfer cross section used by the collision handler.
-        std::mt19937_64 local_rng(seed_for_cell(opt.seed, static_cast<uint64_t>(oi), static_cast<uint64_t>(ki)));
+        const auto sampling_ki = opt.common_energy_samples ? uint64_t{0} : static_cast<uint64_t>(ki);
+        const auto cell_seed = seed_for_cell(opt.seed, static_cast<uint64_t>(oi), sampling_ki);
+        std::mt19937_64 local_rng(cell_seed);
+        std::mt19937_64 shift_rng(cell_seed ^ 0xD1B54A32D192ED03ULL);
+        std::uniform_real_distribution<double> shift_uni(0.0, 1.0);
+        const double shift1 = shift_uni(shift_rng), shift2 = shift_uni(shift_rng);
         std::uniform_real_distribution<double> uni(0.0, 1.0);
         const double v_rel = std::exp(logv_bins[ki]);
         const Vec3 v0(0.0, 0.0, v_rel);
@@ -2798,8 +2845,10 @@ int main(int argc, char** argv) {
             // in area over the impact-parameter disk. Do not redraw failed
             // asymptotic trajectories: nonconvergence is part of the sampled
             // cell quality and must remain visible.
-            const double u1 = uni(local_rng);
-            const double u2 = uni(local_rng);
+            const double u1 = opt.impact_grid == "rqmc"
+                ? shifted_unit(radical_inverse(static_cast<uint64_t>(t) + 1, 2), shift1) : uni(local_rng);
+            const double u2 = opt.impact_grid == "rqmc"
+                ? shifted_unit(radical_inverse(static_cast<uint64_t>(t) + 1, 3), shift2) : uni(local_rng);
             const double b = b_max * std::sqrt(u1);
             const double phi = 2.0 * M_PI * u2;
             const Vec3 r0(b * std::cos(phi), b * std::sin(phi), -(b_max + z0_margin));

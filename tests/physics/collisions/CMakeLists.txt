@@ -199,6 +199,13 @@ if(Python3_EXECUTABLE)
             --expected-cuda $<BOOL:${USE_GPU_ACCEL}>
             --expected-core-only $<BOOL:${ICARION_BUILD_CORE_ONLY}>
     )
+    add_test(
+        NAME InteractionPotentialRQMCAndCRN
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_ipm_rqmc_crn.py
+            --repo-root ${CMAKE_SOURCE_DIR}
+            --precompute-bin $<TARGET_FILE:interaction_potential_precompute>
+    )
 endif()
 
 # Diagnostic: Energy distribution analysis
@@ -243,6 +250,9 @@ find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(test_temperature_scaling PRIVATE OpenMP::OpenMP_CXX)
 endif()
+target_compile_definitions(test_temperature_scaling PRIVATE
+    ICARION_TEST_MOLECULE_DIR="${CMAKE_SOURCE_DIR}/data/molecules"
+)
 add_test(NAME TemperatureScaling COMMAND test_temperature_scaling)
 
 # Diagnostic: Realistic energy transfer with sampled neutrals

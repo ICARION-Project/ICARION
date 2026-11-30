@@ -103,10 +103,10 @@ target_include_directories(test_species_loader_smoke
     ${CMAKE_SOURCE_DIR}/src
 )
 
-add_test(NAME SpeciesLoaderSmoke COMMAND test_species_loader_smoke)
-set_tests_properties(SpeciesLoaderSmoke PROPERTIES
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+target_compile_definitions(test_species_loader_smoke PRIVATE
+    ICARION_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/data"
 )
+add_test(NAME SpeciesLoaderSmoke COMMAND test_species_loader_smoke)
 
 # Species loader unit tests
 add_executable(test_species_loader_unit
@@ -237,7 +237,16 @@ target_include_directories(test_field_array_e2e
     ${CMAKE_SOURCE_DIR}/include
 )
 
-add_test(NAME FieldArrayE2E COMMAND test_field_array_e2e)
-set_tests_properties(FieldArrayE2E PROPERTIES
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+target_compile_definitions(test_field_array_e2e PRIVATE
+    ICARION_TEST_FIELD_DIR="${CMAKE_CURRENT_BINARY_DIR}/field_arrays"
 )
+if(NOT Python3_EXECUTABLE)
+    message(FATAL_ERROR "FieldArrayE2E fixtures require Python3")
+endif()
+add_test(NAME FieldArrayE2EFixtures
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generate_field_array_fixture.py
+            ${CMAKE_SOURCE_DIR}/examples/field_arrays/create_example_field_array.py
+            ${CMAKE_CURRENT_BINARY_DIR}/field_arrays)
+set_tests_properties(FieldArrayE2EFixtures PROPERTIES FIXTURES_SETUP field_array_e2e)
+add_test(NAME FieldArrayE2E COMMAND test_field_array_e2e)
+set_tests_properties(FieldArrayE2E PROPERTIES FIXTURES_REQUIRED field_array_e2e)

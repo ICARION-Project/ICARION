@@ -4,79 +4,26 @@
 /**
  * End-to-end tests for field array loading and scaling.
  * 
- * Tests the complete pipeline:
- *   1. JSON config parsing (field_array_terms)
- *   2. HDF5 file loading (load_field_array)
- *   3. Field interpolation (interpolate_field)
- *   4. Voltage scaling (ScaleKind application)
+ * Tests HDF5 file loading, field interpolation, and voltage scaling.
  * 
- * Uses the example fields from examples/field_arrays/:
+ * Uses generated fixtures in the build directory:
  *   - dc_axial_unit.h5: 1V normalized (Ez = 20 V/m)
- *   - uniform_field.h5: Ez = 1000 V/m constant
  */
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
 #include "core/io/fieldArrayLoader.h"
-#include "core/config/loader/DomainConfigLoader.h"
-#include "core/config/types/DomainConfig.h"
-#include "core/config/types/FieldsConfig.h"
 #include "core/types/Vec3.h"
 
-#include <fstream>
 #include <cmath>
 
 using namespace Catch;
 using namespace ICARION;
-using namespace ICARION::config;
-
-namespace {
-
-/**
- * Helper: Create minimal valid domain JSON for config tests
- */
-std::string create_test_domain_json(const std::string& field_array_terms_json) {
-    return R"({
-  "name": "E2E_Field_Test",
-  "instrument": "IMS",
-  "geometry": {
-    "origin_m": [0.0, 0.0, 0.0],
-    "length_m": 0.1,
-    "radius_m": 0.05
-  },
-  "env": {"temperature_K": 300.0, "pressure_Pa": 101325.0},
-  "fields": {
-    "dc": {"axial_V": 100.0, "quad_V": 0.0, "radial_V": 0.0},
-    "field_array_terms": )" + field_array_terms_json + R"(
-  }
-})";
-}
-
-/**
- * Helper: Write JSON to temporary file and load config
- */
-DomainConfig load_config_from_json(const std::string& json_content) {
-    // Write to temp file
-    std::string temp_file = "/tmp/test_field_e2e_config.json";
-    std::ofstream ofs(temp_file);
-    REQUIRE(ofs.is_open());
-    ofs << json_content;
-    ofs.close();
-    
-    // Load config
-    DomainConfigLoader loader;
-    auto config = loader.load(temp_file);
-    
-    return config;
-}
-
-} // anonymous namespace
-
 
 TEST_CASE("Field array E2E: Load dc_axial_unit.h5 and verify structure", "[field_array][e2e]") {
     // Load the HDF5 file directly (bypass JSON config for now)
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     
     REQUIRE_NOTHROW([&]() {
         auto field = load_field_array(field_file);
@@ -109,7 +56,7 @@ TEST_CASE("Field array E2E: Load dc_axial_unit.h5 and verify structure", "[field
 
 
 TEST_CASE("Field array E2E: Interpolate dc_axial_unit at center", "[field_array][e2e]") {
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     // Test interpolation at center (x=0, y=0, z=25mm)
@@ -141,7 +88,7 @@ TEST_CASE("Field array E2E: Verify DC_Axial scaling logic", "[field_array][e2e][
      * This test verifies the scaling factor is correctly applied.
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     // Original field: Ez = 20 V/m
@@ -175,7 +122,7 @@ TEST_CASE("Field array E2E: Verify Constant scaling", "[field_array][e2e][scalin
      *   → Ez = 20 V/m * 50 = 1000 V/m
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     Vec3 pos(0.0, 0.0, 25e-3);
@@ -200,7 +147,7 @@ TEST_CASE("Field array E2E: Verify RF scaling (time-dependent)", "[field_array][
      *   → scale_factor = RF_amplitude * cos(π/2) = 0
      */
     
-    std::string field_file = "examples/field_arrays/dc_axial_unit.h5";
+    std::string field_file = ICARION_TEST_FIELD_DIR "/dc_axial_unit.h5";
     auto field = load_field_array(field_file);
     
     Vec3 pos(0.0, 0.0, 25e-3);

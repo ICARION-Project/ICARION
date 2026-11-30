@@ -74,6 +74,7 @@ set_tests_properties(benchmark_soa_performance PROPERTIES
 
 # Benchmark for OpenMP SoA scaling (Phase 6)
 
+if(TARGET OpenMP::OpenMP_CXX)
 add_executable(benchmark_openmp_soa benchmark_openmp_soa.cpp)
 
 target_link_libraries(benchmark_openmp_soa
@@ -95,6 +96,7 @@ set_tests_properties(benchmark_openmp_soa PROPERTIES
     LABELS "benchmark;soa;openmp;performance"
     TIMEOUT 180
 )
+endif()
 
 # Domain lookup test
 add_executable(test_domain_manager_lookup test_domain_manager_lookup.cpp)

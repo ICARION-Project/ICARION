@@ -32,7 +32,7 @@ For common first-run problems, see [Troubleshooting](troubleshooting.md).
 
 ## Current status
 
-ICARION v1.1.3 adds strict geometry-resolved single-contact hard-sphere scattering (GR-HSS), complete vdW parameter sets, rigid multi-site neutral geometry, and collision provenance alongside equilibrium-linked reactions, `InteractionPotentialModel`, collision subcycling, diagnostics, and TIMS axial ramp fields. GPU coverage is feature-specific; strict GR-HSS uses the recorded CPU reference path in this release.
+ICARION v1.1.4 adds optional randomized quasi-Monte Carlo sampling and Common Random Numbers to offline IPM precomputation. The v1.1.3 GR-HSS, reaction, collision, and TIMS features remain available. GPU coverage is feature-specific; strict GR-HSS uses the recorded CPU reference path.
 
 For reproducibility checks, see [Validation](validation.md).
 

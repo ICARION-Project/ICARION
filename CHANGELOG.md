@@ -2,7 +2,13 @@
 
 ICARION uses MAJOR.MINOR.PATCH release numbering. Notable compatibility and scientific behavior changes are documented in this file.
 
-## [1.1.4] - Unreleased
+## [1.1.5] - 2026-12-06
+
+### Fixed
+
+- Corrected missing azimuthal randomization around the incident relative-velocity axis in online GR-HSS collisions, restoring rotational invariance. The precomputed GR-HSS path is unaffected.
+
+## [1.1.4] - 2026-11-30
 
 ### Added
 

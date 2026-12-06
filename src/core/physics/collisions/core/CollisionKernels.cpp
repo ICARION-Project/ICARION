@@ -102,13 +102,14 @@ CollisionKernels::GrHssContact CollisionKernels::find_gr_hss_first_contact(
     return best;
 }
 
-Vec3 CollisionKernels::gr_hss_single_contact_velocity(
+Vec3 CollisionKernels::gr_hss_contact_velocity_impl(
     const Vec3& v_ion_lab,
     const Vec3& v_neutral_lab,
     double ion_mass,
     double neutral_mass,
     const Vec3& incident_direction_ion_frame,
-    const Vec3& contact_normal_ion_frame
+    const Vec3& contact_normal_ion_frame,
+    PhysicsRng* rng
 ) {
     const Vec3 relative_velocity = v_ion_lab - v_neutral_lab;
     const double relative_speed = norm(relative_velocity);
@@ -126,14 +127,39 @@ Vec3 CollisionKernels::gr_hss_single_contact_velocity(
     CollisionGeometry::construct_orthonormal_basis(target_axis, target_t1, target_t2);
 
     const Vec3 body_normal = contact_normal_ion_frame / normal_norm;
-    Vec3 lab_normal = target_t1 * dot(body_normal, source_t1)
-                    + target_t2 * dot(body_normal, source_t2)
+    const double roll = rng ? 2.0 * M_PI * rng->uniform01() : 0.0;
+    const double c = std::cos(roll);
+    const double s = std::sin(roll);
+    const double transverse1 = dot(body_normal, source_t1);
+    const double transverse2 = dot(body_normal, source_t2);
+    Vec3 lab_normal = target_t1 * (c * transverse1 - s * transverse2)
+                    + target_t2 * (s * transverse1 + c * transverse2)
                     + target_axis * dot(body_normal, source_axis);
     lab_normal = lab_normal / norm(lab_normal);
 
     const Vec3 reflected = compute_reflected_velocity(relative_velocity, lab_normal);
     return to_lab_frame(
         reflected, v_ion_lab, v_neutral_lab, ion_mass, neutral_mass);
+}
+
+Vec3 CollisionKernels::gr_hss_single_contact_velocity(
+    const Vec3& v_ion_lab, const Vec3& v_neutral_lab,
+    double ion_mass, double neutral_mass,
+    const Vec3& incident_direction_ion_frame,
+    const Vec3& contact_normal_ion_frame
+) {
+    return gr_hss_contact_velocity_impl(v_ion_lab, v_neutral_lab, ion_mass,
+        neutral_mass, incident_direction_ion_frame, contact_normal_ion_frame, nullptr);
+}
+
+Vec3 CollisionKernels::gr_hss_single_contact_velocity(
+    const Vec3& v_ion_lab, const Vec3& v_neutral_lab,
+    double ion_mass, double neutral_mass,
+    const Vec3& incident_direction_ion_frame,
+    const Vec3& contact_normal_ion_frame, PhysicsRng& rng
+) {
+    return gr_hss_contact_velocity_impl(v_ion_lab, v_neutral_lab, ion_mass,
+        neutral_mass, incident_direction_ion_frame, contact_normal_ion_frame, &rng);
 }
 
 CollisionKernels::GrHssCollisionResult CollisionKernels::gr_hss_collision(
@@ -190,7 +216,7 @@ CollisionKernels::GrHssCollisionResult CollisionKernels::gr_hss_collision(
         if (contact.hit) {
             return {true, gr_hss_single_contact_velocity(
                 v_ion_lab, v_neutral_lab, ion_mass, neutral_mass,
-                direction, contact.normal_ion_frame)};
+                direction, contact.normal_ion_frame, rng)};
         }
     }
     throw std::runtime_error(

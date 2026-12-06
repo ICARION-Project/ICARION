@@ -66,7 +66,8 @@ public:
         const Vec3& impact_offset_ion_frame
     );
 
-    /** Apply one frictionless elastic impulse at a resolved GR-HSS contact. */
+    /** Apply one frictionless elastic impulse with an already resolved azimuth,
+     *  including contacts reconstructed by the precomputed GR-HSS path. */
     static Vec3 gr_hss_single_contact_velocity(
         const Vec3& v_ion_lab,
         const Vec3& v_neutral_lab,
@@ -74,6 +75,17 @@ public:
         double neutral_mass,
         const Vec3& incident_direction_ion_frame,
         const Vec3& contact_normal_ion_frame
+    );
+
+    /** Sample the missing laboratory-frame roll for an online GR-HSS contact. */
+    static Vec3 gr_hss_single_contact_velocity(
+        const Vec3& v_ion_lab,
+        const Vec3& v_neutral_lab,
+        double ion_mass,
+        double neutral_mass,
+        const Vec3& incident_direction_ion_frame,
+        const Vec3& contact_normal_ion_frame,
+        PhysicsRng& rng
     );
 
     /**
@@ -239,6 +251,11 @@ public:
     );
 
 private:
+    static Vec3 gr_hss_contact_velocity_impl(
+        const Vec3& v_ion_lab, const Vec3& v_neutral_lab,
+        double ion_mass, double neutral_mass,
+        const Vec3& incident_direction_ion_frame,
+        const Vec3& contact_normal_ion_frame, PhysicsRng* rng);
     // Numerical safety thresholds (from old implementation)
     static constexpr double MIN_VELOCITY_MAG = 1e-12;      // m/s
     static constexpr double MIN_CONTACT_DIST_SQ = 1e-24;  // m²

@@ -101,6 +101,7 @@ TEST_CASE("CollisionKernels: GR-HSS multi-site contact", "[collision][kernels][g
         const double neutral_mass = 44.0 * AMU_TO_KG;
         const Vec3 incident_body{1.0, 0.0, 0.0};
         const Vec3 normal_body{-0.8, 0.6, 0.0};
+        PhysicsRng impulse_rng(7);
 
         const Vec3 momentum_before = total_momentum(
             v_ion, ion_mass, v_neutral, neutral_mass);
@@ -108,7 +109,7 @@ TEST_CASE("CollisionKernels: GR-HSS multi-site contact", "[collision][kernels][g
                                    + kinetic_energy(v_neutral, neutral_mass);
         const Vec3 ion_after = CollisionKernels::gr_hss_single_contact_velocity(
             v_ion, v_neutral, ion_mass, neutral_mass,
-            incident_body, normal_body);
+            incident_body, normal_body, impulse_rng);
         const Vec3 neutral_after =
             (momentum_before - ion_after * ion_mass) / neutral_mass;
         const Vec3 momentum_after = total_momentum(
@@ -211,6 +212,52 @@ TEST_CASE("CollisionKernels: complete GR-HSS CPU collision", "[collision][kernel
                 {{0.0, 0.0, 0.0}}, {1.0e-12}, exhausted_rng, 1),
             Catch::Matchers::ContainsSubstring("exhausted 1 attempts"));
     }
+}
+
+TEST_CASE("CollisionKernels: elongated GR-HSS scattering has uniform lab azimuth", "[collision][kernels][gr-hss][isotropy]") {
+    PhysicsRng rng(718219);
+    constexpr int samples = 100000;
+    double cosine2 = 0.0;
+    double sine2 = 0.0;
+    for (int i = 0; i < samples; ++i) {
+        const auto result = CollisionKernels::gr_hss_collision(
+            {0.0, 0.0, 500.0}, {0.0, 0.0, 0.0}, 80.0 * AMU_TO_KG, 4.0 * AMU_TO_KG,
+            {{-8e-10, 0.0, 0.0}, {0.0, 0.0, 0.0}, {8e-10, 0.0, 0.0}},
+            {1.5e-10, 1.5e-10, 1.5e-10},
+            {{0.0, 0.0, 0.0}}, {1.5e-10}, rng);
+        REQUIRE(result.hit);
+        const double x = result.ion_velocity_lab.x;
+        const double y = result.ion_velocity_lab.y;
+        const double r2 = x * x + y * y;
+        if (r2 > 1e-20) {
+            cosine2 += (x * x - y * y) / r2;
+            sine2 += 2.0 * x * y / r2;
+        }
+    }
+    REQUIRE_THAT(cosine2 / samples, WithinAbs(0.0, 0.015));
+    REQUIRE_THAT(sine2 / samples, WithinAbs(0.0, 0.015));
+}
+
+TEST_CASE("CollisionKernels: fixed GR-HSS contact has a uniform lab roll", "[collision][kernels][gr-hss][isotropy]") {
+    PhysicsRng rng(34567);
+    constexpr int samples = 20000;
+    double sum_cosine = 0.0, sum_sine = 0.0;
+    double sum_cosine2 = 0.0, sum_sine2 = 0.0;
+    for (int i = 0; i < samples; ++i) {
+        const Vec3 v = CollisionKernels::gr_hss_single_contact_velocity(
+            {0.0, 0.0, 500.0}, {0.0, 0.0, 0.0},
+            80.0 * AMU_TO_KG, 4.0 * AMU_TO_KG,
+            {1.0, 0.0, 0.0}, {-0.8, 0.6, 0.0}, rng);
+        const double r = std::hypot(v.x, v.y);
+        REQUIRE(r > 0.0);
+        const double c = v.x / r, s = v.y / r;
+        sum_cosine += c; sum_sine += s;
+        sum_cosine2 += c * c; sum_sine2 += s * s;
+    }
+    REQUIRE_THAT(sum_cosine / samples, WithinAbs(0.0, 0.02));
+    REQUIRE_THAT(sum_sine / samples, WithinAbs(0.0, 0.02));
+    REQUIRE_THAT(sum_cosine2 / samples, WithinAbs(0.5, 0.02));
+    REQUIRE_THAT(sum_sine2 / samples, WithinAbs(0.5, 0.02));
 }
 
 TEST_CASE("CollisionKernels: HSS collision basics", "[collision][kernels][hss]") {

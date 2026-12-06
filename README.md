@@ -1,4 +1,4 @@
-ICARION v1.1.4 — Ion Collision And Reaction IntegratiON
+ICARION v1.1.5 — Ion Collision And Reaction IntegratiON
 Modular C++/CUDA framework for multi-domain ion dynamics simulation.
 
 ---
@@ -62,7 +62,7 @@ Additional repository documentation:
 # What & Who
 
 - **What is ICARION?** Modular ion trajectory simulator (C++17) for mass spectrometry, ion mobility devices and ion optics with collision and reaction support.
-- **What can it do in v1.1.4?** IMS, TIMS, RF quadrupole, Orbitrap, TOF, LQIT, FT-ICR; GR-HSS/HSS/IPM stochastic collision models; optional RQMC and CRN in IPM precomputation; Friction/Langevin/HardSphere deterministic collision models; Arrhenius and equilibrium-linked reactions; RK4/RK45/Boris integrators; HDF5 with reproducibility metadata, config snapshot, compact output, and collision diagnostics.
+- **What can it do in v1.1.5?** IMS, TIMS, RF quadrupole, Orbitrap, TOF, LQIT, FT-ICR; GR-HSS/HSS/IPM stochastic collision models; optional RQMC and CRN in IPM precomputation; Friction/Langevin/HardSphere deterministic collision models; Arrhenius and equilibrium-linked reactions; RK4/RK45/Boris integrators; HDF5 with reproducibility metadata, config snapshot, compact output, and collision diagnostics.
 - **What can it not do yet?** No full-field solver, no optimizer loop, limited GPU coverage (see below), magnetic field map providers not wired (analytical/uniform B only).
 - **Who is it for?** Researchers/engineers needing reproducible ion mobility / MS simulations with configurable physics and domains or scientists researching on ion transport regimes/phenomena.
 - **Expectation management:** ICARION prioritizes physical correctness and modularity. Performance optimization and GPU offloading are active development areas.

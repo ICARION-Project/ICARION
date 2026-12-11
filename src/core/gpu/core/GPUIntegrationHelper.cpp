@@ -158,9 +158,13 @@ bool GPUIntegrationHelper::integrate_batch_rk4(
         // Try to extract field array from provider (only grid providers supported)
         const FieldArray* field_array = try_extract_field_array(field_provider);
         
-        // Upload fields to GPU if available
+        // Upload fields to GPU if available. Incompatible FieldArray-backed
+        // providers must use the CPU path rather than silently running zero fields.
         bool use_field_interpolation = false;
-        if (field_array && is_field_valid_for_gpu(*field_array)) {
+        if (field_array && !is_field_valid_for_gpu(*field_array)) {
+            return false;
+        }
+        if (field_array) {
             if (field_array != last_field_array_ || !has_gpu_fields_) {
                 // Free previous GPU fields if any
                 if (has_gpu_fields_) {
@@ -176,8 +180,7 @@ bool GPUIntegrationHelper::integrate_batch_rk4(
                 }
                 catch (const std::exception& e) {
                     fprintf(stderr, "Warning: Failed to upload fields to GPU: %s\n", e.what());
-                    fprintf(stderr, "         Falling back to zero fields.\n");
-                    use_field_interpolation = false;
+                    return false;
                 }
             } else {
                 use_field_interpolation = true;
@@ -283,9 +286,13 @@ bool GPUIntegrationHelper::integrate_batch_rk45(
         // Try to extract field array from provider
         const FieldArray* field_array = try_extract_field_array(field_provider);
         
-        // Upload fields to GPU if available
+        // Upload fields to GPU if available. Incompatible FieldArray-backed
+        // providers must use the CPU path rather than silently running zero fields.
         bool use_field_interpolation = false;
-        if (field_array && is_field_valid_for_gpu(*field_array)) {
+        if (field_array && !is_field_valid_for_gpu(*field_array)) {
+            return false;
+        }
+        if (field_array) {
             if (field_array != last_field_array_ || !has_gpu_fields_) {
                 if (has_gpu_fields_) {
                     free_field_array_gpu(field_array_gpu_);
@@ -300,7 +307,7 @@ bool GPUIntegrationHelper::integrate_batch_rk45(
                 }
                 catch (const std::exception& e) {
                     fprintf(stderr, "Warning: Failed to upload fields to GPU: %s\n", e.what());
-                    use_field_interpolation = false;
+                    return false;
                 }
             } else {
                 use_field_interpolation = true;
@@ -412,9 +419,13 @@ bool GPUIntegrationHelper::integrate_batch_boris(
         // Try to extract field array from provider
         const FieldArray* field_array = try_extract_field_array(field_provider);
         
-        // Upload fields to GPU if available
+        // Upload fields to GPU if available. Incompatible FieldArray-backed
+        // providers must use the CPU path rather than silently running zero fields.
         bool use_field_interpolation = false;
-        if (field_array && is_field_valid_for_gpu(*field_array)) {
+        if (field_array && !is_field_valid_for_gpu(*field_array)) {
+            return false;
+        }
+        if (field_array) {
             if (field_array != last_field_array_ || !has_gpu_fields_) {
                 if (has_gpu_fields_) {
                     free_field_array_gpu(field_array_gpu_);
@@ -429,7 +440,7 @@ bool GPUIntegrationHelper::integrate_batch_boris(
                 }
                 catch (const std::exception& e) {
                     fprintf(stderr, "Warning: Failed to upload fields to GPU: %s\n", e.what());
-                    use_field_interpolation = false;
+                    return false;
                 }
             } else {
                 use_field_interpolation = true;

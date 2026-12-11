@@ -47,9 +47,10 @@ GridParams make_grid_params(const config::BoundingBox& bbox,
     params.nx = compute_cells(extent.x);
     params.ny = compute_cells(extent.y);
     params.nz = compute_cells(extent.z);
-    params.dx = extent.x / static_cast<double>(params.nx);
-    params.dy = extent.y / static_cast<double>(params.ny);
-    params.dz = extent.z / static_cast<double>(params.nz);
+    // These are node counts, including both ends of the bounding box.
+    params.dx = extent.x / static_cast<double>(params.nx - 1);
+    params.dy = extent.y / static_cast<double>(params.ny - 1);
+    params.dz = extent.z / static_cast<double>(params.nz - 1);
     params.origin = min;
     return params;
 }
@@ -58,13 +59,11 @@ GridParams make_grid_params(const config::BoundingBox& bbox,
 
 SpaceChargeGridModel::SpaceChargeGridModel(const config::DomainConfig& domain,
                                            std::unique_ptr<config::IDomainGeometry> geometry,
-                                           double padding,
-                                           int target_resolution)
-    : domain_(domain),
-      geometry_(std::move(geometry)),
-      padding_m_(padding),
+                                           double padding, int target_resolution,
+                                           double relative_tolerance, int max_iterations)
+    : domain_(domain), geometry_(std::move(geometry)), padding_m_(padding),
       resolution_hint_(target_resolution) {
-    auto bbox = geometry_->bounding_box(padding_m_);
+    auto bbox = geometry_->bounding_box(0.0);
     GridParams params = make_grid_params(bbox, resolution_hint_, padding_m_);
     ICARION::log::Logger::main()->info(
         "Space charge grid ({}) → {}x{}x{} cells, cell ≈ {:.3e} m",
@@ -74,10 +73,14 @@ SpaceChargeGridModel::SpaceChargeGridModel(const config::DomainConfig& domain,
         params.dx, params.dy, params.dz,
         params.origin);
     solver_->setGeometryMask(geometry_.get());
+    solver_->setNumerics(relative_tolerance, max_iterations);
 
     std::vector<char> mask(solver_->grid().size(), 0);
     std::vector<double> values(mask.size(), 0.0);
     geometry_->apply_spacecharge_dirichlet(solver_->grid(), mask, values);
+    // This model supplies ONLY the incremental field due to particle charge.
+    // Applied electrode voltages belong to the external field provider.
+    std::fill(values.begin(), values.end(), 0.0);
     if (!mask.empty() && mask.size() == values.size()) {
         solver_->setDirichletMask(mask);
         solver_->setDirichletValues(values);
@@ -85,7 +88,9 @@ SpaceChargeGridModel::SpaceChargeGridModel(const config::DomainConfig& domain,
 }
 
 void SpaceChargeGridModel::update_fields(const core::IonEnsemble& ions, double /*time_s*/) {
-    solver_->update(ions);
+    // Integrators call this for intermediate RK stages as well as accepted states.
+    // Do not let a call-count/movement heuristic silently skip a stage solve.
+    solver_->update(ions, true);
     const size_t n = ions.size();
     cached_field_.assign(n, core::Vec3{0.0, 0.0, 0.0});
     const auto* pos_x = ions.pos_x_data();
@@ -93,6 +98,8 @@ void SpaceChargeGridModel::update_fields(const core::IonEnsemble& ions, double /
     const auto* pos_z = ions.pos_z_data();
 
     for (size_t i = 0; i < n; ++i) {
+        if (!ions.active_data()[i] || !ions.born_data()[i])
+            continue;
         core::Vec3 pos(pos_x[i], pos_y[i], pos_z[i]);
         cached_field_[i] = solver_->fieldAt(pos);
     }

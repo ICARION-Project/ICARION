@@ -1,351 +1,211 @@
 # Configuration files
 
-ICARION simulations are controlled by JSON configuration files. A good configuration should answer six questions:
+A simulation configuration describes the instrument, the ions and gas, the fields,
+and the numerical calculation. ICARION reads JSON. Start with a repository example
+that represents the intended physical problem, then change its inputs deliberately.
+The [detailed configuration guide](../docs/CONFIG_GUIDE.md) lists the available
+settings, precedence rules and compatibility limits.
 
-1. **How long should the simulation run?** (`simulation`)
-2. **Which physics should be active?** (`physics`)
-3. **Where should output be written?** (`output`)
-4. **Which instrument regions exist?** (`domains`)
-5. **Which ions are initialized?** (`ions`)
-6. **Which species and reactions should be known?** (`species_database`, `reaction_database`)
+## Start from a complete example
 
-The main repository also contains the detailed reference file `docs/CONFIG_GUIDE.md`; this RTD page is intended as a user-facing starting point.
+The repository contains complete examples for
+[IMS](https://github.com/ICARION-Project/ICARION/blob/main/examples/ims/ims_basic.json),
+[TIMS](https://github.com/ICARION-Project/ICARION/blob/main/examples/ims/ims_tims_basic.json),
+[reactions](https://github.com/ICARION-Project/ICARION/blob/main/examples/reactions/reaction_demo.json) and
+[FEM electrode response](../examples/fieldsolver/fem_reaction/README.md).
+Some examples need external or generated field artifacts. Check the accompanying
+instructions before running them. A successful configuration check does not solve
+fields or establish numerical accuracy.
 
----
-
-## Minimal mental model
-
-A configuration is a single JSON object with the following common sections:
-
-```json
-{
-  "title": "short human-readable simulation name",
-  "species_database": "data/species_database_v1.json",
-  "reaction_database": "data/reactions_database_v1.json",
-  "simulation": {},
-  "physics": {},
-  "output": {},
-  "domains": [],
-  "ions": {}
-}
-```
-
-The schema requires `simulation`, `physics`, `output`, and at least one entry in `domains`. A normal trajectory simulation also needs `ions`, even though specialized workflows can load or generate ion ensembles differently. For example, `reaction_database` is only needed if reactions are enabled. In practice, new users should start from an example file and modify one parameter at a time.
-
-### Optional user annotation
-
-Use either `{"metadata":{"note":"Production simulation for manuscript Figure 4"}}` or `{"metadata":{"note_file":"notes/figure4_run.md"}}`. The fields are mutually exclusive and relative files resolve from the main config directory. Notes preserve exact line breaks and bytes, reject NULs and empty content, and have a 65,536-byte UTF-8 limit. They are human context only and do not affect numerical results. Avoid personal information unless intentional.
-
----
-
-## Required core sections
-
-### `simulation`
-
-This section defines the numerical time axis and integrator.
-
-| Parameter | Typical value | Unit | Meaning |
-|---|---:|---:|---|
-| `total_time_s` | `1e-4` to `1` | s | Physical simulation time. Must be long enough for ions to cross the domain or reach the relevant trapping time. |
-| `dt_s` | `1e-10` to `1e-7` | s | Base integration step. Choose smaller values for fast RF fields, high collision rates, and high kinetic energy. |
-| `integrator` | `"RK4"`, `"RK45"`, `"Boris"` | - | Numerical integrator. Use `Boris` mainly for magnetic-field problems; `RK4`/`RK45` for most electrostatic/RF examples. |
-| `write_interval` | `10` to `1000` | steps | Store every n-th integration step. Increase this to reduce HDF5 size. |
-| `rng_seed` | integer | - | Global random seed for reproducible stochastic collisions and reactions. |
-| `enable_openmp` | `true` | - | Enable OpenMP parallel execution. |
-| `enable_gpu` | `false` | - | Request GPU execution where supported. CPU is the validated default for v1.1. |
-
-Example:
+The following is a complete small trajectory configuration. Save it as
+`simulation.json`, together with the separate `species.json` shown on the
+[species page](species-database.md#small-species-database). Its one-volt axial drop
+is applied over 0.05 m. Gas momentum exchange is disabled for this first example;
+the pressure entry does not activate collisions by itself.
 
 ```json
 {
+  "path_base": "config",
+  "species_database": "species.json",
   "simulation": {
-    "total_time_s": 0.001,
-    "dt_s": 1e-9,
+    "total_time_s": 1e-7,
+    "dt_s": 1e-8,
     "integrator": "RK4",
-    "write_interval": 100,
-    "rng_seed": 42,
-    "enable_openmp":true,
-    "enable_gpu": false
-  }
-}
-```
-
-!!! tip
-    Start with a small ion count and a short `total_time_s`. Once the configuration loads and produces reasonable output, increase the ensemble size and simulation time.
-
----
-
-### `physics`
-
-This section selects the active collision, reaction, and space charge models. For more information on the used collision models, see [Collision models](collision-models.md).
-
-!!! note
-    `physics.collision_model` is a global setting for the whole run in v1.1. Different domains can use different geometry, fields, gas pressure, temperature, and gas species, but they do not select separate collision models.
-
-| Parameter | Example | Meaning |
-|---|---|---|
-| `collision_model` | `"NoCollisions"`, `"Friction"`, `"HSS"`, `"GR-HSS"`, `"InteractionPotentialModel"` | Selects ion-neutral collision handling; `EHSS` is a legacy alias for strict `GR-HSS`. |
-| `collision_subcycles_per_step` | `1` | Splits each stochastic collision update into smaller substeps; useful when event probabilities become large, but still an approximation. For the most event-resolved calculations, choose `dt_s` so that at most one collision per ion and base time step is expected. |
-| `collision_multi_event_mode` | `false` | Enables a practical multi-event collision approximation by enforcing enough subcycles to allow multiple stochastic collision opportunities within one macro step. |
-| `collision_max_events_per_step` | `1` | Minimum subcycle count used by `collision_multi_event_mode`. |
-| `enable_reactions` | `true` / `false` | Enables stochastic species conversion from the reaction database based on configured reaction kinetics. |
-| `enable_space_charge` | `true` / `false` | Enables ion-ion space charge effects if configured. |
-| `space_charge_model` | `"auto"`, `"direct"`, `"grid"`, `"gpu"` | Selects the space charge backend. `auto` chooses an appropriate CPU model unless GPU space charge is explicitly requested and available. |
-| `ipm_orientation_mode` | `"random"` or `"fixed"` | Orientation sampling for `InteractionPotentialModel`; omitted configs default to `"random"`. |
-| `ipm_fixed_orientation_index` | `0` | Orientation index used when `ipm_orientation_mode` is `"fixed"`. |
-| `ipm_vrel_log_prefix` | `"debug/ipm_vrel"` | Optional relative-velocity diagnostic CSV prefix for `InteractionPotentialModel`. |
-| `ipm_momentum_log_prefix` | `"debug/ipm_dp"` | Optional momentum-kick diagnostic CSV prefix for `InteractionPotentialModel`. |
-
-Strict GR-HSS selects its vdW parameter set and optional molecular-neutral
-geometry manifest under `physics.gr_hss`:
-
-```json
-{
-  "physics": {
-    "collision_model": "GR-HSS",
-    "gr_hss": {
-      "vdw_parameter_set": {
-        "builtin": "mantina-2009"
-      },
-      "neutral_geometries_file": "data/molecular_neutrals.json"
-    }
-  }
-}
-```
-
-Omit `neutral_geometries_file` for built-in monatomic He, Ne, Ar, Kr, or Xe. A custom vdW set can
-be supplied with exactly one of `vdw_parameter_set.file` or
-`vdw_parameter_set.inline` instead of `builtin`; custom sets must be complete
-for every active ion and neutral element.
-
-Example without reactions:
-
-```json
-{
-  "physics": {
-    "collision_model": "HSS",
-    "enable_reactions": false,
-    "enable_space_charge": false
-  }
-}
-```
-
-Example with reactions:
-
-```json
-{
-  "species_database": "data/species_database_v1.json",
-  "reaction_database": "data/reactions_database_v1.json",
-  "physics": {
-    "collision_model": "HSS",
-    "enable_reactions": true
-  }
-}
-```
-
----
-
-### `output`
-
-This section controls where ICARION writes HDF5 trajectories and snapshots.
-
-| Parameter | Example | Meaning |
-|---|---|---|
-| `folder` | `"results/ims"` | Output directory. |
-| `trajectory_file` | `"ims_trajectories.h5"` | Main HDF5 output file name. |
-| `trajectory_mode` | `"full"` or `"minimal"` | Full trajectories or compact final-state only output. |
-
-Example:
-
-```json
-{
+    "write_interval": 1
+  },
+  "physics": {"collision_model": "NoCollisions"},
   "output": {
-    "folder": "results/ims",
-    "trajectory_file": "ims_trajectories.h5",
-    "trajectory_mode": "full"
-  }
-}
-```
-
-See [Output files](output-files.md) and [Analysis workflow](analysis.md) for what to do with the generated HDF5 file.
-
----
-
-## Domains
-
-`domains` is an array of instrument regions. A simple IMS simulation may contain one domain; a multi-dommanin (e.g., IMS-quadrupole) simulation contains at least two. See [Multi-domain simulations](multi-domain.md) for more details.
-
-Each domain should define:
-
-| Group | Typical fields | Meaning |
-|---|---|---|
-| identity | `name`, `instrument` | Human-readable name and instrument/domain type. |
-| geometry | `origin_m`, `length_m`, `radius_m` | Spatial extent and geometry boundaries. When ions reach these boundaries, the boundary actions specified by `boundary` will be enforced. |
-| environment | `pressure_Pa`, `temperature_K`, `gas_species` | Neutral gas conditions used by collisions, reactions, and transport. |
-| fields | instrument-dependent | DC, RF, AC, and/or magnetic fields for analytic fields; or imported field arrays. |
-| boundary | `type` | Specifies what happens when ions reach a domain wall. These including absorption or different reflection descriptions, see [Boundary conditions](boundary-conditions.md). |
-
-Available `instrument` types include: 
-* ion mobility spectrometers: `IMS`
-* trapped ion mobility spectrometers: `TIMS`
-* linear (quadrupole) ion traps: `LQIT`
-* Orbitraps: `ORBITRAP` 
-* RF-Quadrupole (either as ion guide or mass filter, depending on specified voltages): `QUADRUPOLE`
-* time-of-flight regions: `TOF`
-* FT-ICR: `FT-ICR`, or `FTICR`
-
-Minimal IMS domain skeleton:
-
-```json
-{
-  "domains": [
-    {
-      "name": "drift_region",
-      "instrument": "IMS",
-      "geometry": {
-        "origin_m": [0.0, 0.0, 0.0],
-        "length_m": 0.1,
-        "radius_m": 0.01
-      },
-      "environment": {
-        "pressure_Pa": 2000.0,
-        "temperature_K": 300.0,
-        "gas_species": "He"
-      }
-    }
-  ]
-}
-```
-
-### Choosing domain parameters
-
-For a first IMS run:
-
-- Use one domain with `instrument = "IMS"`.
-- Use He if you want to compare to the provided species database and validation examples.
-- Start at moderate pressure, e.g. `200 Pa`, for stochastic HSS/GR-HSS runs.
-- Use a with appropriate length that the ion cloud leaves the starting region during `total_time_s`.
-
-For RF devices:
-
-- Make sure `dt_s` resolves the RF period. As a rule of thumb, use many integration steps (at least more than 10, ideally more) per RF cycle.
-- Keep the first run short and inspect whether ions remain inside the geometry.
-
-For coupled simulations with multiple instrument domains, see [Multi-domain simulations](multi-domain.md).
-
-Field keys, waveform references, field array implementation, and magnetic field options are
-covered in [Fields and waveforms](fields-waveforms.md), with all required voltage parameters for each instrument summarized. 
-Boundary behavior is covered in [Boundary conditions](boundary-conditions.md).
-
----
-
-## Ion initialization
-
-The `ions` section defines which ion species are simulated and how their initial positions and velocities are sampled.
-
-The common pattern is:
-
-```json
-{
+    "folder": "results",
+    "trajectory_file": "trajectory.h5",
+    "print_progress": false
+  },
   "ions": {
-    "species": [
-      {
-        "id": "H3O+",
-        "count": 1000,
-        "position": {
-          "type": "gaussian",
-          "center": [0.0, 0.0, 0.0],
-          "std": [0.001, 0.001, 0.001]
-        },
-        "velocity": {
-          "type": "thermal",
-          "temperature_K": 300.0
-        }
-      }
-    ]
-  }
+    "species": [{
+      "id": "H3O+",
+      "count": 4,
+      "position": {"type": "point", "center": [0, 0, 0.001]},
+      "velocity": {"type": "fixed", "value": [0, 0, 0]}
+    }]
+  },
+  "domains": [{
+    "name": "drift",
+    "instrument": "IMS",
+    "geometry": {"origin_m": [0, 0, 0], "length_m": 0.05, "radius_m": 0.01},
+    "env": {"temperature_K": 300, "pressure_Pa": 200, "gas_species": "He"},
+    "fields": {"DC": {"axial_V": 1}},
+    "boundary": {"type": "Absorption"}
+  }]
 }
 ```
 
-Available position distributions include:
+All coordinates and lengths here are in metres, time is in seconds, pressure in
+pascal, temperature in kelvin and voltage in volts. Species files use additional
+units described below. JSON keys are case-sensitive: use `fields.DC`, `RF` and
+`AC`, and lower-case distribution names such as `point` and `thermal`.
 
-| Type | Required parameters | Meaning |
-|---|---|---|
-| `point` | `center` | All ions start at one coordinate. |
-| `gaussian` | `center`, `std` | Normal distribution with independent x/y/z widths. |
-| `uniform_sphere` | `center`, `radius` | Uniform sphere. |
-| `uniform_cylinder` | `center`, `radius`, `length` | Uniform cylinder aligned with z. |
-| `uniform_box` | `min`, `max` | Uniform rectangular box. |
+## What the sections mean
 
-Available velocity distributions include:
+| Section | Physical or numerical purpose |
+| --- | --- |
+| `simulation` | Duration, timestep, integrator, output interval, random seed and execution controls |
+| `physics` | One global collision model; optional reactions and space charge |
+| `domains` | Instrument regions with their geometries, gas conditions, applied fields and boundaries |
+| `ions` | Initial species, populations, position/velocity distributions and optional birth times, or a JSON ion-cloud file |
+| `output` | Location, trajectory sampling format and optional diagnostics |
+| `species_database`, `reaction_database` | Paths to the physical species properties and reaction mechanism |
+| `waveforms` | Named time-dependent values used by field or pressure settings |
+| `fieldsolver_preprocessing` | Optional geometry generation and field solves before trajectory setup |
+| `metadata` | A human-readable note, independent of the physical model |
 
-| Type | Required parameters | Meaning |
-|---|---|---|
-| `thermal` | `temperature_K` | Maxwellian thermal velocities with uniform random orientation sampling. |
-| `fixed` | `value` | Same velocity vector for all ions. |
-| `kinetic` | `energy_eV`, `direction` | Directed kinetic energy, optionally with `spread_angle_deg`. |
-| `gaussian` | `mean`, `std` | Gaussian velocity components. |
+A usable trajectory configuration needs the first five sections and at least one
+domain. Each domain needs `name`, `instrument`, `geometry` and `env` (the legacy
+alias is `environment`). Define one of the environment names. Fields may be omitted
+for a zero-field calculation. Species IDs must match their database entries exactly.
 
-!!! warning
-    The `id` in `ions.species[].id` must match a species ID in the species database. If the species database is missing or the ID differs by spelling/case, the run may fail validation.
+## Time, numerical method and output sampling
 
----
+`total_time_s` and `dt_s` are required positive numbers. `write_interval` is a
+positive integer; its default is 100. The requested recording period is
+`write_interval * dt_s`, with snapshots recorded at accepted states. Adaptive or
+clipped steps need not produce a snapshot every N accepted outer-loop steps.
+A smaller output interval records more states but does not refine the integration.
+Zero and negative intervals are rejected before the output schedule is constructed,
+including values supplied through CLI overrides.
 
-## Species and reaction database paths
+The production integrator names are exactly `RK4`, `RK45` and `Boris`. Select the
+integrator globally. RK45 adapts the step using built-in error controls; its
+absolute minimum step can be set with `rk45_min_step_s` or `rk45_settings.dt_min`.
+The [technical reference](../docs/CONFIG_GUIDE.md#time-and-execution) describes
+reserved options and the limits of per-domain settings.
 
-Use explicit database paths when possible:
+Choose the timestep by convergence of the intended observable. Resolve RF motion,
+field gradients, collision relaxation and boundaries; an output plot that looks
+smooth is not an accuracy test. Stochastic calculations also need adequate ion
+populations and independent-seed uncertainty estimates.
 
-```json
-{
-  "species_database": "data/species_database_v1.json",
-  "reaction_database": "data/reactions_database_v1.json"
-}
-```
+`rng_seed` defaults to 42. CPU OpenMP and GPU requests both default to false.
+Enable OpenMP explicitly with `simulation.enable_openmp: true` when appropriate.
+Adaptive execution has additional threading restrictions. GPU paths are experimental
+and model-dependent; see [Installation](installation.md#optional-gpu-build).
 
-If a path is not specified, ICARION can search for fallback database files under `data/`, but explicit paths make published simulations easier to reproduce.
+## Gas, collisions and reactions
 
-See [Species database](species-database.md) and [Reactions](reactions.md) for examples.
+The domain gas is specified by pressure, temperature and species. The number density
+is `N = P/(kB*T)`. Gas flow and mixtures are optional. A mixture's pressure is its
+total pressure, including reaction-only reservoir partial pressures. Its components
+can participate in collisions, reactions or both. See
+[reaction reservoirs](reactions.md#collision-inactive-reaction-reservoirs).
 
----
+`physics.collision_model` applies to the whole calculation. Pressure and gas
+composition may vary by domain. Supported choices are `NoCollisions`, `Friction`,
+`HSS`, `GR-HSS` and `InteractionPotentialModel`, with model-specific input data.
+Friction can be combined with OU thermal fluctuations. HSD/HardSphere/Langevin and
+incompatible OU combinations are rejected. Consult [Collision models](collision-models.md)
+before selecting mobility, cross sections, molecular geometry or offline tables.
 
-## How to validate a config before a long run
+Set `physics.enable_reactions: true` and supply the intended reaction database to
+activate chemistry. Product species and transport properties must be defined.
+[Reactions](reactions.md) describes the bath-kinetics assumptions and output limits.
+`enable_space_charge` is separately opt-in. The [space-charge page](space-charge.md)
+distinguishes free-space pair forces, a grounded cylinder and experimental
+fixed-electrode FEM response; choosing a faster method can change the physical
+boundary problem.
 
-Use the CLI dry-run mode first:
+## Fields, geometry and boundaries
+
+Instrument selectors include IMS, TIMS, TWIMS, TOF, LQIT, Quadrupole, Orbitrap and
+FT-ICR. Geometry lengths use metres. Each domain's origin is in global coordinates;
+its instrument determines the local boundary description. Arbitrary rotation input
+is not provided by the JSON domain loader.
+
+Analytical fields use `DC`, `RF`, `AC`, `TIMS` and magnetic-field blocks. Applied
+voltages and selected frequencies may be constants, waveform objects or `@name`
+references. For fixed gas density, a waveform `DC.EN_Td` is converted to an axial
+voltage using `V(t) = EN_Td(t)*1e-21*N*length_m`. Explicit `DC.axial_V` takes
+precedence. A waveform reduced field with varying pressure requires explicit axial
+voltage. Analytical RF includes the configured `phase_rad`.
+
+External fields are selected with `fields.field_array_terms`. A file may supply
+sampled Cartesian fields or a supported native FEM artifact; these are different
+formats and evaluation methods. The evaluation method and file must agree.
+See [Fields and waveforms](fields-waveforms.md),
+[FieldArray format](../docs/FIELD_ARRAY_FORMAT.md) and
+[native FEM format](../docs/NATIVE_FEM_ARTIFACT.md).
+
+Trajectory boundaries support absorption and the supported domain-transfer rules.
+Specular, diffuse and thermal reflection requests are rejected. FieldArray
+`outside_grid_policy` defaults to `error`; `zero` and restricted `absorb` are
+explicit alternatives. Absorb removes an ion after it leaves numerical field
+support, retaining its last accepted state and step-start termination time.
+RK4 intermediate stages and the calculated endpoint are checked. This is not a
+localized physical conductor contact. See [Boundary conditions](boundary-conditions.md)
+for the distinct native-contact and field-domain conventions and exclusions.
+
+## Paths and precedence
+
+Use `path_base: "config"` for a project that should run from different working
+directories. It anchors output folders and field-term files to the main
+configuration directory. Without it these two classes retain working-directory
+semantics. Database paths, ion-cloud paths, note files, GR-HSS manifests and the
+space-charge reference configuration have their own configuration-relative rules.
+Geometry and collision-table paths in a species file are relative to that database.
+The [path table](../docs/CONFIG_GUIDE.md#file-paths-and-portable-projects) lists the
+exceptions and precedence. Absolute paths remain absolute.
+
+After loading, supported `--set key=value` options can change selected settings.
+The CLI has a fixed override list, not arbitrary JSON editing. Dedicated output,
+seed, note and reaction-disable options are applied afterwards. Unknown override
+keys warn and are ignored. Database selection through `--set species_database=...`
+or `--set reaction_database=...` takes effect before the files are loaded. The
+selected properties and mechanism are used for the calculation and recorded in
+its output. Relative CLI database paths use the working directory. Store the effective
+configuration and input files for reproducibility; a command line can change what
+the original JSON requested.
+
+A top-level `metadata` note can use `note` or `note_file`, exclusively. Notes must
+be nonempty, NUL-free UTF-8 and no more than 65,536 bytes. Relative note files are
+anchored to the main configuration; CLI note files use the working directory.
+
+## Check the configuration and run a small case
+
+From the repository root:
 
 ```bash
-icarion --dry-run config.json
+python3 schema/validator.py /path/to/simulation.json
+./build/src/icarion_main --dry-run /path/to/simulation.json
+./build/src/icarion_main /path/to/simulation.json
 ```
 
-or, if the executable is still in the build tree:
+The schema checker catches structural and type errors. The executable's dry run
+loads inputs and checks the resolved configuration, including CLI overrides. It
+stops before ion generation, field loading, collision setup and any preprocessing
+solve. It cannot certify missing field artifacts, every model combination or
+scientific accuracy. A short actual run is still needed. `--validate-config` also
+checks the selected databases, but returns before other normal CLI overrides and
+physical setup.
 
-```bash
-./build/src/icarion_main --dry-run config.json
-```
-
-Then run with verbose logging:
-
-```bash
-icarion --verbose config.json
-```
-
-Useful checks before running a large ensemble:
-
-- Does every ion species exist in the species database?
-- Are all units SI in the config file unless explicitly documented otherwise?
-- Is `dt_s` small enough for RF fields/collisions?
-- Is `write_interval` large enough to avoid huge HDF5 files but small enough to resolve expected behavior?
-- Is the output folder unique for this run?
-- Are reactions disabled unless a reaction database is actually intended?
-
-After preparing a configuration, run a [first simulation](first-simulation.md).
-
----
-
-## A practical first workflow
-
-1. Copy an existing example JSON.
-2. Change only `output.folder` and `output.trajectory_file`.
-3. Run `--dry-run`.
-4. Run with 100 to 1000 ions.
-5. Inspect the HDF5 file and logs.
-6. Only then increase ion count, simulation time, and output density.
+For large calculations, retain exact input files and inspect output identities,
+completion status and the physical observable. Schema defaults are annotations;
+the loader supplies actual defaults. See [Schema documentation](../schema/README.md)
+for known schema/runtime differences. A trajectory HDF5 file is not an accepted
+`ions.from_file` input or a supported restart importer.

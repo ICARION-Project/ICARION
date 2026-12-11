@@ -1,7 +1,7 @@
 {
   "simulation": {
-    "total_time_s": 1e-5,
-    "dt_s": 1e-9,
+    "total_time_s": 1e-05,
+    "dt_s": 1e-09,
     "write_interval": 10,
     "integrator": "RK4",
     "enable_gpu": false,
@@ -24,8 +24,16 @@
         "count": 100,
         "position": {
           "type": "gaussian",
-          "center": [0.0, 0.0, 0.001],
-          "std": [0.001, 0.001, 0.0005]
+          "center": [
+            0.0,
+            0.0,
+            0.001
+          ],
+          "std": [
+            0.001,
+            0.001,
+            0.0005
+          ]
         },
         "velocity": {
           "type": "thermal",
@@ -39,7 +47,11 @@
       "name": "drift_region",
       "instrument": "IMS",
       "geometry": {
-        "origin_m": [0.0, 0.0, 0.0],
+        "origin_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
         "length_m": 0.05,
         "radius_m": 0.01
       },
@@ -47,18 +59,22 @@
         "temperature_K": 300.0,
         "pressure_Pa": 101325.0,
         "gas_species": "N2",
-        "gas_velocity_m_s": [0.0, 0.0, 0.0]
+        "gas_velocity_m_s": [
+          0.0,
+          0.0,
+          0.0
+        ]
       },
       "fields": {
         "DC": {
-          "axial_V": 400.0
+          "axial_V": 2000.0
         },
         "field_array_terms": [
           {
-            "_comment": "Field array represents 200 V/cm uniform field, scaled by DC.axial_V",
-            "file": "examples/field_arrays/ims_drift_200Vcm.h5",
+            "_comment": "Unit voltage map: Ez=20 V/m, phi=-20*z V; 1 V drop across 50 mm.",
+            "file": "examples/field_arrays/dc_axial_unit.h5",
             "scale_type": "DC_Axial",
-            "_scaling": "Effective field = 400 V/cm (2x the base array)"
+            "_scaling": "2000 * 20 V/m = 40000 V/m (400 V/cm)."
           }
         ]
       }

@@ -220,6 +220,9 @@ using WaveformVariant = std::variant<
 struct Waveform {
     std::string id;  ///< Optional ID for named waveforms
     WaveformVariant data;
+
+    // Scale output values for unit conversion, preserving all time parameters.
+    void scale_values(double factor);
     
     /**
      * @brief Evaluate waveform at time t

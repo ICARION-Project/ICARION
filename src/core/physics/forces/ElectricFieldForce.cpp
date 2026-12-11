@@ -67,13 +67,16 @@ Vec3 ElectricFieldForce::compute_soa(const ForceState& state, double t,
                                      const ForceContext& ctx) const {
     Vec3 E_field{0.0, 0.0, 0.0};
 
+    const auto trajectory = ctx.trajectory_index == static_cast<size_t>(-1)
+                                ? state.ensemble_index.value_or(0)
+                                : ctx.trajectory_index;
     // Prefer SSOT field model; fall back to providers, then internal model.
     if (ctx.field_model) {
-        E_field = ctx.field_model->E(state.pos, t);
+        E_field = ctx.field_model->E_for_trajectory(state.pos, t, trajectory);
     } else if (ctx.field_provider) {
-        E_field = ctx.field_provider->get_E(state.pos, t);
+        E_field = ctx.field_provider->get_E_for_trajectory(state.pos, t, trajectory);
     } else if (use_field_provider_ && field_provider_) {
-        E_field = field_provider_->get_E(state.pos, t);
+        E_field = field_provider_->get_E_for_trajectory(state.pos, t, trajectory);
     } else if (fallback_model_) {
         E_field = fallback_model_->E(state.pos, t);
     }
@@ -96,6 +99,7 @@ std::string ElectricFieldForce::name() const {
         case Inst::LQIT:              return "ElectricField(LQIT)";
         case Inst::IMS:               return "ElectricField(IMS)";
         case Inst::TIMS:              return "ElectricField(TIMS)";
+        case Inst::TWIMS:             return "ElectricField(TWIMS)";
         case Inst::TOF:               return "ElectricField(TOF)";
         case Inst::FTICR:             return "ElectricField(FTICR)";
         case Inst::Orbitrap:          return "ElectricField(Orbitrap)";

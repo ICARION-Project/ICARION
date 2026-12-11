@@ -62,7 +62,7 @@ TEST_CASE("SpaceChargeModelFactory returns nullptr when disabled or empty",
     }
 }
 
-TEST_CASE("SpaceChargeModelFactory auto-selects direct or grid models",
+TEST_CASE("SpaceChargeModelFactory never auto-switches physical boundary models",
           "[spacecharge][factory]") {
     auto cfg = make_config(true);
     auto domain = make_domain();
@@ -75,12 +75,9 @@ TEST_CASE("SpaceChargeModelFactory auto-selects direct or grid models",
         REQUIRE(model->name() == "SpaceChargeDirectModel");
     }
 
-    SECTION("large ion count creates grid model") {
+    SECTION("large ion count requires an explicit physical model") {
         constexpr std::size_t ion_count = SpaceChargeModelFactory::GRID_THRESHOLD + 1;
-        auto model = SpaceChargeModelFactory::create(cfg, domain, ion_count);
-
-        REQUIRE(model != nullptr);
-        REQUIRE(model->name() == "SpaceChargeGridModel");
+        REQUIRE_THROWS(SpaceChargeModelFactory::create(cfg, domain, ion_count));
     }
 }
 
@@ -128,3 +125,22 @@ TEST_CASE("SpaceChargeModelFactory created model is callable",
     REQUIRE(E.y == 0.0);
     REQUIRE(E.z == 0.0);
 }
+
+#ifdef ICARION_BUILD_CORE_ONLY
+TEST_CASE("Core-only rejects FEM reaction without selecting another physical model",
+          "[spacecharge][factory][core-only]") {
+    auto cfg = make_config(true, SpaceChargeModel::FemReaction);
+    auto domain = make_domain();
+    cfg.physics.space_charge_fieldsolver_config = "unavailable/reference.json";
+    // A hand-built config must fail on build capability before opening files
+    // or attempting FEM setup; direct/grid remain separate explicit choices.
+    try {
+        (void)SpaceChargeModelFactory::create(cfg, domain, 2);
+        FAIL("Core-only accepted FEM reaction");
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string(error.what()) ==
+              "fem_reaction requires a full build; unavailable in core-only");
+    }
+    CHECK(cfg.physics.space_charge_model_type == SpaceChargeModel::FemReaction);
+}
+#endif

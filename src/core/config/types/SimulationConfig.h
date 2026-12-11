@@ -9,6 +9,8 @@
 #include <vector>
 #include <stdexcept>
 #include <optional>
+#include <cmath>
+#include <limits>
 
 namespace ICARION::config {
 
@@ -73,19 +75,19 @@ struct SimulationConfig {
      * Should be called after loading from JSON.
      */
     void compute_derived() {
-        if (dt_s <= 0.0) {
-            throw std::runtime_error("dt_s must be positive");
+        const auto validation = validate();
+        if (!validation.valid) {
+            throw std::runtime_error(validation.errors.front());
         }
-        if (total_time_s <= 0.0) {
-            throw std::runtime_error("total_time_s must be positive");
-        }
-        
+
         total_steps = static_cast<int>(total_time_s / dt_s);
         
         // Build output time array
         t_eval.clear();
-        for (int i = 0; i <= total_steps; i += write_interval) {
+        for (int i = 0;;) {
             t_eval.push_back(i * dt_s);
+            if (write_interval > total_steps - i) break;
+            i += write_interval;
         }
         // Ensure final time is included
         if (t_eval.empty() || t_eval.back() < total_time_s) {
@@ -99,17 +101,22 @@ struct SimulationConfig {
     ValidationResult validate() const {
         ValidationResult result;
         
-        if (dt_s <= 0.0) {
-            result.add_error("dt_s must be positive");
+        if (!std::isfinite(dt_s) || dt_s <= 0.0) {
+            result.add_error("dt_s must be finite and positive");
         }
-        if (total_time_s <= 0.0) {
-            result.add_error("total_time_s must be positive");
+        if (!std::isfinite(total_time_s) || total_time_s <= 0.0) {
+            result.add_error("total_time_s must be finite and positive");
         }
         if (write_interval <= 0) {
             result.add_error("write_interval must be positive");
         }
         if (dt_s > total_time_s) {
             result.add_error("dt_s exceeds total_time_s");
+        }
+        if (std::isfinite(dt_s) && dt_s > 0.0 && std::isfinite(total_time_s) && total_time_s > 0.0) {
+            const double steps = std::trunc(total_time_s / dt_s);
+            if (!std::isfinite(steps) || steps > std::numeric_limits<int>::max())
+                result.add_error("total_time_s/dt_s exceeds supported step count");
         }
         if (rk45_min_step_s < 0.0) {
             result.add_error("rk45_min_step_s must be non-negative");

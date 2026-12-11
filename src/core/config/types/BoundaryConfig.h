@@ -88,6 +88,10 @@ struct BoundaryConfig {
      */
     ValidationResult validate() const {
         ValidationResult result;
+
+        if (type != BoundaryActionType::Absorption) {
+            result.add_error("Production reflection boundaries are unsupported; use Absorption");
+        }
         
         if (accommodation_coeff < 0.0 || accommodation_coeff > 1.0) {
             result.add_error("Accommodation coefficient must be in [0,1], got " + 

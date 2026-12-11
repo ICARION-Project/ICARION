@@ -1,0 +1,467 @@
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
+name: FieldSolver Validation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fieldsolver-validation.yml"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "cmake/Packaging.cmake"
+      - "examples/fieldsolver/**"
+      - "examples/fieldsolver/geometry_build/**"
+      - "schema/**"
+      - "schema/fieldsolver-geometry-build.schema.json"
+      - "src/fieldsolver/**"
+      - "src/core/utils/FieldTime.h"
+      - "tests/integrator/test_waveform_rk4.cpp"
+      - "tests/integrator/test_ring_contacts.cpp"
+      - "tests/integrator/CMakeLists.txt"
+      - "rtd/waveform-time-integration.md"
+      - "src/core/config/**"
+      - "src/core/geometry/**"
+      - "src/core/integrator/**"
+      - "src/core/gpu/**"
+      - "src/core/io/**"
+      - "src/core/physics/spacecharge/**"
+      - "src/io/**"
+      - "src/main/setup/FieldSolverPreprocessor.*"
+      - "src/main/setup/PhysicsSetup.*"
+      - "tools/convert_field_array_format.py"
+      - "tools/fieldsolver_geometry_build.py"
+      - "requirements-fieldsolver-geometry.txt"
+      - "requirements-fieldsolver-validation.txt"
+      - "packaging/windows/icarion-fieldsolver-geometry-build.bat"
+      - ".github/workflows/release-packages.yml"
+      - "docs/FIELD_ARRAY_FORMAT.md"
+      - "docs/NATIVE_FEM_ARTIFACT.md"
+      - "docs/releases/RELEASE_NOTES_v1.2.0.md"
+      - "docs/CLI_USAGE.md"
+      - "docs/PACKAGING.md"
+      - "README.md"
+      - "rtd/index.md"
+      - "rtd/validation.md"
+      - "rtd/boundary-conditions.md"
+      - "rtd/fields-waveforms.md"
+      - "rtd/configuration.md"
+      - "rtd/fieldsolver*.md"
+      - "rtd/space-charge.md"
+      - "rtd/release-packages.md"
+      - "mkdocs.yml"
+      - "src/core/physics/forces/**"
+      - "src/CMakeLists.txt"
+      - "validation/fieldsolver/**"
+      - "tests/config/test_field_array_e2e.cpp"
+      - "tests/config/test_field_array_terms_loader.cpp"
+      - "tests/config/test_fieldsolver_config_loader.cpp"
+      - "tests/io/test_field_writer.cpp"
+      - "tests/io/test_hdf5_writer.cpp"
+      - "tests/physics/spacecharge/CMakeLists.txt"
+      - "tests/physics/spacecharge/test_space_charge_factory.cpp"
+      - "tests/integration/test_fieldsolver_preprocessor.cpp"
+      - "tests/integration/test_einzel_lens.py"
+      - "tests/integration/test_native_tet_workflow.py"
+      - "tests/integration/CMakeLists.txt"
+      - "tests/physics/fieldsolver/**"
+      - "tests/physics/forces/test_field_model_provider.cpp"
+      - "validation/scripts/fieldsolver/**"
+      - "validation/README.md"
+      - "validation/scripts/README.md"
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/v1.2-fieldsolver"
+    paths:
+      - ".github/workflows/fieldsolver-validation.yml"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "cmake/Packaging.cmake"
+      - "examples/fieldsolver/**"
+      - "examples/fieldsolver/geometry_build/**"
+      - "schema/**"
+      - "schema/fieldsolver-geometry-build.schema.json"
+      - "src/fieldsolver/**"
+      - "src/core/utils/FieldTime.h"
+      - "tests/integrator/test_waveform_rk4.cpp"
+      - "tests/integrator/test_ring_contacts.cpp"
+      - "tests/integrator/CMakeLists.txt"
+      - "rtd/waveform-time-integration.md"
+      - "src/core/config/**"
+      - "src/core/geometry/**"
+      - "src/core/integrator/**"
+      - "src/core/gpu/**"
+      - "src/core/io/**"
+      - "src/core/physics/spacecharge/**"
+      - "src/io/**"
+      - "src/main/setup/FieldSolverPreprocessor.*"
+      - "src/main/setup/PhysicsSetup.*"
+      - "tools/convert_field_array_format.py"
+      - "tools/fieldsolver_geometry_build.py"
+      - "requirements-fieldsolver-geometry.txt"
+      - "requirements-fieldsolver-validation.txt"
+      - "packaging/windows/icarion-fieldsolver-geometry-build.bat"
+      - ".github/workflows/release-packages.yml"
+      - "docs/FIELD_ARRAY_FORMAT.md"
+      - "docs/NATIVE_FEM_ARTIFACT.md"
+      - "docs/releases/RELEASE_NOTES_v1.2.0.md"
+      - "docs/CLI_USAGE.md"
+      - "docs/PACKAGING.md"
+      - "README.md"
+      - "rtd/index.md"
+      - "rtd/validation.md"
+      - "rtd/boundary-conditions.md"
+      - "rtd/fields-waveforms.md"
+      - "rtd/configuration.md"
+      - "rtd/fieldsolver*.md"
+      - "rtd/space-charge.md"
+      - "rtd/release-packages.md"
+      - "mkdocs.yml"
+      - "src/core/physics/forces/**"
+      - "src/CMakeLists.txt"
+      - "validation/fieldsolver/**"
+      - "tests/config/test_field_array_e2e.cpp"
+      - "tests/config/test_field_array_terms_loader.cpp"
+      - "tests/config/test_fieldsolver_config_loader.cpp"
+      - "tests/io/test_field_writer.cpp"
+      - "tests/io/test_hdf5_writer.cpp"
+      - "tests/physics/spacecharge/CMakeLists.txt"
+      - "tests/physics/spacecharge/test_space_charge_factory.cpp"
+      - "tests/integration/test_fieldsolver_preprocessor.cpp"
+      - "tests/integration/test_einzel_lens.py"
+      - "tests/integration/test_native_tet_workflow.py"
+      - "tests/integration/CMakeLists.txt"
+      - "tests/physics/fieldsolver/**"
+      - "tests/physics/forces/test_field_model_provider.cpp"
+      - "validation/scripts/fieldsolver/**"
+      - "validation/README.md"
+      - "validation/scripts/README.md"
+  workflow_dispatch:
+    inputs:
+      run_release_physics:
+        description: "Run deterministic FieldSolver physical release cases PV-02 through PV-06"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-fieldsolver-validation:
+    name: Linux FieldSolver validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            catch2 \
+            cmake \
+            git \
+            libeigen3-dev \
+            libhdf5-dev \
+            libjsoncpp-dev \
+            libgl1 \
+            libglu1-mesa \
+            libopenblas-dev \
+            libssl-dev \
+            nlohmann-json3-dev \
+            pkg-config \
+            python3-pip
+          python3 -m pip install --user numpy h5py matplotlib pytest gmsh jsonschema
+          python3 -m pip install --user -r requirements-fieldsolver-validation.txt
+          python3 -m pip install --user -r rtd/requirements.txt ruff
+          python3 -c "import gmsh; print(gmsh.__version__)"
+
+      - name: Configure Release CPU build
+        run: |
+          cmake -B build -S . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DICARION_BUILD_TESTS=ON \
+            -DUSE_GPU_ACCEL=OFF
+
+      - name: Build FieldSolver and tests
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run FieldSolver contract CTests
+        run: |
+          python3 examples/field_arrays/create_example_field_array.py
+          ctest --test-dir build -N -R "RingContacts|WaveformRK4|FieldSolverContracts|FieldSolverConfigLoader|FieldArrayE2E|FieldWriter|FieldArrayTermsLoader|FieldModelProvider|FieldSolverPreprocessor|FieldSolverEinzelLensExample|NativeTetFieldWorkflow" > /tmp/fieldsolver_ctests.txt
+          for test_name in RingContacts WaveformRK4 FieldSolverContracts FieldSolverConfigLoader FieldArrayE2E FieldWriter FieldArrayTermsLoader FieldModelProvider FieldSolverPreprocessor FieldSolverEinzelLensExample NativeTetFieldWorkflow; do
+            grep -q ": ${test_name}$" /tmp/fieldsolver_ctests.txt
+          done
+          ctest --test-dir build \
+            --output-on-failure \
+            --no-tests=error \
+            -R "RingContacts|WaveformRK4|FieldSolverContracts|FieldSolverConfigLoader|FieldArrayE2E|FieldWriter|FieldArrayTermsLoader|FieldModelProvider|FieldSolverPreprocessor|FieldSolverEinzelLensExample|NativeTetFieldWorkflow"
+
+      - name: Run Python negative-control tests
+        run: python3 -m pytest validation/scripts/fieldsolver/tests -q
+
+      - name: Check FieldSolver repository hygiene and documentation
+        run: |
+          ruff check validation/scripts/fieldsolver \
+            tools/fieldsolver_geometry_build.py schema/validator.py
+          python3 schema/validator.py \
+            examples/fieldsolver/*.json \
+            examples/fieldsolver/geometries/*.json
+          mkdocs build --strict
+
+      - name: Run FieldSolver geometry-build smoke
+        run: python3 validation/scripts/fieldsolver/run_geometry_build_smoke.py
+
+      - name: Run generated geometry FieldSolver E2E gate
+        run: |
+          python3 validation/scripts/fieldsolver/run_geometry_fieldsolver_e2e.py \
+            --fieldsolver build/src/fieldsolver \
+            --output-dir validation/runs/ci_geometry_fieldsolver_e2e
+
+      - name: Run FieldSolver smoke validation
+        run: |
+          python3 validation/scripts/fieldsolver/run_fieldsolver_v12_smoke.py \
+            --fieldsolver build/src/fieldsolver
+
+      - name: Run FieldSolver campaign smoke gate
+        run: |
+          python3 validation/scripts/fieldsolver/run_fieldsolver_v12_campaign.py \
+            --fieldsolver build/src/fieldsolver \
+            --preset smoke \
+            --output-dir validation/runs/ci_fieldsolver_v12_campaign_smoke
+
+      - name: Run FieldSolver physical validation smoke
+        run: |
+          python3 validation/scripts/fieldsolver/run_fieldsolver_physical_validation.py \
+            --fieldsolver build/src/fieldsolver \
+            --icarion-main build/src/icarion_main \
+            --builder tools/fieldsolver_geometry_build.py \
+            --preset smoke \
+            --output-dir validation/runs/ci_fieldsolver_physical_smoke
+
+      - name: Upload FieldSolver validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fieldsolver-validation-artifacts
+          path: |
+            validation/runs/ci_fieldsolver_v12_campaign_smoke/**
+            validation/runs/ci_fieldsolver_physical_smoke/**
+            validation/runs/ci_geometry_fieldsolver_e2e/**
+          if-no-files-found: ignore
+
+  linux-core-only-validation:
+    name: Linux core-only validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            catch2 \
+            cmake \
+            git \
+            libeigen3-dev \
+            libhdf5-dev \
+            libjsoncpp-dev \
+            libopenblas-dev \
+            libssl-dev \
+            nlohmann-json3-dev \
+            pkg-config
+
+      - name: Configure core-only build
+        run: |
+          cmake -B build-core-only -S . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DICARION_BUILD_CORE_ONLY=ON \
+            -DICARION_BUILD_TESTS=ON \
+            -DUSE_GPU_ACCEL=OFF
+
+      - name: Build core-only targets
+        run: cmake --build build-core-only -j"$(nproc)"
+
+      - name: Verify core-only target and install contents
+        run: |
+          test -x build-core-only/src/icarion_main
+          test ! -e build-core-only/src/fieldsolver
+          rm -rf tmp/core-only-install
+          cmake --install build-core-only --prefix tmp/core-only-install
+          test -x tmp/core-only-install/bin/icarion_main
+          test ! -e tmp/core-only-install/bin/fieldsolver
+          test ! -e tmp/core-only-install/bin/icarion-fieldsolver-geometry-build
+
+      - name: Run applicable core-only CTests
+        run: |
+          python3 examples/field_arrays/create_example_field_array.py
+          ctest --test-dir build-core-only \
+            --output-on-failure \
+            --no-tests=error \
+            -R "RingContacts|WaveformRK4|FieldArrayE2E|FieldArrayTermsLoader|FieldModelProvider|test_simulation_engine|test_rk4_strategy|SpaceChargeFactory|HDF5Writer"
+
+      - name: Run core-only FieldArray trajectory smoke
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("examples/ims/ims_with_field_array.json").read_text())
+          config["simulation"]["total_time_s"] = 1e-9
+          config["simulation"]["dt_s"] = 1e-9
+          config["simulation"]["write_interval"] = 1
+          config["simulation"]["enable_openmp"] = False
+          config["physics"]["enable_reactions"] = False
+          config["physics"]["enable_space_charge"] = False
+          config["output"]["folder"] = "tmp/core_only_runtime_smoke"
+          config["output"]["trajectory_file"] = "trajectory.h5"
+          config["output"]["print_progress"] = False
+          config["ions"]["species"][0]["count"] = 1
+          Path("tmp").mkdir(exist_ok=True)
+          Path("tmp/core_only_runtime_smoke.json").write_text(json.dumps(config, indent=2) + "\n")
+          PY
+          build-core-only/src/icarion_main tmp/core_only_runtime_smoke.json
+          test -f tmp/core_only_runtime_smoke/trajectory.h5
+
+  linux-fieldsolver-physical-release:
+    name: Linux complete FieldSolver v1.2 physical release
+    if: github.event_name == 'workflow_dispatch' && inputs.run_release_physics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            catch2 \
+            cmake \
+            git \
+            libeigen3-dev \
+            libhdf5-dev \
+            libjsoncpp-dev \
+            libgl1 \
+            libglu1-mesa \
+            libopenblas-dev \
+            libssl-dev \
+            nlohmann-json3-dev \
+            pkg-config \
+            python3-pip
+          python3 -m pip install --user numpy h5py pytest gmsh jsonschema
+          python3 -m pip install --user -r requirements-fieldsolver-validation.txt
+          python3 -c "import gmsh; print(gmsh.__version__)"
+
+      - name: Configure Release CPU build
+        run: |
+          cmake -B build -S . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DICARION_BUILD_TESTS=ON \
+            -DUSE_GPU_ACCEL=OFF
+
+      - name: Build FieldSolver and runtime
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run complete release test suites
+        run: |
+          mkdir -p validation/runs
+          ctest --test-dir build \
+            --output-on-failure \
+            --no-tests=error |
+            tee validation/runs/release_cpp_tests.log
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+          OPENBLAS_NUM_THREADS=1 \
+          OMP_NUM_THREADS=1 \
+          MKL_NUM_THREADS=1 \
+          python3 -m pytest validation/scripts/fieldsolver/tests -q |
+            tee validation/runs/release_python_tests.log
+
+      - name: Run deterministic physical release cases
+        run: |
+          set +e
+          python3 validation/scripts/fieldsolver/run_fieldsolver_physical_validation.py \
+            --fieldsolver build/src/fieldsolver \
+            --icarion-main build/src/icarion_main \
+            --builder tools/fieldsolver_geometry_build.py \
+            --preset release \
+            --cases PV-01,PV-05,PV-07 \
+            --output-dir validation/runs/release_p1_compatibility
+          p1_status=$?
+          python3 validation/scripts/fieldsolver/run_fieldsolver_physical_validation.py \
+            --fieldsolver build/src/fieldsolver \
+            --icarion-main build/src/icarion_main \
+            --builder tools/fieldsolver_geometry_build.py \
+            --preset release \
+            --tet-element-order 2 \
+            --fieldsolver-timeout-s 600 \
+            --reference-solver scikit-fem \
+            --output-dir validation/runs/release_p2_full
+          p2_status=$?
+          set -e
+          printf 'p1_status=%s\np2_status=%s\n' "$p1_status" "$p2_status" |
+            tee validation/runs/release_physical_status.log
+
+      - name: Run mandatory final P2-B release aggregator
+        run: |
+          set +e
+          python3 validation/scripts/fieldsolver/run_p2_b_evidence.py \
+            --campaign-root validation/runs/release_p2_full \
+            --p1-compatibility-root validation/runs/release_p1_compatibility \
+            --fieldsolver build/src/fieldsolver \
+            --icarion-main build/src/icarion_main \
+            --cpp-test-log validation/runs/release_cpp_tests.log \
+            --python-test-log validation/runs/release_python_tests.log \
+            --output-dir validation/runs/release_v12_closure
+          aggregator_status=$?
+          set -e
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          evidence = json.loads(Path(
+              "validation/runs/release_v12_closure/release_evidence.json"
+          ).read_text(encoding="utf-8"))
+          assert evidence["release_verdict"] == "ICARION_FIELDSOLVER_V1_2_RELEASE_PASS"
+          PY
+          test "$aggregator_status" -eq 0
+
+      - name: Upload deterministic physical release artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fieldsolver-deterministic-physical-release
+          path: |
+            validation/runs/release_p1_compatibility/**
+            validation/runs/release_p2_full/**
+            validation/runs/release_v12_closure/**
+            validation/runs/release_cpp_tests.log
+            validation/runs/release_python_tests.log
+            validation/runs/release_physical_status.log
+          if-no-files-found: ignore

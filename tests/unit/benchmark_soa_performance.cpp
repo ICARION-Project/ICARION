@@ -3,12 +3,9 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file benchmark_soa_performance.cpp
- * @brief Benchmark AoS vs SoA performance (Phase 3)
- * 
- * Measures:
- * - Single-core cache efficiency (expect 2-3x speedup)
- * - Memory bandwidth utilization
- * - Iteration throughput
+ * @brief Timing controls for legacy-to-SoA conversion versus an existing SoA input.
+ * Both arms use the same production SoA SimulationEngine; no AoS solver speedup
+ * or cache/bandwidth improvement is inferred from these measurements.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +18,8 @@
 #include <chrono>
 #include <iostream>
 #include <filesystem>
+#include <atomic>
+#include <stdexcept>
 
 using namespace ICARION;
 using namespace ICARION::integrator;
@@ -28,7 +27,39 @@ using namespace ICARION::core;
 using namespace ICARION::config;
 using namespace ICARION::physics;
 
-FullConfig create_benchmark_config() {
+namespace {
+class BenchmarkDirectory {
+public:
+    BenchmarkDirectory() {
+        static std::atomic<unsigned> sequence{0};
+        for (unsigned attempt = 0; attempt < 128; ++attempt) {
+            path_ = std::filesystem::temp_directory_path() /
+                ("icarion_soa_bench_" + std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count()) +
+                 "_" + std::to_string(sequence.fetch_add(1)));
+            if (std::filesystem::create_directory(path_)) return;
+        }
+        throw std::runtime_error("Cannot reserve private benchmark directory");
+    }
+    ~BenchmarkDirectory() {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+    BenchmarkDirectory(const BenchmarkDirectory&) = delete;
+    BenchmarkDirectory& operator=(const BenchmarkDirectory&) = delete;
+    const std::filesystem::path& path() const { return path_; }
+private:
+    std::filesystem::path path_;
+};
+
+// Each engine owns its DomainManager/model; a non-owning registry must never
+// survive that engine and be reused by a later invocation.
+std::vector<std::shared_ptr<ForceRegistry>> make_registries(const FullConfig& config) {
+    return {std::make_shared<ForceRegistry>(config.domains[0])};
+}
+}
+
+FullConfig create_benchmark_config(const std::filesystem::path& directory) {
     FullConfig cfg;
     
     cfg.simulation.total_time_s = 1e-5;   // 10 μs
@@ -48,7 +79,7 @@ FullConfig create_benchmark_config() {
     domain.environment.compute_derived_properties();
     cfg.domains.push_back(domain);
     
-    cfg.output.folder = "/tmp/test_soa_bench";
+    cfg.output.folder = directory.string();
     std::filesystem::create_directories(cfg.output.folder);
     cfg.output.trajectory_file = "bench_trajectory.h5";
     cfg.output.print_progress = false;
@@ -79,9 +110,8 @@ std::vector<IonState> create_benchmark_ions(size_t count) {
 }
 
 TEST_CASE("SoA Performance Benchmark - 100 ions", "[.benchmark][soa]") {
-    auto config = create_benchmark_config();
-    auto force_registry = std::make_shared<ForceRegistry>(config.domains[0]);
-    std::vector<std::shared_ptr<ForceRegistry>> registries = {force_registry};
+    BenchmarkDirectory directory;
+    auto config = create_benchmark_config(directory.path());
     auto integrator = std::make_shared<RK4Strategy>();
     
     const size_t n_ions = 100;
@@ -89,14 +119,18 @@ TEST_CASE("SoA Performance Benchmark - 100 ions", "[.benchmark][soa]") {
     auto ions_soa_init = ions_aos;
     auto ensemble = IonEnsemble::from_legacy(ions_soa_init);
     
-    BENCHMARK("AoS (baseline)") {
+    BENCHMARK("legacy input conversion + SoA engine") {
+        std::filesystem::remove(directory.path() / config.output.trajectory_file);
+        auto registries = make_registries(config);
         SimulationEngine engine(config, registries, integrator);
         auto ions_copy = IonEnsemble::from_legacy(ions_aos);
         auto res = engine.run(ions_copy);
         return res.size();
     };
     
-    BENCHMARK("SoA (Phase 3 optimized)") {
+    BENCHMARK("SoA input copy + SoA engine") {
+        std::filesystem::remove(directory.path() / config.output.trajectory_file);
+        auto registries = make_registries(config);
         SimulationEngine engine(config, registries, integrator);
         auto ensemble_copy = ensemble;
         auto res = engine.run(ensemble_copy);
@@ -105,9 +139,8 @@ TEST_CASE("SoA Performance Benchmark - 100 ions", "[.benchmark][soa]") {
 }
 
 TEST_CASE("SoA Performance Benchmark - 1000 ions", "[.benchmark][soa]") {
-    auto config = create_benchmark_config();
-    auto force_registry = std::make_shared<ForceRegistry>(config.domains[0]);
-    std::vector<std::shared_ptr<ForceRegistry>> registries = {force_registry};
+    BenchmarkDirectory directory;
+    auto config = create_benchmark_config(directory.path());
     auto integrator = std::make_shared<RK4Strategy>();
     
     const size_t n_ions = 1000;
@@ -115,14 +148,18 @@ TEST_CASE("SoA Performance Benchmark - 1000 ions", "[.benchmark][soa]") {
     auto ions_soa_init = ions_aos;
     auto ensemble = IonEnsemble::from_legacy(ions_soa_init);
     
-    BENCHMARK("AoS (baseline)") {
+    BENCHMARK("legacy input conversion + SoA engine") {
+        std::filesystem::remove(directory.path() / config.output.trajectory_file);
+        auto registries = make_registries(config);
         SimulationEngine engine(config, registries, integrator);
         auto ions_copy = IonEnsemble::from_legacy(ions_aos);
         auto res = engine.run(ions_copy);
         return res.size();
     };
     
-    BENCHMARK("SoA (Phase 3 optimized)") {
+    BENCHMARK("SoA input copy + SoA engine") {
+        std::filesystem::remove(directory.path() / config.output.trajectory_file);
+        auto registries = make_registries(config);
         SimulationEngine engine(config, registries, integrator);
         auto ensemble_copy = ensemble;
         auto res = engine.run(ensemble_copy);
@@ -131,11 +168,10 @@ TEST_CASE("SoA Performance Benchmark - 1000 ions", "[.benchmark][soa]") {
 }
 
 TEST_CASE("Manual Performance Test", "[soa][performance]") {
-    std::cout << "\n=== Manual SoA Performance Test ===" << std::endl;
+    std::cout << "\n=== Production SoA input-path timings ===" << std::endl;
     
-    auto config = create_benchmark_config();
-    auto force_registry = std::make_shared<ForceRegistry>(config.domains[0]);
-    std::vector<std::shared_ptr<ForceRegistry>> registries = {force_registry};
+    BenchmarkDirectory directory;
+    auto config = create_benchmark_config(directory.path());
     auto integrator = std::make_shared<RK4Strategy>();
     
     for (size_t n_ions : {100, 500, 1000}) {
@@ -147,12 +183,16 @@ TEST_CASE("Manual Performance Test", "[soa][performance]") {
         
         // Use a monotonic clock for CI stability; high_resolution_clock may alias
         // a non-steady wall clock on some platforms.
+        std::weak_ptr<ForceRegistry> registry_lifetime;
         auto start_aos = std::chrono::steady_clock::now();
         {
+            auto registries = make_registries(config);
+            registry_lifetime = registries.front();
             SimulationEngine engine(config, registries, integrator);
             auto ions_copy = IonEnsemble::from_legacy(ions_aos);
             auto result = engine.run(ions_copy);
         }
+        REQUIRE(registry_lifetime.expired());
         auto end_aos = std::chrono::steady_clock::now();
         auto duration_aos = std::chrono::duration<double, std::milli>(end_aos - start_aos);
         
@@ -160,24 +200,27 @@ TEST_CASE("Manual Performance Test", "[soa][performance]") {
         std::filesystem::remove(std::filesystem::path(config.output.folder) / config.output.trajectory_file);
         auto start_soa = std::chrono::steady_clock::now();
         {
+            auto registries = make_registries(config);
+            registry_lifetime = registries.front();
             SimulationEngine engine(config, registries, integrator);
             auto ensemble_copy = ensemble;
             auto result = engine.run(ensemble_copy);
         }
+        REQUIRE(registry_lifetime.expired());
         auto end_soa = std::chrono::steady_clock::now();
         auto duration_soa = std::chrono::duration<double, std::milli>(end_soa - start_soa);
         
         REQUIRE(duration_aos.count() > 0.0);
         REQUIRE(duration_soa.count() > 0.0);
 
-        double speedup = duration_aos.count() / duration_soa.count();
+        double timing_ratio = duration_aos.count() / duration_soa.count();
         
         std::cout << "\n" << n_ions << " ions:" << std::endl;
-        std::cout << "  AoS: " << duration_aos.count() << " ms" << std::endl;
-        std::cout << "  SoA: " << duration_soa.count() << " ms" << std::endl;
-        std::cout << "  Speedup: " << speedup << "x" << std::endl;
+        std::cout << "  legacy conversion + SoA engine: " << duration_aos.count() << " ms" << std::endl;
+        std::cout << "  SoA copy + SoA engine: " << duration_soa.count() << " ms" << std::endl;
+        std::cout << "  input-path timing ratio (same solver): " << timing_ratio << "x" << std::endl;
         
-        REQUIRE(speedup > 0.0);
+        REQUIRE(timing_ratio > 0.0);
     }
     
     std::cout << "\n===================================\n" << std::endl;

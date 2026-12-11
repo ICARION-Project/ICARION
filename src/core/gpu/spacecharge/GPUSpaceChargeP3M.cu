@@ -113,15 +113,12 @@ __global__ void p2g_cic_kernel(
  * 
  * **Special case:** k=0 (DC component) → set φ̂(0) = 0 (arbitrary reference)
  */
-__global__ void poisson_solve_fourier_kernel(
-    const cufftDoubleComplex* __restrict__ rho_fft,
-    cufftDoubleComplex* __restrict__ phi_fft,
-    int nx, int ny, int nz_half,
-    double dx, double dy, double dz,
-    double epsilon_0,
-    double cell_volume
-) {
+__global__ void poisson_solve_fourier_kernel(const cufftDoubleComplex* __restrict__ rho_fft,
+                                             cufftDoubleComplex* __restrict__ phi_fft, int nx,
+                                             int ny, int nz, double dx, double dy, double dz,
+                                             double epsilon_0, double cell_volume) {
     int mode_idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const int nz_half = nz / 2 + 1;
     int total_modes = nx * ny * nz_half;
     if (mode_idx >= total_modes) return;
     
@@ -135,8 +132,8 @@ __global__ void poisson_solve_fourier_kernel(
     // Wave number: k_i = 2π * freq_i / L = 2π * i / (N * dx) for i < N/2
     double Lx = nx * dx;
     double Ly = ny * dy;
-    double Lz = nz_half * 2 * dz;  // Full domain length (R2C stores half)
-    
+    double Lz = nz * dz; // R2C storage extent is not the physical period.
+
     double kx = (i < nx/2) ? (2.0 * M_PI * i / Lx) : (2.0 * M_PI * (i - nx) / Lx);
     double ky = (j < ny/2) ? (2.0 * M_PI * j / Ly) : (2.0 * M_PI * (j - ny) / Ly);
     double kz = 2.0 * M_PI * k / Lz;  // R2C: only positive frequencies (k=0 to nz_half-1)
@@ -552,20 +549,11 @@ void GPUSpaceChargeP3M::launch_poisson_solve_fourier_kernel(
     double dy = domain_size.y / config_.grid_ny;
     double dz = domain_size.z / config_.grid_nz;
     double cell_volume = dx * dy * dz;
-    
+
     poisson_solve_fourier_kernel<<<blocks, threads_per_block>>>(
-        d_rho_hat,
-        d_phi_hat,
-        config_.grid_nx,
-        config_.grid_ny,
-        nz_fourier,
-        dx,
-        dy,
-        dz,
-        epsilon_0,
-        cell_volume
-    );
-    
+        d_rho_hat, d_phi_hat, config_.grid_nx, config_.grid_ny, config_.grid_nz, dx, dy, dz,
+        epsilon_0, cell_volume);
+
     cudaError_t err = cudaGetLastError();
     if (err != cudaSuccess) {
         fprintf(stderr, "[GPUSpaceChargeP3M] Poisson kernel launch failed: %s\n", cudaGetErrorString(err));

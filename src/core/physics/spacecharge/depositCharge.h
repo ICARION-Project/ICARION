@@ -21,17 +21,16 @@
  *       ions outside the physical domain before deposition; legacy callers may pass nullptr.
  * 
  * Maps discrete ion positions to continuous charge density field using
- * particle-in-cell (PIC) methods with second-order accuracy.
+ * cloud-in-cell (PIC) weighting. Overall accuracy also depends on the field solve,
+ * geometry, gathering and time integration; it must be validated independently.
  * 
  * **Implemented deposition schemes:**
  * - **CIC (Cloud-In-Cell)**: Trilinear interpolation over 8 surrounding nodes
- *   O(h²) convergence, smooth fields, standard for publication-quality results.
+ *   Trilinear charge weights; sum to one for an in-grid source.
  *   Charge conserving, parallel-safe with OpenMP atomics.
  *   Recommended for all production simulations.
  * 
- * **Legacy methods (deprecated):**
- * - **NGP (Nearest Grid Point)**: Only used in ultra-high performance mode (N>1M ions)
- *   O(h) convergence, causes grid noise, not recommended for publication.
+ * No particle-count-dependent switch to another deposition method is made.
  * 
  * **Future enhancement (v1.1+):**
  * - TSC (Triangular Shaped Cloud): Higher-order interpolation (27 nodes)

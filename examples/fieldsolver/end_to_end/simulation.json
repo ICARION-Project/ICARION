@@ -1,0 +1,25 @@
+{
+  "title": "Portable geometry -> P2 field -> trajectory HDF5 demonstration",
+  "path_base": "config",
+  "fieldsolver_preprocessing": {
+    "geometry_builds": [{"spec": "../geometry_build/unit_cube_occ.json",
+      "mesh_output": "results/mesh.msh", "geometry_output": "results/geometry.json"}],
+    "solves": [{"config": "fieldsolver.json"}]
+  },
+  "simulation": {"total_time_s": 1e-7, "dt_s": 1e-9, "write_interval": 10,
+    "integrator": "RK4", "enable_gpu": false, "enable_openmp": false, "rng_seed": 42},
+  "physics": {"collision_model": "HSS", "enable_reactions": false, "enable_space_charge": false},
+  "output": {"folder": "results", "trajectory_file": "trajectories.h5", "print_progress": false,
+    "embed_field_arrays": false},
+  "species_database": "../../../data/species_database_v1.json",
+  "ions": {"species": [{"id": "H3O+", "count": 10,
+    "position": {"type": "gaussian", "center": [0.5, 0.5, 0.5], "std": [0.0005, 0.0005, 0.0002]},
+    "velocity": {"type": "thermal", "temperature_K": 300.0}}]},
+  "domains": [{"name": "interior_transport_region", "instrument": "IMS",
+    "geometry": {"origin_m": [0.5, 0.5, 0.25], "length_m": 0.5, "radius_m": 0.1},
+    "env": {"temperature_K": 300.0, "pressure_Pa": 1.0, "gas_species": "N2",
+      "gas_velocity_m_s": [0.0, 0.0, 0.0]},
+    "fields": {"field_array_terms": [{"file": "results/field.h5", "scale_type": "Constant",
+      "constant_V": 1.0, "field_evaluation_method": "trilinear_phi_gradient"}]}
+  }]
+}

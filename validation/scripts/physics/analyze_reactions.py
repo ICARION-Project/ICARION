@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Summaries for the reaction validation suite outputs."""
 
 from __future__ import annotations
 
 import math
 import os
+import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Tuple
+from typing import Iterable, List, Tuple
 
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
-import sys
 
 # Shared HDF5 helpers (species IDs)
 COMMON_DIR = Path(__file__).resolve().parents[1] / "common"
@@ -23,6 +26,7 @@ if not COMMON_DIR.exists():
 if str(COMMON_DIR) not in sys.path:
     sys.path.append(str(COMMON_DIR))
 from hdf5_utils import load_species_ids  # noqa: E402
+
 K_B = 1.380649e-23  # Boltzmann constant [J/K]
 E_CHARGE = 1.602176634e-19  # Elementary charge [C]
 FIT_MIN_FRACTION = 0.02  # ignore tail frames with <2% of ions to reduce noise
@@ -45,15 +49,21 @@ def load_species_counts(h5_path: Path):
         times = handle["trajectory/time"][:]
         raw = load_species_ids(handle)
         if raw.ndim == 1:
-            raw = raw[None, :]
+            raw = np.broadcast_to(raw, (len(times), len(raw)))
+        if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
+                or not (np.diff(times) > 0).all() or raw.ndim != 2
+                or raw.shape[0] != len(times) or raw.shape[1] == 0):
+            raise ValueError(f"Invalid reaction time/species samples: {h5_path}")
         frames: List[Counter] = []
         for frame in raw:
             names = []
             for value in frame:
-                names.append(str(value).strip())
+                names.append((value.decode() if isinstance(value, bytes) else str(value)).strip())
             counts = Counter(names)
             counts.pop("", None)  # remove inactive slots
             frames.append(counts)
+        if not frames[0]:
+            raise ValueError(f"Empty initial species population: {h5_path}")
     return times, frames
 
 
@@ -166,7 +176,7 @@ def analyze_equilibrium_dynamic(base: Path) -> ScenarioReport:
 
 
 def analyze_first_order(base: Path) -> ScenarioReport:
-    file_path = base / "first_order_decay" / "first_order_decay_reference.h5"
+    file_path = base / "first_order" / "first_order_decay_reference.h5"
     times, frames = load_species_counts(file_path)
     final = frames[-1]
     total = sum(frames[0].values())
@@ -175,6 +185,8 @@ def analyze_first_order(base: Path) -> ScenarioReport:
     reactant = final.get("H3O+", 0)
     predicted = total * math.exp(-k_expected * duration)
     k_fit = fit_first_order_rate(times, frames, "H3O+", total)
+    if not math.isfinite(k_fit):
+        raise ValueError("First-order rate fit is nonfinite or unavailable")
     k_fallback = reactant_decay_estimate(reactant, total, duration)
     if math.isfinite(k_fit):
         k_display = f"{k_fit:.2e} s^-1 (trajectory fit)"
@@ -197,7 +209,7 @@ def analyze_first_order(base: Path) -> ScenarioReport:
 
 
 def analyze_competing(base: Path) -> ScenarioReport:
-    file_path = base / "competing_channels" / "competing_channels_he_vs_pentanal.h5"
+    file_path = base / "competing" / "competing_channels_he_vs_pentanal.h5"
     times, frames = load_species_counts(file_path)
     final = frames[-1]
     total = sum(frames[0].values())
@@ -224,7 +236,7 @@ def analyze_competing(base: Path) -> ScenarioReport:
 
 
 def analyze_sequential(base: Path) -> ScenarioReport:
-    file_path = base / "sequential_chain" / "sequential_chain_three_species.h5"
+    file_path = base / "sequential" / "sequential_chain_three_species.h5"
     times, frames = load_species_counts(file_path)
     final = frames[-1]
     total = sum(frames[0].values())
@@ -277,6 +289,8 @@ def analyze_arrhenius(base: Path) -> ScenarioReport:
         else:
             k_est = reactant_decay_estimate(reactant, total, duration)
             est_note = "final frame"
+        if not math.isfinite(k_est):
+            raise ValueError(f"Arrhenius rate is nonfinite or unavailable: {label}")
         obs.append(
             f"  {label}: duration {duration*1e6:.2f} us, final counts {count_summary(final, ['H3O+', 'PentanalH+'])},"
             f" predicted k={k_pred:.2e} s^-1, estimated k={k_est:.2e} s^-1 ({est_note})"
@@ -345,6 +359,8 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Analyze reaction validation outputs.")
+    parser.add_argument("--output-dir", type=Path, required=True,
+                        help="New directory for plots; never write alongside input evidence")
     parser.add_argument(
         "results_dir",
         nargs="?",
@@ -361,9 +377,10 @@ def main():
         help="Optional subset of scenarios to analyze",
     )
     args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=False)
 
     results_dir = Path(args.results_dir)
-    if results_dir.name != "reactions":
+    if not any((results_dir / name).is_dir() for name in ANALYZERS):
         results_dir = results_dir / "results" / "physics" / "reactions"
 
     reports = analyze_all(results_dir, args.scenarios)
@@ -405,7 +422,7 @@ def main():
         ax.set_title('First-order decay (H3O+ -> products)')
         ax.grid(True, alpha=0.3, which='both')
         ax.legend()
-        plot_path = file_path.parent / "first_order_decay_plot.png"
+        plot_path = args.output_dir / "first_order_decay_plot.png"
         plt.tight_layout()
         plt.savefig(plot_path, dpi=200, bbox_inches='tight')
         print(f"\n📊 Saved first-order decay plot: {plot_path}")
@@ -426,7 +443,7 @@ def main():
         ax.set_title('Arrhenius sweep (H3O+ → PentanalH+)')
         ax.grid(True, alpha=0.3)
         ax.legend()
-        plot_path = arr_base / "arrhenius_plot.png"
+        plot_path = args.output_dir / "arrhenius_plot.png"
         plt.tight_layout()
         plt.savefig(plot_path, dpi=200, bbox_inches='tight')
         print(f"📊 Saved Arrhenius plot: {plot_path}")

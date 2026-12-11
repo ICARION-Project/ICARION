@@ -18,7 +18,7 @@
     "print_progress": true
   },
   "ions": {
-    "from_file": "../../examples/ion_clouds/default_cloudjson"
+    "from_file": "../../examples/ion_clouds/default_cloud.json"
   },
   "species_database": "../../data/species_database_v1.json",
   "domains": [

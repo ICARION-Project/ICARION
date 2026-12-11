@@ -162,53 +162,33 @@ TEST_CASE("PoissonSolver: Point charge in vacuum", "[poisson][analytical][point-
             REQUIRE(phi_computed == Approx(phi_analytical).epsilon(0.30));
         }
     }
-    
-    SECTION("Convergence with grid refinement") {
-        // Test that error decreases with finer grid (O(h²) expected)
-        // Note: This test is expensive (64³ and 128³ grids), skip for regular CI
-        const double Q = 1.6e-19;
-        const double test_radius = 0.001;  // 1 mm
-        const double phi_analytical = analytical_point_charge_potential(test_radius, Q);
-        
-        std::vector<int> grid_sizes = {32, 64};  // Reduced from 3 to 2 for speed
+
+    SECTION("Convergence with matching analytical Dirichlet data") {
+        // Free-space 1/r is NOT the exact solution in a grounded box; refining
+        // that box cannot remove its image-charge error. Use a smooth exact
+        // solution with the same boundaries to isolate discretization error.
         std::vector<double> errors;
-        
-        for (int N : grid_sizes) {
-            const double cell_size = 0.008 / N;  // 8mm domain (test point at 1mm well inside)
-            const double domain_size = 0.008;
-            
-            Grid3D grid(N, N, N, cell_size, cell_size, cell_size);
-            grid.origin_m = {-domain_size/2, -domain_size/2, -domain_size/2};
-            
+        for (int n : {17, 33, 65}) {
+            const double h = 1.0 / (n - 1);
+            Grid3D grid(n, n, n, h, h, h);
             PoissonSolver solver(grid);
-            
-            // Single charge at center
-            std::vector<double> rho(grid.size(), 0.0);
-            int center_idx = grid.index(N/2, N/2, N/2);
-            rho[center_idx] = Q / (cell_size * cell_size * cell_size);
-            
+            std::vector<double> rho(grid.size());
+            for (int k = 1; k < n - 1; ++k)
+                for (int j = 1; j < n - 1; ++j)
+                    for (int i = 1; i < n - 1; ++i) {
+                        const double phi = std::sin(M_PI * i * h) * std::sin(M_PI * j * h) *
+                                           std::sin(M_PI * k * h);
+                        rho[grid.index(i, j, k)] = EPSILON_0 * 3 * M_PI * M_PI * phi;
+                    }
             solver.setSourceTerm(rho);
-            solver.solve(EPSILON_0, 1e-6, 5000);
-            
-            // Compute error at test point
-            Vec3 test_pos = {test_radius, 0, 0};
-            double phi_computed = interpolate_potential(grid, test_pos);
-            double error = std::abs(phi_computed - phi_analytical);
-            
-            errors.push_back(error);
-            
-            INFO("Grid size: " << N << "³, Error: " << error << " V");
+            solver.solve(EPSILON_0, 1e-10, 5000);
+            errors.push_back(std::abs(grid.phi[grid.index(n / 2, n / 2, n / 2)] - 1));
+            CHECK(solver.residualNorm() <= 1.01e-10);
         }
-        
-        // Check error reduction with refinement
-        // For 2x refinement, error should reduce by ~4x (O(h²))
-        for (size_t i = 1; i < errors.size(); ++i) {
-            double reduction_ratio = errors[i-1] / errors[i];
-            INFO("Error reduction ratio (2x refinement): " << reduction_ratio);
-            
-            // Should be at least 2.5x reduction for O(h²) convergence
-            // (Relaxed from 4x due to boundary effects and interpolation)
-            REQUIRE(reduction_ratio > 2.5);
+        for (std::size_t i = 1; i < errors.size(); ++i) {
+            INFO("Error reduction with h/2: " << errors[i - 1] / errors[i]);
+            REQUIRE(errors[i - 1] / errors[i] > 3.8);
+            REQUIRE(errors[i - 1] / errors[i] < 4.2);
         }
     }
 }

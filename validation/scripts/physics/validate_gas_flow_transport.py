@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Gas Flow Transport Validation Script
 
@@ -35,15 +38,16 @@ Author: ICARION Validation Team
 Date: 2025-12-04
 """
 
-import subprocess
 import json
-import h5py
-import numpy as np
-import matplotlib.pyplot as plt
-from pathlib import Path
+import os
+import subprocess
 import sys
 from datetime import datetime
-import os
+from pathlib import Path
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
 
 # Constants
 ELEM_CHARGE_C = 1.602176634e-19  # C
@@ -63,22 +67,20 @@ else:
     FIGURES_DIR = VALIDATION_DIR / "figures" / "physics"
     LOGS_DIR = VALIDATION_DIR / "logs"
     RESULTS_DIR = VALIDATION_DIR / "results" / "gas_flow_transport"
-ICARION_BIN = REPO_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 
 # Create directories
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-LOGS_DIR.mkdir(exist_ok=True)
-RESULTS_DIR.mkdir(exist_ok=True, parents=True)
 
 # Validation log
 LOG_FILE = LOGS_DIR / "GAS_FLOW_TRANSPORT_VALIDATION.txt"
-log_handle = open(LOG_FILE, 'w')
+log_handle = None
 
 def log(msg):
     """Write to both console and log file"""
     print(msg)
-    log_handle.write(msg + '\n')
-    log_handle.flush()
+    if log_handle is not None:
+        log_handle.write(msg + '\n')
+        log_handle.flush()
 
 def create_config(v_gas_z, pressure_Pa, temperature_K, sim_time_s, output_name):
     """Create ICARION config for gas flow transport test"""
@@ -160,6 +162,9 @@ def run_simulation(config_name, config_dict):
             timeout=600  # 10 minute timeout
         )
         
+        config_path.with_suffix(".stdout").write_text(result.stdout)
+        config_path.with_suffix(".stderr").write_text(result.stderr)
+        config_path.with_suffix(".exitcode").write_text(str(result.returncode) + "\n")
         if result.returncode != 0:
             log(f"  ❌ Simulation failed!")
             log(f"  stdout: {result.stdout}")
@@ -358,7 +363,30 @@ def plot_results(results_dict):
     plt.close()
 
 def main():
-    """Main validation workflow"""
+    global RESULTS_DIR, FIGURES_DIR, LOGS_DIR, LOG_FILE, log_handle
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
+        raise SystemExit(f"ICARION binary is not executable: {ICARION_BIN}")
+    if not os.environ.get("ICARION_VALIDATION_RUN_DIR"):
+        root = REPO_ROOT / "validation/runs" / ("gas_flow_transport-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        RESULTS_DIR, FIGURES_DIR, LOGS_DIR = root / "results", root / "figures", root / "logs"
+        LOG_FILE = LOGS_DIR / LOG_FILE.name
+    RESULTS_DIR.mkdir(parents=True, exist_ok=False)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+    with LOG_FILE.open("x") as handle:
+        log_handle = handle
+        try:
+            return run_validation()
+        except BaseException as exc:
+            log(f"EXECUTION_FAIL: {type(exc).__name__}: {exc}")
+            raise
+        finally:
+            log_handle = None
+
+
+def run_validation():
+    """Main validation workflow; called only after output isolation."""
     
     log("=" * 80)
     log("GAS FLOW TRANSPORT VALIDATION")
@@ -398,7 +426,9 @@ def main():
         }
     ]
     
-    results = {}
+    results = {test["name"]: None for test in test_cases}
+    execution = {}
+    valid_outputs = {}
     
     for test in test_cases:
         log("\n" + "─" * 80)
@@ -434,13 +464,26 @@ def main():
         # Run simulation
         h5_file = run_simulation(f"config_{test['name']}.json", config)
         
+        execution[test["name"]] = h5_file is not None
         if h5_file is None or not h5_file.exists():
             log(f"  ❌ Simulation failed or output missing")
             results[test['name']] = None
             continue
         
         # Analyze results
-        analysis = analyze_trajectory(h5_file, test['v_gas_z'])
+        try:
+            with h5py.File(h5_file, "r") as handle:
+                for key in ("trajectory/time", "trajectory/positions", "trajectory/velocities"):
+                    if key not in handle or not handle[key].size or not np.isfinite(handle[key][...]).all():
+                        raise ValueError(f"Missing, empty or nonfinite output: {key}")
+                times = handle["trajectory/time"][...]
+                if times.ndim != 1 or len(times) < 2 or not np.all(np.diff(times) > 0):
+                    raise ValueError("Expected increasing trajectory times")
+            valid_outputs[test["name"]] = True
+            analysis = analyze_trajectory(h5_file, test['v_gas_z'])
+        except Exception as exc:
+            log(f"  Analysis failed for {test['name']}: {exc}")
+            continue
         
         if analysis:
             analysis['pressure_Pa'] = test['pressure_Pa']
@@ -449,20 +492,19 @@ def main():
             analysis['tau_s'] = tau_s
             results[test['name']] = analysis
     
-    # Generate validation plot
-    plot_results(results)
+    # Persist the complete case summary before attempting optional plotting.
     
     # Summary
     log("\n" + "=" * 80)
     log("VALIDATION SUMMARY")
     log("=" * 80)
     
-    all_passed = True
+    all_passed = bool(results)
     for name, data in results.items():
         if data is None:
             log(f"  {name}: ❌ FAILED (no data)")
             all_passed = False
-        elif data['error_percent'] > 30.0:
+        elif not np.isfinite(data['error_percent']) or data['error_percent'] > 30.0:
             log(f"  {name}: ❌ FAILED (error = {data['error_percent']:.1f}%)")
             all_passed = False
         else:
@@ -479,8 +521,19 @@ def main():
     log(f"Figures:  {FIGURES_DIR / 'gas_flow_transport_validation.png'}")
     log("=" * 80)
     
-    log_handle.close()
     
+    analyzed = sum(bool(data is not None and np.isfinite(data["error_percent"])) for data in results.values())
+    passed = sum(bool(data is not None and np.isfinite(data["error_percent"]) and data["error_percent"] <= 30.0) for data in results.values())
+    report = dict(expected=len(test_cases), attempted=len(execution), executed=sum(execution.values()),
+                  valid_output=sum(valid_outputs.values()), analyzed=analyzed, physically_validated=passed,
+                  failed=len(test_cases)-passed, skipped=0,
+                  physical_status="PHYSICAL_VALIDATION_PASS" if all_passed else "PHYSICAL_VALIDATION_FAIL")
+    (RESULTS_DIR / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+    try:
+        plot_results(results)
+    except Exception as exc:
+        log(f"Plot generation failed; case summary retained: {exc}")
+        return 1
     return 0 if all_passed else 1
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 #include "ReactionConfig.h"
 #include "IonConfig.h"
 #include "WaveformConfig.h"
+#include "FieldSolverPreprocessingConfig.h"
 #include "core/types/IonState.h"
 #include "core/io/UserAnnotation.h"
 #include <vector>
@@ -36,6 +37,7 @@ struct FullConfig {
     PhysicsConfig physics;
     OutputConfig output;
     std::vector<DomainConfig> domains;
+    FieldSolverPreprocessingConfig fieldsolver_preprocessing;
     
     // === Database/file paths ===
     std::string species_database_path = "";     ///< Species properties database (includes geometry data)
@@ -106,9 +108,76 @@ struct FullConfig {
         if (domains.empty()) {
             result.add_error("Configuration must have at least one domain");
         }
+        bool absorb_field_boundary = false;
+        for (const auto& domain : domains)
+            for (const auto& term : domain.fields.field_array_terms)
+                absorb_field_boundary |= term.outside_grid_policy ==
+                    FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Absorb;
+        if (absorb_field_boundary) {
+            if (domains.size() != 1 || simulation.integrator != "RK4" ||
+                simulation.enable_gpu || physics.enable_space_charge || physics.enable_reactions)
+                result.add_error("outside_grid_policy absorb requires one CPU RK4 domain without "
+                                 "space charge or reactions");
+            for (const auto& domain : domains) {
+                if (domain.instrument == Instrument::TWIMS ||
+                    domain.boundary.type != BoundaryActionType::Absorption)
+                    result.add_error("outside_grid_policy absorb requires a non-TWIMS absorbing domain");
+                for (const auto& term : domain.fields.field_array_terms)
+                    if (term.field_evaluation_method ==
+                            FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::NativeFem ||
+                        term.field_evaluation_method ==
+                            FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::RingRZ)
+                        result.add_error("outside_grid_policy absorb cannot be combined with native field providers");
+            }
+        }
+        if (output.space_charge_energy &&
+            (!physics.enable_space_charge || physics.space_charge_model_type != SpaceChargeModel::FemReaction ||
+             output.trajectory_mode != "full"))
+            result.add_error("output.space_charge_energy requires enabled fem_reaction and full trajectories");
+        if (physics.enable_space_charge &&
+            physics.space_charge_model_type == SpaceChargeModel::FemReaction) {
+            if (domains.size() != 1)
+                result.add_error("fem_reaction currently requires exactly one transport domain");
+            if (simulation.integrator != "RK4" && simulation.integrator != "RK45")
+                result.add_error("fem_reaction requires RK4 or RK45");
+            for (const auto& domain : domains)
+                if (domain.fields.field_array_terms.empty() ||
+                    !domain.fields.legacy_field_array_file.empty())
+                    result.add_error("fem_reaction requires explicit provenance-bearing FieldArray terms");
+        }
         
         for (const auto& domain : domains) {
             result.merge(domain.validate());
+            for (const auto& component : domain.environment.gas_mixture) {
+                if (!component.is_reaction_reservoir()) continue;
+                if (!physics.enable_reactions || !species_db.has(component.species)) {
+                    result.add_error("Reaction reservoir requires enabled reactions and a known species: " + component.species);
+                    continue;
+                }
+                if (species_db.get(component.species).charge_C != 0.0)
+                    result.add_error("Reaction reservoir must be a neutral species: " + component.species);
+                bool used = false;
+                for (const auto& reaction : reaction_db.reactions) {
+                    for (const auto& term : reaction.order_terms) {
+                        if (term.species != component.species || term.exponent <= 0) continue;
+                        used = true;
+                        if (term.concentration_m3 != -1.0)
+                            result.add_error("Reservoir concentration has two sources (mixture and reaction order): " + component.species);
+                    }
+                }
+                if (!used)
+                    result.add_error("Reaction reservoir is not used by a concentration-dependent reaction: " + component.species);
+            }
+            if (physics.enable_space_charge &&
+                physics.space_charge_model_type == SpaceChargeModel::Grid) {
+                if (!domain.fields.field_array_terms.empty() ||
+                    !domain.fields.legacy_field_array_file.empty())
+                    result.add_error("Grid space charge cannot yet share FieldSolver/FieldArray "
+                                     "electrode geometry");
+                if (domain.instrument == Instrument::Orbitrap)
+                    result.add_error(
+                        "Grid space charge has no validated curved Orbitrap electrode mask");
+            }
         }
         
         // Cross-domain validation

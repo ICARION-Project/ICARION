@@ -43,7 +43,7 @@ std::string make_build_info() {
     oss << "; openmp=" << (openmp_enabled ? "on" : "off");
     oss << "; openmp_threads=" << openmp_threads;
 
-#if defined(ICARION_ENABLE_CUDA) || defined(USE_CUDA)
+#if defined(ICARION_USE_GPU)
     oss << "; cuda=on";
 #else
     oss << "; cuda=off";
@@ -125,6 +125,9 @@ void OutputManager::initialize(
     if (initialized_) {
         throw std::runtime_error("OutputManager: Already initialized");
     }
+    energy_enabled_ = config.output.space_charge_energy;
+    if (energy_enabled_ && (!energy_provider_ || config.output.trajectory_mode != "full"))
+        throw std::runtime_error("SC energy output requires an energy provider and full trajectories");
     
     // 1. Create HDF5 file with metadata using HDF5Writer (SoA)
     try {
@@ -200,6 +203,7 @@ void OutputManager::log_step(double t, const core::IonEnsemble& ensemble) {
     }
 
     // Buffer snapshot (flattened)
+    if (energy_enabled_) energy_buffer_.push_back(energy_provider_(ensemble));
     times_buffer_.push_back(t);
     const auto* pos_x = ensemble.pos_x_data();
     const auto* pos_y = ensemble.pos_y_data();
@@ -272,6 +276,7 @@ bool OutputManager::should_write_before_add() const {
 
     // Rough byte estimate: flattened buffers
     size_t bytes = sizeof(double) * times_buffer_.capacity();
+    bytes += sizeof(physics::SpaceChargeEnergy) * energy_buffer_.capacity();
     bytes += sizeof(double) * positions_buffer_.capacity();
     bytes += sizeof(double) * velocities_buffer_.capacity();
     bytes += sizeof(double) * per_ion_time_buffer_.capacity();
@@ -289,6 +294,7 @@ void OutputManager::flush() {
     }
     if (buffer_byte_cap_ > 0) {
         size_t bytes = sizeof(double) * times_buffer_.capacity();
+        bytes += sizeof(physics::SpaceChargeEnergy) * energy_buffer_.capacity();
         bytes += sizeof(double) * positions_buffer_.capacity();
         bytes += sizeof(double) * velocities_buffer_.capacity();
         bytes += sizeof(double) * per_ion_time_buffer_.capacity();
@@ -311,11 +317,13 @@ void OutputManager::flush() {
             domain_buffer_,
             species_buffer_,
             species_pool_,
-            per_ion_time_buffer_
+            per_ion_time_buffer_,
+            energy_buffer_
         );
         
         // Clear buffers
         times_buffer_.clear();
+        energy_buffer_.clear();
         positions_buffer_.clear();
         velocities_buffer_.clear();
         per_ion_time_buffer_.clear();

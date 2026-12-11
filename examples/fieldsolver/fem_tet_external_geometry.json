@@ -1,0 +1,30 @@
+{
+  "fieldsolver": {
+    "backend": "fem_tet",
+    "geometry": {
+      "source": "file",
+      "path": "geometries/unit_cube_imported.json"
+    },
+    "boundaries": [
+      {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+      {"target": "side_walls", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/fem_tet_external_geometry.h5",
+        "grid": {
+          "x_m": [0.25, 0.5, 0.75],
+          "y_m": [0.25, 0.5, 0.75],
+          "z_m": [0.25, 0.5, 0.75]
+        }
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-12,
+      "max_iterations": 20000
+    }
+  }
+}

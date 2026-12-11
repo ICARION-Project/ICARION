@@ -37,7 +37,8 @@ enum InstrumentGPU : int {
     FT_ICR = 5,            ///< Fourier Transform Ion Cyclotron Resonance
     NoFixedInstrument = 6, ///< Generic/custom instrument
     TIMS = 7,              ///< Trapped Ion Mobility Spectrometry
-    UnknownInstrument = 8  ///< Unrecognized instrument type
+    TWIMS = 8,             ///< Traveling-Wave Ion Mobility Spectrometry
+    UnknownInstrument = 9  ///< Unrecognized instrument type
 };
 
 // ============================================================================
@@ -64,5 +65,7 @@ static_assert(static_cast<int>(InstrumentType::NoFixedInstrument) == static_cast
     "SSOT violation: InstrumentGPU::NoFixedInstrument must match InstrumentType::NoFixedInstrument");
 static_assert(static_cast<int>(InstrumentType::TIMS) == static_cast<int>(InstrumentGPU::TIMS),
     "SSOT violation: InstrumentGPU::TIMS must match InstrumentType::TIMS");
+static_assert(static_cast<int>(InstrumentType::TWIMS) == static_cast<int>(InstrumentGPU::TWIMS),
+    "SSOT violation: InstrumentGPU::TWIMS must match InstrumentType::TWIMS");
 static_assert(static_cast<int>(InstrumentType::UnknownInstrument) == static_cast<int>(InstrumentGPU::UnknownInstrument), 
     "SSOT violation: InstrumentGPU::UnknownInstrument must match InstrumentType::UnknownInstrument");

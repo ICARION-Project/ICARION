@@ -2,6 +2,56 @@
 
 ICARION uses MAJOR.MINOR.PATCH release numbering. Notable compatibility and scientific behavior changes are documented in this file.
 
+## [1.2.0] - Unreleased
+
+### Added
+
+- Geometry Builder for constructing electrode geometries and generating Gmsh meshes from geometric primitives, Boolean operations and supported STEP files. Local mesh refinement regions can be defined independently of electrodes.
+- FieldSolver for axisymmetric and three-dimensional electrostatic problems. The tetrahedral solver supports linear (P1) and quadratic (P2) potentials on straight tetrahedra, prescribed potentials, nonzero Neumann conditions and floating conductors with prescribed net charge.
+- Export of calculated electric fields to Cartesian grids, superposition of basis fields and direct evaluation of native tetrahedral fields in supported configurations.
+- Optional absorbing numerical field boundaries (`outside_grid_policy: "absorb"`). In supported single-domain CPU configurations, individual ions can be removed when an RK4 stage or calculated endpoint lacks numerical support. The last accepted state and step-start termination time are retained. The output records the numerical termination reason separately from physical contact.
+- Experimental FEM space-charge model for P1 meshes with fixed-potential electrodes. It combines direct ion-ion Coulomb interactions with the electrostatic response of the electrodes. Optional energy diagnostics are available.
+- Point-charge source assembly for the P1 tetrahedral Poisson solver.
+- Configurable space-charge grid and solver parameters, recorded in HDF5 metadata.
+- Optional `path_base: "config"` to resolve field and output paths relative to the configuration file.
+- Validation examples comparing calculated fields with analytical solutions and external solvers, including scikit-fem and Elmer.
+
+### Changed
+
+- Compilation requires C++20.
+- Electrical boundary conditions are specified in `fieldsolver.boundaries` rather than in geometry files.
+- Simulation output references external field files by default. Set `output.embed_field_arrays` to `true` to embed them, subject to the configured size limit. Embedding of configuration and database files is unchanged.
+- Field files include the mesh and effective solve configuration with SHA-256 hashes. The replay tool can extract inputs for a separate field solve.
+- RK45 permits more trials at force-gradient discontinuities without changing error tolerances or minimum-step acceptance.
+- Space-charge calculations require an explicit choice of boundary model. Large `auto` runs require a choice of `direct` or `grid`. The grid solver checks convergence of the incremental electrostatic correction.
+- FEM electrode-response forces use the derivative of the discrete induced energy, including its dependence on ion position. The existing direct Coulomb force and applied electric fields are unchanged.
+- Cartesian interpolation cells intersecting rotational embedded conductors are masked to prevent interpolation through the conductor.
+- FieldSolver validates numerical parameters and reports solver convergence diagnostics separately from input tolerances.
+
+### Fixed
+
+- JSON diagnostic logging now escapes message and category text through the existing JSON serializer, preserving quoted paths, control characters and UTF-8 content. Console and rotating file destinations retain their behavior.
+- CPU reaction statistics accumulate correctly during OpenMP execution. The experimental CUDA batch-statistics limitation remains.
+- Database overrides are applied before dependent data loads. Output intervals, configuration snapshots and the CLI trajectory-buffer cap are validated consistently.
+- Reaction metadata identifies rate units, order and model; inapplicable legacy rate fields use the documented sentinels. Shared species readers and lifecycle analyses reject inconsistent mappings rather than guessing them.
+
+- Waveform-valued reduced electric fields now produce the corresponding axial-voltage waveform for a fixed gas density, with explicit axial voltage retaining precedence.
+- Analytical RF confinement now applies the configured phase in IMS/TWIMS, LQIT, Quadrupole and TIMS fields. Zero-phase behavior is preserved.
+- Corrected an Ez corner index in the older field-snapshot interpolation helper; checked FieldArray interpolation is unchanged.
+- Unsupported production reflection requests are rejected explicitly instead of returning absorbed trajectories. Standalone reflection actions remain available for internal use.
+
+- The last integration step is shortened to reach the requested simulation time without overshooting.
+- RK4 propagates worker errors and preserves the last accepted particle state after a rejected step.
+- Corrected space-charge grid extents, charge deposition, active-ion and birth handling, charge-cache invalidation and field updates at integration stages.
+- Friction with Ornstein-Uhlenbeck noise uses the same local mobility-derived velocity update for damping and noise. Unsupported HSD and Langevin configurations are rejected.
+- Native tetrahedral contact checks require continuous mesh support along the final contact segment, including across connected tetrahedra.
+
+### Removed
+
+- Duplicate FieldSolver configuration code, unused experimental GPU-FMM code and experimental nodal field recovery.
+
+Changes released in v1.1.4 and v1.1.5 are included. See the [v1.2.0 release notes](docs/releases/RELEASE_NOTES_v1.2.0.md) for supported configurations, numerical restrictions and compatibility details.
+
 ## [1.1.5] - 2026-12-06
 
 ### Fixed

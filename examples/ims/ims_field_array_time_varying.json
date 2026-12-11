@@ -1,8 +1,8 @@
 {
-  "_comment": "Example: Superposition of DC and RF-modulated field arrays. DC term gives drift field (500 V/cm), RF term adds oscillating focusing (±100V @ 1MHz).",
+  "_comment": "Axial DC (50000 V/m) plus axial RF modulation (+/-10000 V/m at 1 MHz); no transverse focusing is implied.",
   "simulation": {
-    "total_time_s": 1e-5,
-    "dt_s": 1e-9,
+    "total_time_s": 1e-05,
+    "dt_s": 1e-09,
     "write_interval": 10,
     "integrator": "RK4",
     "enable_gpu": false,
@@ -25,8 +25,16 @@
         "count": 100,
         "position": {
           "type": "gaussian",
-          "center": [0.0, 0.0, 0.001],
-          "std": [0.001, 0.001, 0.0005]
+          "center": [
+            0.0,
+            0.0,
+            0.001
+          ],
+          "std": [
+            0.001,
+            0.001,
+            0.0005
+          ]
         },
         "velocity": {
           "type": "thermal",
@@ -40,7 +48,11 @@
       "name": "rf_modulated_region",
       "instrument": "IMS",
       "geometry": {
-        "origin_m": [0.0, 0.0, 0.0],
+        "origin_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
         "length_m": 0.05,
         "radius_m": 0.01
       },
@@ -48,31 +60,35 @@
         "temperature_K": 300.0,
         "pressure_Pa": 101325.0,
         "gas_species": "N2",
-        "gas_velocity_m_s": [0.0, 0.0, 0.0]
+        "gas_velocity_m_s": [
+          0.0,
+          0.0,
+          0.0
+        ]
       },
       "fields": {
         "DC": {
-          "axial_V": 500.0
+          "axial_V": 2500.0
         },
         "RF": {
-          "voltage_V": 100.0,
-          "frequency_Hz": 1e6,
+          "voltage_V": 500.0,
+          "frequency_Hz": 1000000.0,
           "phase_rad": 0.0
         },
         "field_array_terms": [
           {
-            "_comment": "Field array represents 200 V/cm (20kV/m) field",
-            "file": "examples/field_arrays/ims_drift_200Vcm.h5",
+            "_comment": "Unit voltage map: Ez=20 V/m, phi=-20*z V; 1 V drop across 50 mm.",
+            "file": "examples/field_arrays/dc_axial_unit.h5",
             "scale_type": "DC_Axial",
-            "_scaling": "Array scaled by DC.axial_V / 200 = 500/200 = 2.5x → 500 V/cm effective"
+            "_scaling": "2500 * 20 V/m = 50000 V/m DC."
           },
           {
-            "_comment": "Same field array but RF-modulated for ion focusing",
-            "file": "examples/field_arrays/ims_drift_200Vcm.h5",
+            "_comment": "Unit voltage map: Ez=20 V/m, phi=-20*z V; 1 V drop across 50 mm.",
+            "file": "examples/field_arrays/dc_axial_unit.h5",
             "scale_type": "RF",
-            "frequency_Hz": 1e6,
+            "frequency_Hz": 1000000.0,
             "phase_rad": 0.0,
-            "_scaling": "Array scaled by RF.voltage_V * cos(ωt+φ) / 200 = ±100/200 = ±0.5x oscillating"
+            "_scaling": "500 * 20 V/m * cos(2*pi*1e6*t) = 10000 V/m oscillating axial field."
           }
         ]
       }

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Run a bounded analysis sweep against existing ICARION result files.
 
 The script scans a results directory for representative full/minimal HDF5
@@ -32,7 +35,7 @@ def parse_args() -> argparse.Namespace:
 def classify_file(path: Path) -> str | None:
     try:
         with h5py.File(path, "r") as h5:
-            has_full = "trajectory/time" in h5 and "trajectory/positions" in h5 and "trajectory/species_ids" in h5
+            has_full = "trajectory/time" in h5 and "trajectory/positions" in h5 and ("trajectory/species_ids" in h5 or "trajectory/species_id_indices" in h5)
             has_min = "analysis/minimal_transport" in h5
             has_col = "analysis/deep_collision" in h5
     except Exception:

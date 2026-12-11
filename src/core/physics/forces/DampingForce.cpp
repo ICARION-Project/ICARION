@@ -64,29 +64,10 @@ Vec3 DampingForce::compute_soa(const ForceState& state, double t,
 
     IonState ion = state.to_ion_state();
 
-    double gamma = calculate_gamma(ion, ctx);
+    const auto state_local = relaxation_state(ion, ctx);
+    if (state_local.gamma_s_inv <= 0.) return Vec3{0., 0., 0.};
+    return (ion.vel - state_local.gas_velocity_m_s) * (-state_local.gamma_s_inv * ion.mass_kg);
 
-    if (gamma <= 0.0) {
-        return Vec3{0.0, 0.0, 0.0};
-    }
-
-    const auto* active_env = env_;
-    const config::GeometryConfig* geometry = nullptr;
-    const Mat3* rotation_global_to_local = nullptr;
-    const Mat3* rotation_local_to_global = nullptr;
-    if (ctx.domain) {
-        active_env = &ctx.domain->environment;
-        geometry = &ctx.domain->geometry;
-        rotation_global_to_local = &ctx.domain->rotation_global_to_local;
-        rotation_local_to_global = &ctx.domain->rotation_local_to_global;
-    }
-    const Vec3 gas_velocity = active_env->gas_velocity_at(
-        state.pos,
-        geometry,
-        rotation_global_to_local,
-        rotation_local_to_global);
-    const Vec3 relative_velocity = ion.vel - gas_velocity;
-    return relative_velocity * (-gamma * ion.mass_kg);
 }
 
 std::string DampingForce::name() const {
@@ -102,27 +83,40 @@ std::string DampingForce::name() const {
 // Damping Coefficient Calculation
 // ============================================================================
 
-double DampingForce::calculate_gamma(const IonState& ion, const ForceContext& ctx) const {
+LocalRelaxationState DampingForce::relaxation_state(const IonState& ion, const ForceContext& ctx) const {
     const auto* active_env = env_;
+    const config::GeometryConfig* geometry = nullptr;
+    const Mat3* rotation_global_to_local = nullptr;
+    const Mat3* rotation_local_to_global = nullptr;
     if (ctx.domain) {
         active_env = &ctx.domain->environment;
+        geometry = &ctx.domain->geometry;
+        rotation_global_to_local = &ctx.domain->rotation_global_to_local;
+        rotation_local_to_global = &ctx.domain->rotation_local_to_global;
     }
-
+    config::EnvironmentConfig snapshot = *active_env;
     // Prefer per-ion environment cache when available (keeps damping in sync with
     // time-varying environment updates from SimulationEngine).
-    double gas_density = active_env->particle_density_m_3;
-    double temperature_K = active_env->temperature_K;
-    double m_neutral = active_env->gas_mass_kg;
     if (ctx.ion_ensemble && ctx.ion_index < ctx.ion_ensemble->size()) {
         const double cached_density = ctx.ion_ensemble->gas_density(ctx.ion_index);
         const double cached_temperature = ctx.ion_ensemble->temperature(ctx.ion_index);
         const double cached_neutral_mass = ctx.ion_ensemble->neutral_mass(ctx.ion_index);
         if (cached_density > 0.0 && cached_temperature > 0.0 && cached_neutral_mass > 0.0) {
-            gas_density = cached_density;
-            temperature_K = cached_temperature;
-            m_neutral = cached_neutral_mass;
+            snapshot.particle_density_m_3 = cached_density;
+            snapshot.temperature_K = cached_temperature;
+            snapshot.gas_mass_kg = cached_neutral_mass;
         }
     }
+    const Vec3 gas_velocity = snapshot.gas_velocity_at(
+        ion.pos, geometry, rotation_global_to_local, rotation_local_to_global);
+    return {calculate_gamma(ion, snapshot), snapshot.temperature_K, gas_velocity};
+}
+
+double DampingForce::calculate_gamma(const IonState& ion, const config::EnvironmentConfig& env) const {
+    const auto* active_env = &env;
+    const double gas_density = env.collision_number_density_m3();
+    const double temperature_K = env.temperature_K;
+    const double m_neutral = env.gas_mass_kg;
     const double v_th = (temperature_K > 0.0 && m_neutral > 0.0)
         ? std::sqrt(8.0 * BOLTZMANN_CONSTANT * temperature_K / (M_PI * m_neutral))
         : 0.0;
@@ -178,10 +172,11 @@ double DampingForce::calculate_gamma(const IonState& ion, const ForceContext& ct
         
         case DampingModel::Friction: {
             // Mobility-based friction:
-            // γ = q/(K·m_ion) where K = K₀·(n₀/n) is actual mobility
+            // Species mobility is a positive magnitude. Drag is independent
+            // of charge sign: gamma = |q|/(K*m), unlike signed electric drift.
             const double K0_cm2_Vs = ion.reduced_mobility_cm2_Vs;
             const double m_ion = ion.mass_kg;
-            const double q = ion.ion_charge_C;
+            const double q = std::abs(ion.ion_charge_C);
             if (K0_cm2_Vs <= 0.0 || m_ion <= 0.0 || gas_density <= 0.0) {
                 return 0.0;  // Missing parameters
             }
@@ -210,6 +205,7 @@ double DampingForce::calculate_gamma(const IonState& ion, const ForceContext& ct
                 // Fallback to ion CCS (warn once to avoid silent fallback)
                 if (species_db_) {
                     std::string key = ion.species_id + ":" + comp.species;
+                    std::lock_guard<std::mutex> lock(warning_mutex_);
                     if (!warned_missing_sigma_.count(key)) {
                         ICARION::log::debug_log(
                             "[DampingForce] Warning: No CCS_HSS for gas '" + comp.species +

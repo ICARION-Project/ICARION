@@ -1,0 +1,39 @@
+{
+  "fieldsolver_geometry_build_version": "1.0.0",
+  "name": "unit_cube_occ",
+  "mesh": {
+    "size_m": 0.5,
+    "selector_tolerance_m": 1e-8
+  },
+  "objects": [
+    {
+      "id": "cube",
+      "type": "box",
+      "min_m": [0.0, 0.0, 0.0],
+      "max_m": [1.0, 1.0, 1.0]
+    }
+  ],
+  "physical_groups": [
+    {"id": "z_min_group", "object": "cube", "surface": "z_min"},
+    {"id": "z_max_group", "object": "cube", "surface": "z_max"},
+    {"id": "x_min_group", "object": "cube", "surface": "x_min"},
+    {"id": "x_max_group", "object": "cube", "surface": "x_max"},
+    {"id": "y_min_group", "object": "cube", "surface": "y_min"},
+    {"id": "y_max_group", "object": "cube", "surface": "y_max"},
+    {"id": "volume", "dimension": 3, "object": "cube"}
+  ],
+  "electrodes": [
+    {"id": "bottom", "physical_group": "z_min_group"},
+    {"id": "top", "physical_group": "z_max_group"},
+    {"id": "x_min_wall", "physical_group": "x_min_group"},
+    {"id": "x_max_wall", "physical_group": "x_max_group"},
+    {"id": "y_min_wall", "physical_group": "y_min_group"},
+    {"id": "y_max_wall", "physical_group": "y_max_group"}
+  ],
+  "boundary_groups": [
+    {
+      "id": "side_walls",
+      "members": ["x_min_wall", "x_max_wall", "y_min_wall", "y_max_wall"]
+    }
+  ]
+}

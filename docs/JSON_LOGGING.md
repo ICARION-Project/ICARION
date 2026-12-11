@@ -1,157 +1,122 @@
-# JSON Logging
+# Diagnostic JSON logging
 
-## Overview
+`icarion_main --log-format json` selects structured diagnostic records. One shared
+formatter implementation serializes the four fields with jsoncpp for both console
+and file sinks. Quotes, backslashes, line breaks and control characters are escaped,
+so each logger record occupies one JSON Lines record. Valid UTF-8 message content
+is preserved when decoded; non-ASCII characters can appear as JSON escapes.
 
-ICARION supports structured logging in JSON format for automated analysis with pandas, performance dashboards, and debugging workflows. Instead of colored console output, you get machine-readable log lines that are easy to filter and analyze.
+This interface is for diagnostics, not trajectory serialization or scientific
+provenance. Parse fields by name rather than relying on object-member order or the
+literal spelling of escapes.
 
-**Flag:** `--log-format json`  
-**Executable:** `icarion_main` (in your build directory, e.g., `./build/src/icarion_main`)
+[HDF5 output](HDF5_OUTPUT_STRUCTURE.md) remains the authority for scientific data,
+completion and input provenance. JSON diagnostics are not a complete collision,
+reaction or trajectory event history.
 
-Each log entry from the logger is a single-line JSON object with `time`, `level`, `cat` (category), and `msg`. Non-logger output (help text, one-off CLI messages) may still be plain text.
+## Options and destinations
+
+| CLI option | Meaning |
+| --- | --- |
+| `--log-format text` | Default human-readable logger pattern. `json` selects the four-field record below. Other format names reject. |
+| `--log-level INFO` | Default threshold. Accepted CLI spellings are `DEBUG`, `INFO`, `WARN`, `ERROR`. |
+| `--verbose` | Sets DEBUG; parsed as an alias, not a separate diagnostic history. |
+| `--log-file FILE` | Adds a rotating file sink alongside the console sink. It does not replace console output. |
+
+The logger is initialized after argument parsing and before normal configuration
+loading. Help/version and parser errors can return before initialization. Paths
+passed to `--log-file` follow the process working directory when relative; they are
+independent of `output.folder` and `--output-dir`. Use separate paths for the logger
+file and OutputManager's optional text progress file to avoid two writers targeting
+one file. `simulation.log` is not an automatically selected JSON filename.
+
+`Logger::init` defaults to a 50 MiB rotation size and passes `max_files=3` to
+spdlog's rotating sink. There is no CLI rotation-size setting. Both sinks use the
+selected format and threshold. File-sink creation failure is printed to stderr;
+the program continues with available console logging. Verify the file exists and
+is writable rather than assuming a requested file received every message.
+
+Category loggers flush on errors and the logger configures periodic flushing every
+three seconds. Normal shutdown flushes via spdlog. Forced termination can leave
+missing diagnostics. A log message is not a durability guarantee for HDF5 output.
+
+## Record fields
+
+A record can look like:
 
 ```json
-{"time":"2025-11-21T10:30:52.704","level":"info","cat":"main","msg":"ICARION v1.0.0 starting"}
+{"time":"2026-01-01T10:30:52.704","level":"info","cat":"main","msg":"Starting simulation"}
 ```
 
-## Generate JSON Logs
+This is an illustrative schema example, not a run receipt.
+
+| Field | Type and interpretation |
+| --- | --- |
+| `time` | Host local calendar timestamp with milliseconds, without timezone/UTC offset. It is not simulation time. |
+| `level` | spdlog severity string, such as `debug`, `info`, `warning`, `error` or `critical`. Backend severity support is wider than the accepted CLI threshold list. |
+| `cat` | Logger name/category. Convenience categories include main, config, integrator, hdf5, physics, perf, gpu and reactions; categories can be created dynamically. |
+| `msg` | Formatted diagnostic text. There are no universal typed event, ion-ID, position, rate or physical-unit fields. |
+
+Units belong to each message's text; for example the debug `Timer` logs wall duration
+in ms. Do not infer units from the timestamp or parse arbitrary text as a stable
+scientific schema. Profiling output selected by `--profile-output` is a different
+interface. Changing `write_interval` changes trajectory sampling, not log severity.
+
+The console stream can also contain plain help, configuration-loader output,
+`ICARION_RESULT`, sink announcements and other direct stdout/stderr messages.
+Redirected stdout is therefore not a pure JSON document or guaranteed JSON Lines
+stream. The logger file contains serialized logger records; direct stdout/stderr messages
+are separate.
+
+## A bounded run and a failure check
+
+From the source root, with a matching CPU build and writable destinations:
 
 ```bash
-# Console output (JSON format)
-./build/src/icarion_main --log-format json examples/ims/ims_basic.json
-
-# Save to file
-./build/src/icarion_main --log-format json --log-file simulation.log examples/ims/ims_basic.json
-
-# Traditional text format (default)
-./build/src/icarion_main examples/ims/ims_basic.json
+build/src/icarion_main --log-format json --log-file /tmp/icarion-diagnostic.jsonl --output-dir /tmp/icarion-log-check --set simulation.total_time_s=3e-9 examples/ims/ims_basic.json
 ```
 
-## Analyze with Python (pandas)
+This shortens the supplied example for startup/output diagnosis. It is not a mobility
+measurement. Inspect process status and the HDF5 completion marker separately.
+A missing input produces an error and nonzero process status:
 
-Create your own analysis scripts using pandas:
+```bash
+build/src/icarion_main --log-format json --log-file /tmp/icarion-failure.jsonl /tmp/missing-icarion-config.json
+```
 
-### Load Logs
+Choose fresh paths and do not rely on an existing file with the same name being
+absent. Keep both stdout and stderr. Invalid CLI options can fail before a structured diagnostic is available.
+
+For an unrotated logger file, this strict parser reports malformed or damaged input
+rather than silently skipping it:
 
 ```python
-import pandas as pd
 import json
+from pathlib import Path
 
-logs = []
-with open('simulation.log') as f:
-    for line in f:
-        if line.strip().startswith('{'):
-            logs.append(json.loads(line))
-
-df = pd.DataFrame(logs)
-df['time'] = pd.to_datetime(df['time'])
+path = Path("/tmp/icarion-diagnostic.jsonl")
+records = []
+for line_number, line in enumerate(path.read_text().splitlines(), 1):
+    try:
+        records.append(json.loads(line))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{path}:{line_number}: invalid diagnostic JSON") from error
 ```
 
-### Filter by Category
+Further table/plot analysis can use the parsed records with pandas, but pandas is
+not required for C++ logging. Sorting local timestamps does not establish a causal
+thread order or a complete event timeline. Inspect rotated files as well when the
+size limit has been reached.
 
-```python
-# Configuration logs
-config_df = df[df['cat'] == 'config']
+## Concurrency and interpretation
 
-# Performance logs
-perf_df = df[df['cat'] == 'perf']
+Console/file sinks use spdlog's multithreaded sink classes. The category registry in
+`Logger::get` is a separate static unordered_map with no registry lock; concurrent
+first creation/reinitialization is not certified by the sink choice. Do not claim
+universal logger thread safety from the `_mt` sinks. Normal initialization must
+precede logging, and diagnostics remain distinct from deterministic numerical state.
 
-# All categories
-print(df['cat'].unique())
-# ['main', 'config', 'integrator', 'hdf5', 'physics', 'perf', 'gpu', 'reactions']
-```
-
-### Filter by Level
-
-```python
-# Errors only
-errors = df[df['level'] == 'error']
-
-# Warnings and errors
-issues = df[df['level'].isin(['warning', 'error'])]
-
-# Debug logs
-debug = df[df['level'] == 'debug']
-```
-
-### Time Analysis & Pattern Matching
-
-```python
-# Sort and compute time between logs
-df = df.sort_values('time')
-df['delta_ms'] = df['time'].diff().dt.total_seconds() * 1000
-
-# Find slowest operations
-slowest = df.nlargest(10, 'delta_ms')[['cat', 'msg', 'delta_ms']]
-
-# Pattern search
-species_logs = df[df['msg'].str.contains('species', case=False)]
-df['particles'] = df['msg'].str.extract(r'(\d+)\s+particles?')[0].astype(float)
-
-# Export
-df.to_csv('analysis.csv', index=False)
-```
-
-## JSON Format
-
-Each log entry is a single-line JSON object:
-
-```json
-{
-  "time": "2025-11-21T10:30:52.704",
-  "level": "info",
-  "cat": "main",
-  "msg": "ICARION v1.0.0 starting"
-}
-```
-
-**Fields:**
-
-- `time`: local timestamp with milliseconds (no timezone suffix)
-- `level`: debug | info | warning | error | critical
-- `cat`: common categories include main | config | integrator | hdf5 | physics | perf | gpu | reactions
-- `msg`: Log message (string)
-
-## Common Queries
-
-### Configuration Summary
-
-```python
-config = df[df['cat'] == 'config']
-print("Species:", config[config['msg'].str.contains('species')]['msg'].values[0])
-print("Domains:", config[config['msg'].str.contains('domain')]['msg'].values[0])
-```
-
-### Error Analysis & Visualization
-
-```python
-# Find errors
-errors = df[df['level'] == 'error']
-print(f"Found {len(errors)} errors" if len(errors) > 0 else "✓ No errors")
-
-# Plot timeline (optional: requires matplotlib)
-df['seconds'] = (df['time'] - df['time'].min()).dt.total_seconds()
-for cat in df['cat'].unique():
-    cat_df = df[df['cat'] == cat]
-    plt.scatter(cat_df['seconds'], [cat]*len(cat_df), alpha=0.6)
-plt.savefig('timeline.png')
-```
-
-## Requirements
-
-```bash
-pip install pandas  # Required
-pip install matplotlib  # Optional: for plotting
-```
-
-## Tips
-
-- Use `df.head()` and `df.tail()` to preview large logs
-- Filter by category/level: `df[df['cat'] == 'perf']`
-- Search messages: `df[df['msg'].str.contains('pattern')]`
-- Cache parsed data: `df.to_pickle('logs.pkl')`
-
-## See Also
-
-- [`CLI_USAGE.md`](CLI_USAGE.md) - Full command-line reference
-- [`../examples/README.md`](../examples/README.md) - Example configurations
-- [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) - Configuration file format
+For a failure report retain the raw line, command, source/executable identity,
+configuration and surrounding stderr. Validate JSON strictly. Keep scientific
+records and completion checks in HDF5; a clean-looking log cannot replace them.
+See [CLI usage](CLI_USAGE.md) and [troubleshooting](TROUBLESHOOTING.md).

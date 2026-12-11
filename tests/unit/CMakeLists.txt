@@ -73,8 +73,9 @@ set_tests_properties(benchmark_soa_performance PROPERTIES
 )
 
 # Benchmark for OpenMP SoA scaling (Phase 6)
-
-if(TARGET OpenMP::OpenMP_CXX)
+# OpenMP is optional in the core. Do not require its imported target when
+# configuring a serial build (e.g. MSVC without the required OpenMP version).
+if(OpenMP_CXX_FOUND AND TARGET OpenMP::OpenMP_CXX)
 add_executable(benchmark_openmp_soa benchmark_openmp_soa.cpp)
 
 target_link_libraries(benchmark_openmp_soa
@@ -96,6 +97,8 @@ set_tests_properties(benchmark_openmp_soa PROPERTIES
     LABELS "benchmark;soa;openmp;performance"
     TIMEOUT 180
 )
+else()
+    message(STATUS "Skipping OpenMP scaling benchmark: supported OpenMP unavailable")
 endif()
 
 # Domain lookup test

@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "policy_version": "ICARION-v1.2-scientific-claims/1.0.0",
+  "authority": "Explicit owner S-HSS/S-SC-B/S-CLAIMS approval2026-11-12",
+  "prior_gate_policy_sha256": "1032f70e8daaaf9ba233d62c2b5855169612f7aef6961ce737a03ce412db628b",
+  "gate_contracts_unchanged": true,
+  "F08_scientific_status": "CONDITIONAL_OPEN",
+  "F08_release_disposition": "DEFERRED_QUANTITATIVE_VALIDATION_OBLIGATION",
+  "states": [
+    "IMPLEMENTED",
+    "NUMERICALLY_VERIFIED",
+    "PHYSICALLY_VALIDATED",
+    "NOT_ESTABLISHED",
+    "DEFERRED"
+  ],
+  "claims": [
+    {
+      "id": "hss_algorithm",
+      "scope": "declared_CPU_finite_step_configuration_and_kinematics",
+      "allowed_states": [
+        "IMPLEMENTED",
+        "NUMERICALLY_VERIFIED",
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "configuration_and_algorithm_scope_not_transport_precision"
+      ],
+      "evidence_requirements": [
+        {
+          "gate": "FIELDSOLVER",
+          "case": "cpp",
+          "status": "FIELDSOLVER_STRICT_PASS"
+        },
+        {
+          "gate": "CORE",
+          "case": "registered-core-tests",
+          "status": "CORE_TESTS_PASS"
+        }
+      ]
+    },
+    {
+      "id": "legacy_drift_observable",
+      "scope": "D1_D8_combined_drift_original_cases_and_30pct_EN_filter",
+      "allowed_states": [
+        "NUMERICALLY_VERIFIED",
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "original_criterion_agreement_not_independent_HSS_temporal_validation"
+      ],
+      "evidence_requirements": [
+        {
+          "gate": "HIST-combined_drift",
+          "case": "*",
+          "status": "SCOPED_PHYSICAL_PASS"
+        }
+      ]
+    },
+    {
+      "id": "investigated_hss_transport",
+      "scope": "64_H3O_He_driven_IMS_1us_dt1ns_0p5ns",
+      "allowed_states": [
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "temporal_and_statistical_precision_not_established"
+      ],
+      "evidence_requirements": []
+    },
+    {
+      "id": "direct_fixed_kernel",
+      "scope": "fixed_regularized_free_space_declared_numerical_model",
+      "allowed_states": [
+        "IMPLEMENTED",
+        "NUMERICALLY_VERIFIED",
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "kernel_provenance_not_physical_applicability_certificate"
+      ],
+      "evidence_requirements": [
+        {
+          "gate": "FIELDSOLVER",
+          "case": "cpp",
+          "status": "FIELDSOLVER_STRICT_PASS"
+        },
+        {
+          "gate": "CORE",
+          "case": "registered-core-tests",
+          "status": "CORE_TESTS_PASS"
+        }
+      ]
+    },
+    {
+      "id": "direct_quantitative_transport",
+      "scope": "v1_2_unvalidated_Direct_transport",
+      "allowed_states": [
+        "DEFERRED"
+      ],
+      "limitations": [
+        "F08_scientifically_open_no_runtime_physical_domain_enforcement"
+      ],
+      "evidence_requirements": []
+    },
+    {
+      "id": "se_me_arrival_scope",
+      "scope": "D3_median_active_fraction_only",
+      "allowed_states": [
+        "PHYSICALLY_VALIDATED",
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "mean_energy_equivalence_not_established"
+      ],
+      "evidence_requirements": [
+        {
+          "gate": "HIST-multi_event_mode",
+          "case": "*",
+          "status": "PASS_SCOPED_MEDIAN_ACTIVE_ONLY"
+        }
+      ]
+    },
+    {
+      "id": "twims_finite_ring_workflow",
+      "scope": "D5_eight_maps_original_smoke_workflow",
+      "allowed_states": [
+        "NUMERICALLY_VERIFIED",
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "workflow_not_quantitative_transport_convergence"
+      ],
+      "evidence_requirements": [
+        {
+          "gate": "HIST-twims_fieldsolver_example",
+          "case": "*",
+          "status": "WORKFLOW_SMOKE_PASS"
+        }
+      ]
+    },
+    {
+      "id": "twims_quantitative_transport",
+      "scope": "D5_quantitative_temporal_collision_convergence",
+      "allowed_states": [
+        "NOT_ESTABLISHED"
+      ],
+      "limitations": [
+        "quantitative_convergence_not_established"
+      ],
+      "evidence_requirements": []
+    },
+    {
+      "id": "largeN_SC_diagnostics",
+      "scope": "D4_four_15000_50000_ion_boundary_undefined_diagnostics",
+      "allowed_states": [
+        "DEFERRED"
+      ],
+      "limitations": [
+        "boundary_problem_unresolved_no_backend_substitution"
+      ],
+      "evidence_requirements": []
+    }
+  ],
+  "scope_approval_sha256": "b9c7191ebdb7419e9f0d7b7a4211bfb12c0dc90d9f28faab18e33af197b4bbb5"
+}

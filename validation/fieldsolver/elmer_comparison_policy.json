@@ -1,0 +1,16 @@
+{
+  "description": "Independent Elmer assembly/solve on matching straight-sided meshes; analytical refinement is separate from solver parity.",
+  "cases": {
+    "plate": {"mesh_sizes_m": [0.5, 0.35, 0.25, 0.18]},
+    "coaxial": {"mesh_sizes_m": [0.002, 0.0014, 0.001, 0.0007]},
+    "spherical": {"policy": "validation/fieldsolver/spherical_capacitor_policy.json"}
+  },
+  "parity_limits": {"phi_voltage_nLinf": 1e-7, "E_rel_L2": 1e-6, "charge_relative_difference": 1e-6},
+  "minimum_interior_sample_fraction": 0.5,
+  "minimum_barycentric_coordinate": 0.02,
+  "finest_limits": {
+    "plate": {"1": {"phi_voltage_nLinf": 1e-7, "E_rel_L2": 1e-6, "charge_rel_error_max": 1e-6}, "2": {"phi_voltage_nLinf": 1e-7, "E_rel_L2": 1e-6, "charge_rel_error_max": 1e-6}},
+    "coaxial": {"1": {"phi_voltage_nLinf": 0.015, "E_rel_L2": 0.05, "charge_rel_error_max": 0.02}, "2": {"phi_voltage_nLinf": 0.005, "E_rel_L2": 0.015, "charge_rel_error_max": 0.01}}
+  },
+  "convergence_min_orders": {"phi_voltage_L2": 1.0, "E_rel_L2": 0.5}
+}

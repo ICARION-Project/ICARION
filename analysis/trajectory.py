@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Trajectory HDF5 access and selection helpers for analysis scripts."""
 
 from __future__ import annotations
@@ -56,11 +59,110 @@ def open_trajectory(path: Path) -> h5py.File:
     return handle
 
 
+def _species_strings(values, description: str) -> np.ndarray:
+    raw = np.asarray(values)
+    if raw.dtype.kind not in ("S", "O", "U") or any(
+        not isinstance(x, (str, bytes, bytearray, np.str_, np.bytes_)) for x in raw.reshape(-1)
+    ):
+        raise ValueError(f"Species entries must be strings: {description}")
+    try:
+        decoded = np.array([decode_hdf5_string(x) for x in raw.reshape(-1)], dtype=str).reshape(raw.shape)
+    except UnicodeError as error:
+        raise ValueError(f"Species entries are not valid UTF-8: {description}") from error
+    if np.any(decoded == ""):
+        raise ValueError(f"Species entries must be nonempty: {description}")
+    return decoded
+
+
+def read_species_history(group, frame_index=None) -> np.ndarray:
+    """Decode requested species values using their own complete dataset-local pool.
+
+    Strings establish identity in historical files without a pool. When both
+    representations and a pool exist, their requested values must agree. Frame
+    selection avoids loading unrequested histories in snapshot-only consumers.
+    """
+    strings = group.get("species_ids")
+    indices = group.get("species_id_indices")
+    if strings is None and indices is None:
+        raise KeyError(f"No trajectory or compact species dataset: {group.name}")
+    compact = group.name.endswith("/minimal_transport")
+    if "time" in group and (not isinstance(group["time"], h5py.Dataset) or group["time"].ndim != 1):
+        raise ValueError("Trajectory time must be one-dimensional")
+    for dataset in (strings, indices):
+        if dataset is None:
+            continue
+        if not isinstance(dataset, h5py.Dataset):
+            raise ValueError(f"Species object is not a dataset: {dataset.name}")
+        if dataset.ndim not in (1, 2) or (compact and dataset.ndim != 1):
+            raise ValueError(f"Invalid species dataset dimensions: {dataset.name}")
+        if "time" in group and dataset.ndim == 2 and dataset.shape[0] != group["time"].shape[0]:
+            raise ValueError(f"Species frame count differs from time: {dataset.name}")
+        if "positions" in group:
+            positions = group["positions"]
+            if positions.ndim != 3 or dataset.shape[-1] != positions.shape[1]:
+                raise ValueError(f"Species ion count differs from positions: {dataset.name}")
+            if dataset.ndim == 2 and dataset.shape[0] != positions.shape[0]:
+                raise ValueError(f"Species frame count differs from positions: {dataset.name}")
+        if compact and "ion_time_s" in group and dataset.shape[0] != group["ion_time_s"].shape[0]:
+            raise ValueError(f"Species ion count differs from final clocks: {dataset.name}")
+    if strings is not None and indices is not None and strings.shape != indices.shape:
+        raise ValueError("Species strings and indices have incompatible dimensions")
+
+    def selected(dataset):
+        return np.asarray(dataset[frame_index] if frame_index is not None and dataset.ndim == 2
+                          else dataset[()])
+
+    if indices is not None and indices.dtype.kind not in ("i", "u"):
+        raise ValueError("Species indices must have integer datatype")
+    labels = None
+    if strings is not None:
+        raw = selected(strings)
+        if raw.dtype.kind in ("S", "O", "U"):
+            labels = _species_strings(raw, strings.name)
+        elif raw.dtype.kind not in ("i", "u"):
+            raise ValueError("Species indices must have integer datatype")
+        elif indices is None:
+            indices = strings  # Historical numeric species_ids requires its own pool.
+        elif not np.array_equal(raw, selected(indices)):
+            raise ValueError("Numeric species datasets disagree")
+    # Compatibility strings remain usable in historical files without a pool.
+    if labels is not None and (indices is None or "species_pool" not in group):
+        return labels
+    if indices is None:
+        raise ValueError("Unsupported species datatype")
+    values = selected(indices)
+    if values.dtype.kind not in ("i", "u"):
+        raise ValueError("Species indices must have integer datatype")
+    if "species_pool" not in group:
+        raise ValueError("Numeric species indices require the complete species pool: " + group.name)
+    if not isinstance(group["species_pool"], h5py.Dataset):
+        raise ValueError("Species pool must be a dataset: " + group.name)
+    raw_pool = np.asarray(group["species_pool"])
+    if not (raw_pool.ndim == 1 or (raw_pool.ndim == 2 and raw_pool.shape[1] == 1)):
+        raise ValueError("Invalid species pool datatype or shape: " + group.name)
+    pool = _species_strings(raw_pool, group.name + "/species_pool").reshape(-1)
+    if not len(pool) or len(set(pool)) != len(pool):
+        raise ValueError("Species pool must contain unique nonempty names: " + group.name)
+    if np.any(values < 0) or np.any(values >= len(pool)):
+        raise ValueError("Species index outside the complete pool: " + group.name)
+    decoded = pool[values]
+    if labels is not None and not np.array_equal(labels, decoded):
+        raise ValueError("Species strings and dataset-local pool mapping disagree")
+    return decoded
+
+
+def load_species_history(handle) -> np.ndarray:
+    """Return full trajectory or compact final-state labels from an HDF5 file."""
+    if "trajectory/species_ids" in handle or "trajectory/species_id_indices" in handle:
+        return read_species_history(handle["trajectory"])
+    if "analysis/minimal_transport/species_id_indices" in handle:
+        return read_species_history(handle["analysis/minimal_transport"])
+    raise KeyError("No trajectory or compact species dataset")
+
+
 def read_species_ids(traj_group, frame_index: int = 0) -> np.ndarray:
-    """Decode species IDs from a requested timestep or a 1D dataset."""
-    species_ds = traj_group["species_ids"]
-    row = species_ds[frame_index] if species_ds.ndim >= 2 else species_ds[()]
-    return np.array([decode_hdf5_string(v) for v in row])
+    """Decode species IDs from a requested timestep or historical 1D dataset."""
+    return read_species_history(traj_group, frame_index=frame_index)
 
 
 def select_ion_indices(
@@ -142,13 +244,48 @@ def read_death_times_for_indices(traj_path: Path, ion_indices: Sequence[int]) ->
         return np.asarray(h5["ions/death_time_s"][:], dtype=float)[np.asarray(ion_indices, dtype=int)]
 
 
-def active_ion_mask(time: np.ndarray, death_times: np.ndarray) -> np.ndarray:
-    """Build a [T, N] mask of ions active at each sampled timepoint."""
+def recorded_death_mask(death_times) -> np.ndarray:
+    """A finite nonnegative death time records a loss, including time zero."""
+    death = np.asarray(death_times, dtype=float)
+    if not np.all(np.isfinite(death)):
+        raise ValueError("Death times must be finite; a negative value denotes no recorded death")
+    return death >= 0.0
+
+
+def particle_is_active(time, death_times, birth_times=None) -> np.ndarray:
+    """Broadcast lifecycle predicate: birth <= time < death, or no recorded death."""
+    clocks = np.asarray(time, dtype=float)
+    if not np.all(np.isfinite(clocks)):
+        raise ValueError("Observation times must be finite")
+    death = np.asarray(death_times, dtype=float)
+    alive = ~recorded_death_mask(death) | (clocks < death)
+    if birth_times is not None:
+        birth = np.asarray(birth_times, dtype=float)
+        if not np.all(np.isfinite(birth)):
+            raise ValueError("Birth times must be finite")
+        alive &= clocks >= birth
+    return alive
+
+
+def active_ion_mask(time: np.ndarray, death_times: np.ndarray, birth_times=None) -> np.ndarray:
+    """Return [time, ion] activity, optionally accounting for delayed births."""
     time = np.asarray(time, dtype=float)
-    death_times = np.asarray(death_times, dtype=float)
-    mask = death_times[None, :] > time[:, None]
-    mask[:, death_times <= 0.0] = True
-    return mask
+    death = np.asarray(death_times, dtype=float)
+    if time.ndim != 1 or death.ndim != 1:
+        raise ValueError("Times and death times must be one-dimensional")
+    if birth_times is not None:
+        birth_times = np.asarray(birth_times, dtype=float)
+        if birth_times.shape != death.shape:
+            raise ValueError("Birth/death times must have matching ion dimensions")
+    return particle_is_active(time[:, None], death[None, :], birth_times)
+
+
+def read_birth_times_for_indices(traj_path: Path, ion_indices: Sequence[int]) -> np.ndarray | None:
+    """Return recorded births for selected ions, or None for historical files."""
+    with open_trajectory(traj_path) as h5:
+        if "ions/birth_time_s" not in h5:
+            return None
+        return np.asarray(h5["ions/birth_time_s"], dtype=float)[np.asarray(ion_indices, dtype=int)]
 
 
 def read_positions_subset(

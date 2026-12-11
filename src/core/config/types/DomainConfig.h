@@ -125,14 +125,30 @@ struct DomainConfig {
                 
             case Instrument::IMS:
             case Instrument::TIMS:
+            case Instrument::TWIMS:
                 // Check if EN_Td and axial_V are both zero (only for static values)
                 if (fields.dc.EN_Td.constant_value.has_value() && 
                     fields.dc.axial_V.constant_value.has_value() &&
                     fields.dc.EN_Td.constant_value.value() == 0.0 && 
                     fields.dc.axial_V.constant_value.value() == 0.0 &&
+                    fields.field_array_terms.empty() &&
+                    fields.legacy_field_array_file.empty() &&
                     !fields.tims.enabled) {
-                    result.add_warning("IMS/TIMS domain '" + name + "' has no drift field. "
+                    result.add_warning("IMS/TIMS/TWIMS domain '" + name + "' has no drift field. "
                                       "Ion transport may rely solely on gas flow.");
+                }
+                if (instrument == Instrument::TWIMS) {
+                    bool has_twims_term = false;
+                    for (const auto& term : fields.field_array_terms) {
+                        if (term.kind == FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS) {
+                            has_twims_term = true;
+                            break;
+                        }
+                    }
+                    if (!has_twims_term) {
+                        result.add_warning("TWIMS domain '" + name + "' has no TWIMS field_array_terms. "
+                                          "It will behave like a conventional IMS field setup.");
+                    }
                 }
                 break;
                 

@@ -3,11 +3,46 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include "Logger.h"
 #include <spdlog/pattern_formatter.h>
+#include <json/json.h>
+#include <string_view>
 #include <algorithm>
 #include <iostream>
 
 namespace ICARION {
 namespace log {
+
+namespace {
+
+class JsonLogFormatter final : public spdlog::formatter {
+public:
+    void format(const spdlog::details::log_msg& message, spdlog::memory_buf_t& destination) override {
+        spdlog::memory_buf_t timestamp;
+        timestamp_formatter_.format(message, timestamp);
+        const auto level = spdlog::level::to_string_view(message.level);
+        Json::Value record;
+        record["time"] = std::string(timestamp.data(), timestamp.size());
+        record["level"] = std::string(level.data(), level.size());
+        record["cat"] = std::string(message.logger_name.data(), message.logger_name.size());
+        record["msg"] = std::string(message.payload.data(), message.payload.size());
+
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "";
+        const auto serialized = Json::writeString(builder, record);
+        destination.append(serialized.data(), serialized.data() + serialized.size());
+        const std::string_view eol = spdlog::details::os::default_eol;
+        destination.append(eol.data(), eol.data() + eol.size());
+    }
+
+    std::unique_ptr<spdlog::formatter> clone() const override {
+        return std::make_unique<JsonLogFormatter>();
+    }
+
+private:
+    spdlog::pattern_formatter timestamp_formatter_{
+        "%Y-%m-%dT%H:%M:%S.%e", spdlog::pattern_time_type::local, ""};
+};
+
+}  // namespace
 
 // === Static member initialization ===
 std::unordered_map<std::string, std::shared_ptr<spdlog::logger>> Logger::loggers_;
@@ -36,9 +71,7 @@ void Logger::init(
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     
     if (json_format) {
-        // JSON format for machine processing
-        // {"time":"2025-01-15T14:30:22.123","level":"info","cat":"config","msg":"Loading species"}
-        console_sink->set_pattern(R"({"time":"%Y-%m-%dT%H:%M:%S.%e","level":"%l","cat":"%n","msg":"%v"})");
+        console_sink->set_formatter(std::make_unique<JsonLogFormatter>());
     } else {
         // Human-readable format
         // [2025-01-15 14:30:22.123] [config] [info] Loading species
@@ -59,7 +92,7 @@ void Logger::init(
             );
             
             if (json_format) {
-                file_sink->set_pattern(R"({"time":"%Y-%m-%dT%H:%M:%S.%e","level":"%l","cat":"%n","msg":"%v"})");
+                file_sink->set_formatter(std::make_unique<JsonLogFormatter>());
             } else {
                 // File format includes full timestamps (no color codes)
                 file_sink->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%n] [%l] %v");

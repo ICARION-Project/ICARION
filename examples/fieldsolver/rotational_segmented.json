@@ -1,0 +1,87 @@
+{
+  "fieldsolver": {
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "inline",
+      "type": "rotational_symmetric",
+      "domain": {
+        "r_min_m": 0.0,
+        "r_max_m": 0.005,
+        "z_min_m": 0.0,
+        "z_max_m": 0.05
+      },
+      "electrodes": [
+        {
+          "id": "drive_in",
+          "region": {"surface": "r_max", "z_min_m": 0.0, "z_max_m": 0.01}
+        },
+        {
+          "id": "insulator_in",
+          "region": {"surface": "r_max", "z_min_m": 0.01, "z_max_m": 0.02}
+        },
+        {
+          "id": "floating_detector",
+          "region": {"surface": "r_max", "z_min_m": 0.02, "z_max_m": 0.03}
+        },
+        {
+          "id": "insulator_out",
+          "region": {"surface": "r_max", "z_min_m": 0.03, "z_max_m": 0.04}
+        },
+        {
+          "id": "drive_out",
+          "region": {"surface": "r_max", "z_min_m": 0.04, "z_max_m": 0.05}
+        }
+      ]
+    },
+    "boundaries": [
+      {"target": "z_min", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "z_max", "type": "dirichlet", "potential_V": -100.0},
+      {"target": "drive_in", "type": "dirichlet", "potential_V": 100.0},
+      {
+        "target": "insulator_in",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0.0
+      },
+      {
+        "target": "floating_detector",
+        "type": "floating_potential",
+        "constraint": {"kind": "net_charge_C", "value": 0.0}
+      },
+      {
+        "target": "insulator_out",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0.0
+      },
+      {"target": "drive_out", "type": "dirichlet", "potential_V": -100.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "examples/fieldsolver/results/runtime_field.h5",
+        "grid": {
+          "x_min_m": -0.005,
+          "x_max_m": 0.005,
+          "nx": 11,
+          "y_min_m": -0.005,
+          "y_max_m": 0.005,
+          "ny": 11,
+          "z_min_m": 0.0,
+          "z_max_m": 0.05,
+          "nz": 51
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "examples/fieldsolver/results/field_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-6,
+      "max_iterations": 20000,
+      "relaxation": 1.7,
+      "grid": {"r_nodes": 33, "z_nodes": 101}
+    }
+  }
+}

@@ -5,18 +5,20 @@
 
 #include "core/physics/spacecharge/ISpaceChargeModel.h"
 #include <vector>
+#include "SpaceChargeDefaults.h"
 
 namespace ICARION::physics {
 
 /**
  * @brief Direct N-body space-charge model (O(N²)).
  *
- * Computes electric fields by summing Coulomb contributions from every other ion.
+ * Computes the fixed regularized free-space pair kernel from every other ion.
+ * Softening/exclusion are owned by SpaceChargeDefaults.h; see rtd/space-charge.md.
  * Intended for small ion counts or validation of grid/GPU implementations.
  */
 class SpaceChargeDirectModel : public ISpaceChargeModel {
 public:
-    explicit SpaceChargeDirectModel(double softening_m = 1e-10);
+    explicit SpaceChargeDirectModel(double softening_m = space_charge_defaults::direct_softening_m);
 
     void update_fields(const core::IonEnsemble& ions, double time_s) override;
     core::Vec3 sample_electric_field(std::size_t ion_idx) const override;

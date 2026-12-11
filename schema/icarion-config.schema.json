@@ -1,11 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://icarion.io/schemas/v1.1.0/icarion-config.schema.json",
-  "title": "ICARION v1.1.0 Configuration",
-  "description": "Complete configuration schema for ICARION ion trajectory simulations (v1.1.0 with waveform support)",
+  "$id": "https://icarion.io/schemas/v1.2.0/icarion-config.schema.json",
+  "title": "ICARION v1.2.0 Configuration",
+  "description": "Complete configuration schema for ICARION ion trajectory simulations (v1.2.0 with waveform and FieldSolver preprocessing support)",
   "type": "object",
   
   "properties": {
+    "path_base": {"enum": ["config", "working_directory"], "default": "working_directory", "description": "With config, output.folder and runtime field-array paths are relative to this config; preprocessing references are always config-relative."},
     "title": {
       "type": "string",
       "description": "Optional human-readable title for the simulation run"
@@ -47,7 +48,61 @@
     
     "waveforms": {
       "$ref": "waveform.schema.json#/definitions/WaveformLibrary",
-      "description": "Named waveform library (v1.1.0, optional). Define waveforms once and reference with @waveform_id"
+      "description": "Named waveform library (optional). Define waveforms once and reference with @waveform_id"
+    },
+
+    "fieldsolver_preprocessing": {
+      "type": "object",
+      "description": "Optional pre-simulation geometry build and FieldSolver execution. Outputs are consumed later through normal domains[].fields.field_array_terms.",
+      "properties": {
+        "geometry_builds": {
+          "type": "array",
+          "description": "Optional geometry-builder jobs executed before FieldSolver solves.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "type": "string",
+                "description": "Path to a tools/fieldsolver_geometry_build.py JSON spec, resolved relative to this simulation config"
+              },
+              "mesh_output": {
+                "type": "string",
+                "description": "Mesh output path passed to --mesh-output"
+              },
+              "geometry_output": {
+                "type": "string",
+                "description": "Optional FieldSolver geometry JSON output path"
+              },
+              "python_executable": {
+                "type": "string",
+                "description": "Optional Python executable. Defaults to ICARION_PYTHON or python3."
+              },
+              "tool": {
+                "type": "string",
+                "description": "Optional geometry build tool path. Defaults to tools/fieldsolver_geometry_build.py."
+              }
+            },
+            "required": ["spec", "mesh_output"],
+            "additionalProperties": false
+          }
+        },
+        "solves": {
+          "type": "array",
+          "description": "FieldSolver configs executed after geometry_builds and before trajectory setup.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "config": {
+                "type": "string",
+                "description": "Path to a standalone FieldSolver config, resolved relative to this simulation config"
+              }
+            },
+            "required": ["config"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     },
     
     "domains": {

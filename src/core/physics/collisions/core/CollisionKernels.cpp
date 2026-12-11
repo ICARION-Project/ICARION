@@ -410,7 +410,7 @@ void CollisionKernels::ou_velocity_update(
         // Full OU process: v(t+dt) = u + (v(t)-u)*exp(-γ*dt) + σ*N(0,1)
         // Use when OU is the ONLY source of damping (no DampingForce)
         const double expfac = std::exp(-gamma * dt);
-        const double var_coeff = kBT_over_m * (1.0 - expfac * expfac);
+        const double var_coeff = kBT_over_m * (-std::expm1(-2.0 * gamma * dt));
         const double sigma = (var_coeff > 0.0) ? std::sqrt(var_coeff) : 0.0;
         
         ion_state.vel.x = ux + (ion_state.vel.x - ux) * expfac + sigma * rng.normal();
@@ -419,7 +419,8 @@ void CollisionKernels::ou_velocity_update(
     } else {
         // Thermal kicks only (no damping): Δv ~ N(0, √(2γkBT/m)*√dt)
         // Use when DampingForce provides continuous friction in RK4
-        // This adds diffusion to match correct thermal equilibrium
+        // Legacy diffusion-only kernel; finite-step equilibrium is not guaranteed
+        // when combined with a separately discretized deterministic damping step.
         const double sigma = std::sqrt(2.0 * gamma * kBT_over_m * dt);
         
         ion_state.vel.x += sigma * rng.normal();

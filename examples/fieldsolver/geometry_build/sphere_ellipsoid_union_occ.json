@@ -1,0 +1,37 @@
+{
+  "fieldsolver_geometry_build_version": "1.0.0",
+  "name": "sphere_ellipsoid_union_occ",
+  "mesh": {
+    "size_m": 0.002,
+    "selector_tolerance_m": 1e-8
+  },
+  "objects": [
+    {
+      "id": "cap",
+      "type": "sphere",
+      "center_m": [-0.004, 0.0, 0.0],
+      "radius_m": 0.006
+    },
+    {
+      "id": "body",
+      "type": "ellipsoid",
+      "center_m": [0.003, 0.0, 0.0],
+      "radii_m": [0.009, 0.005, 0.005]
+    }
+  ],
+  "operations": [
+    {
+      "id": "rounded_electrode",
+      "type": "union",
+      "base": "body",
+      "tools": ["cap"]
+    }
+  ],
+  "physical_groups": [
+    {"id": "rounded_surface", "object": "rounded_electrode", "surface": "all"},
+    {"id": "rounded_volume", "dimension": 3, "object": "rounded_electrode"}
+  ],
+  "electrodes": [
+    {"id": "rounded_electrode", "physical_group": "rounded_surface"}
+  ]
+}

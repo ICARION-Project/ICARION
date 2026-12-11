@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Analyze Orbitrap axial oscillation frequency from trajectory data.
 
@@ -15,12 +18,13 @@ Frequency:
 
 import argparse
 import json
+import sys
+from pathlib import Path
+
 import h5py
+import matplotlib.pyplot as plt
 import numpy as np
 from scipy.fft import fft, fftfreq
-from pathlib import Path
-import matplotlib.pyplot as plt
-import sys
 
 # Shared helpers (species IDs)
 COMMON_DIR = Path(__file__).resolve().parents[2] / "common"
@@ -41,6 +45,8 @@ def calculate_theoretical_frequency(mass_u, charge_e, V_rad, r_char, r_in, r_out
     
     This matches ElectricFieldForce.cpp line 337-339.
     """
+    if isinstance(mass_u, bool) or not isinstance(mass_u, (int, float)) or not np.isfinite(mass_u) or mass_u <= 0:
+        raise ValueError("Species mass must be finite and positive (amu)")
     denominator = r_char**2 * np.log(r_out / r_in) - 0.5 * (r_out**2 - r_in**2)
     k = 2 * V_rad / denominator  # V/m²
     q_C = charge_e * 1.602176634e-19  # C
@@ -128,7 +134,9 @@ def _resolve_species_metadata(spec_cfg, species_db):
     db_entry = species_db.get(species_id, {})
     mass_u = db_entry.get('mass_amu', db_entry.get('mass_Da'))
     if mass_u is None:
-        mass_u = spec_cfg.get('mass_Da', spec_cfg.get('mass_amu', 0))
+        mass_u = spec_cfg.get('mass_Da', spec_cfg.get('mass_amu'))
+    if isinstance(mass_u, bool) or not isinstance(mass_u, (int, float)) or not np.isfinite(mass_u) or mass_u <= 0:
+        raise ValueError(f"Missing or invalid mass for species '{species_id}' (amu)")
     charge = db_entry.get('charge', spec_cfg.get('charge', 1))
     return species_id, mass_u, charge
 
@@ -179,8 +187,11 @@ def analyze_trajectory(h5_path, config_path=None, axis_override=None):
         config = json.load(f)
 
     species_db = {}
-    db_path = config.get('species_database_path')
+    db_path = config.get('species_database', config.get('species_database_path'))
     if db_path:
+        db_path = Path(db_path)
+        if not db_path.is_absolute():
+            db_path = Path(config_path).resolve().parent / db_path
         with open(db_path, 'r') as f:
             db_content = json.load(f)
         species_db = db_content.get('species', db_content)
@@ -261,6 +272,7 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description="Analyze Orbitrap axial oscillation frequencies from trajectory files."
     )
+    parser.add_argument('--output-dir', type=Path, required=True, help='New directory for figures')
     parser.add_argument(
         'trajectories',
         nargs='+',
@@ -276,6 +288,7 @@ def parse_args():
 
 def main():
     args = parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=False)
     axis_override = args.axis.lower() if args.axis else None
     
     results = []
@@ -349,7 +362,7 @@ def main():
         ax.legend()
         ax.grid(True, alpha=0.3)
 
-        out_dir = first_dir or Path('.')
+        out_dir = args.output_dir
         plot_path = out_dir / "orbitrap_frequency_residuals.png"
         plt.tight_layout()
         plt.savefig(plot_path, dpi=200, bbox_inches='tight')

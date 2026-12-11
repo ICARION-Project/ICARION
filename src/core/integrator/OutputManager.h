@@ -28,6 +28,8 @@
 #include <fstream>
 #include <mutex>
 #include <cstdint>
+#include <functional>
+#include "core/physics/spacecharge/SpaceChargeEnergy.h"
 
 namespace ICARION::io { class HDF5Writer; }
 namespace ICARION::physics { class ICollisionHandler; }
@@ -112,6 +114,8 @@ public:
      * Appends snapshot to buffer. Same trigger logic as log_step().
      */
     void log_step(double t, const core::IonEnsemble& ensemble);
+    using EnergyProvider = std::function<physics::SpaceChargeEnergy(const core::IonEnsemble&)>;
+    void set_energy_provider(EnergyProvider provider) { energy_provider_ = std::move(provider); }
     
     /**
      * @brief Log progress message (to text log only)
@@ -193,6 +197,9 @@ private:
     // Flattened buffers (avoid full IonEnsemble copies)
     size_t n_ions_ = 0;
     std::vector<double> times_buffer_;
+    EnergyProvider energy_provider_;
+    bool energy_enabled_ = false;
+    std::vector<physics::SpaceChargeEnergy> energy_buffer_;
     std::vector<double> per_ion_time_buffer_;   // [steps * n_ions]
     std::vector<double> positions_buffer_;   // contiguous [steps * n_ions * 3]
     std::vector<double> velocities_buffer_;  // contiguous [steps * n_ions * 3]

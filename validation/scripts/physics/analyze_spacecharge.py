@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
-Analyze space charge validation results
+Analyze historical space-charge trajectories as diagnostics.
 
-Validates:
-1. Coulomb expansion: σ(t) ∝ √t
-2. Direct vs Grid solver agreement at threshold
-3. Space charge effects in IMS (peak broadening)
+The square-root width fit is empirical, not an analytical Coulomb-expansion
+law. Solver comparisons require equivalent boundary conditions. These plots
+do not establish a physical validation PASS.
 """
+
+import warnings
+from pathlib import Path
 
 import h5py
-import numpy as np
 import matplotlib.pyplot as plt
-from pathlib import Path
+import numpy as np
 from scipy.optimize import curve_fit
+
 
 def read_trajectory_stats(trajectory_file):
     """
@@ -32,6 +37,12 @@ def read_trajectory_stats(trajectory_file):
             raise KeyError("trajectory group missing 'time(s)' dataset")
 
         positions = traj_group['positions'][:]  # [time, ions, xyz]
+        warnings.warn(
+            "Historical all-stored-position cloud width: no survival/domain mask is applied. "
+            "Terminated, out-of-domain or missing samples may bias the width. "
+            f"Available trajectory datasets: {sorted(traj_group.keys())}. "
+            "This diagnostic preserves the historical calculation, not a loss-aware cloud width.",
+            RuntimeWarning, stacklevel=2)
         
         # Compute mean and std at each timestep
         mean_pos = np.mean(positions, axis=1)  # [time, xyz]
@@ -43,7 +54,7 @@ def read_trajectory_stats(trajectory_file):
     return times, mean_pos, std_pos, radial_std
 
 def sqrt_t_model(t, A, t0):
-    """Model: σ(t) = A * √(t - t0)"""
+    """Empirical fit σ(t) = A * √(t - t0), not a Coulomb reference solution."""
     return A * np.sqrt(t - t0)
 
 def analyze_coulomb_expansion(results_dir, n_ions, solver_type):
@@ -77,6 +88,8 @@ def analyze_coulomb_expansion(results_dir, n_ions, solver_type):
             # Predicted vs actual
             radial_pred = sqrt_t_model(times_fit, A_fit, t0_fit)
             rms_error = np.sqrt(np.mean((radial_pred - radial_fit)**2))
+            if not np.all(np.isfinite([A_fit, t0_fit, rms_error])):
+                raise ValueError("nonfinite empirical fit")
             
             print(f"  Fit: σ(t) = {A_fit:.6e} * √(t - {t0_fit:.2e})")
             print(f"  RMS error: {rms_error*1e3:.3f} mm")
@@ -91,7 +104,8 @@ def analyze_coulomb_expansion(results_dir, n_ions, solver_type):
                 'radial_std': radial_std,
                 'A_fit': A_fit,
                 't0_fit': t0_fit,
-                'rms_error': rms_error
+                'rms_error': rms_error,
+                'physical_status': 'PHYSICAL_VALIDATION_NOT_ESTABLISHED'
             }
             
         except Exception as e:
@@ -102,7 +116,7 @@ def analyze_coulomb_expansion(results_dir, n_ions, solver_type):
         print(f"  ❌ Error: {e}")
         return None
 
-def compare_direct_grid(results_dir):
+def compare_direct_grid(results_dir, output_dir):
     """Compare Direct vs Grid solver at various N"""
     results_dir = Path(results_dir)
     
@@ -131,7 +145,7 @@ def compare_direct_grid(results_dir):
     
     # Plot comparison
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    fig.suptitle('Space Charge Validation: Coulomb Expansion', fontsize=14, fontweight='bold')
+    fig.suptitle('Space Charge Diagnostics: Coulomb Expansion', fontsize=14, fontweight='bold')
     
     # 1. σ(t) for all N
     ax = axes[0, 0]
@@ -144,7 +158,7 @@ def compare_direct_grid(results_dir):
     ax.legend()
     ax.grid(True, alpha=0.3)
     
-    # 2. σ vs √t (should be linear)
+    # 2. Empirical square-root-time plot; linearity is not a physical criterion.
     ax = axes[0, 1]
     for res in results:
         label = f"N={res['n_ions']} ({res['solver']})"
@@ -152,7 +166,7 @@ def compare_direct_grid(results_dir):
                 markersize=3, label=label, alpha=0.7)
     ax.set_xlabel('√Time (√µs)', fontsize=11)
     ax.set_ylabel('Radial Spread σ (mm)', fontsize=11)
-    ax.set_title('σ ∝ √t Verification', fontweight='bold')
+    ax.set_title('Empirical σ versus √t', fontweight='bold')
     ax.legend()
     ax.grid(True, alpha=0.3)
     
@@ -190,7 +204,7 @@ def compare_direct_grid(results_dir):
     plt.tight_layout()
     
     # Save plot
-    plot_file = results_dir / 'spacecharge_expansion_validation.png'
+    plot_file = Path(output_dir) / 'spacecharge_expansion_diagnostic.png'
     plt.savefig(plot_file, dpi=150, bbox_inches='tight')
     print(f"\n📊 Saved plot: {plot_file}")
     
@@ -224,16 +238,16 @@ def compare_direct_grid(results_dir):
         print(f"      variation={variation*100:.1f}%")
 
         if np.isfinite(variation) and variation < 0.3:
-            print("      ✅ stable scaling across sampled N")
+            print("      Diagnostic variation below 30%; not a physical acceptance criterion")
         else:
-            print("      ⚠️ variation exceeds 30% — check solver settings")
+            print("      Diagnostic variation at least 30% or undefined; no solver verdict")
 
     summarize_solver('direct')
     summarize_solver('grid')
 
     print("="*80 + "\n")
 
-def analyze_ims_spacecharge(results_dir):
+def analyze_ims_spacecharge(results_dir, output_dir):
     """Compare IMS with/without space charge for multiple ion counts"""
     results_dir = Path(results_dir)
 
@@ -243,7 +257,7 @@ def analyze_ims_spacecharge(results_dir):
 
     variants = [
         {"label": "15k ions", "file_tag": "N15000", "count": 15000},
-        {"label": "50k ions", "file_tag": "N10000", "count": 50000},
+        {"label": "50k ions", "file_tag": "N50000", "count": 50000},
     ]
 
     summaries = []
@@ -377,15 +391,17 @@ def analyze_ims_spacecharge(results_dir):
         ax_width.legend(fontsize=8)
 
         plt.tight_layout()
-        plot_path = results_dir / "spacecharge_ims_comparison.png"
+        plot_path = Path(output_dir) / "spacecharge_ims_comparison.png"
         plt.savefig(plot_path, dpi=150, bbox_inches='tight')
         print(f"\n📊 Saved IMS space charge plot: {plot_path}")
 
     print("="*80 + "\n")
 
-def analyze_all_spacecharge(results_dir):
+def analyze_all_spacecharge(results_dir, output_dir):
     """Main analysis function"""
     results_dir = Path(results_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
     
     print("\n" + "="*80)
     print("Space Charge Validation Analysis")
@@ -394,26 +410,26 @@ def analyze_all_spacecharge(results_dir):
     print("="*80)
     
     # 1. Coulomb expansion (Direct vs Grid)
-    compare_direct_grid(results_dir)
+    compare_direct_grid(results_dir, output_dir)
     
     # 2. IMS with space charge
-    analyze_ims_spacecharge(results_dir)
+    analyze_ims_spacecharge(results_dir, output_dir)
     
     print("\n" + "="*80)
-    print("VALIDATION COMPLETE")
+    print("PHYSICAL_VALIDATION_NOT_ESTABLISHED")
     print("="*80)
-    print("Key findings:")
-    print("  1. Coulomb expansion follows σ ∝ √t (theory)")
-    print("  2. Direct solver (N<1000) vs Grid solver (N≥1000) agreement")
-    print("  3. Space charge causes drift delay + peak broadening in IMS")
+    print("Empirical fits and stored-position statistics are diagnostic only.")
+    print("They establish neither an analytical expansion law nor solver accuracy.")
+    print("Direct/grid comparisons also require equivalent boundary conditions.")
     print("="*80 + "\n")
 
 if __name__ == "__main__":
-    import sys
-    
-    if len(sys.argv) > 1:
-        results_dir = Path(sys.argv[1])
-    else:
-        results_dir = Path("../results/v1.0.0_test/physics/spacecharge")
-    
-    analyze_all_spacecharge(results_dir)
+    import argparse
+    from datetime import datetime
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results_dir", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args()
+    output = args.output_dir or args.results_dir / ("diagnostic-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    analyze_all_spacecharge(args.results_dir, output)

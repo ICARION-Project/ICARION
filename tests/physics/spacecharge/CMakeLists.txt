@@ -3,6 +3,18 @@
 
 # Space charge validation tests
 
+if(NOT ICARION_BUILD_CORE_ONLY)
+    add_executable(benchmark_fem_reaction benchmark_fem_reaction.cpp)
+    target_link_libraries(benchmark_fem_reaction PRIVATE icarion_core)
+    target_include_directories(benchmark_fem_reaction PRIVATE ${PROJECT_SOURCE_DIR}/src)
+endif()
+
+add_executable(test_space_charge_hardening test_space_charge_hardening.cpp)
+target_link_libraries(test_space_charge_hardening PRIVATE Catch2::Catch2WithMain icarion_core)
+target_include_directories(test_space_charge_hardening PRIVATE ${PROJECT_SOURCE_DIR}/src)
+add_test(NAME SpaceChargeHardening COMMAND test_space_charge_hardening)
+set_tests_properties(SpaceChargeHardening PROPERTIES LABELS "physics;spacecharge" TIMEOUT 60)
+
 # Test executable for Poisson solver
 add_executable(test_poisson_solver
     test_poisson_solver.cpp

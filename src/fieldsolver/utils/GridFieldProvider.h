@@ -8,8 +8,13 @@
 #pragma once
 
 #include "IFieldProvider.h"
+#include "core/config/types/FieldsConfig.h"
 #include "core/physics/fields/fieldSampling.h"
 #include "core/io/fieldArrayLoader.h"
+#include "core/io/FieldSampleAbsorption.h"
+
+#include <sstream>
+#include <stdexcept>
 
 // Convert between Vec3 and Vec3d
 inline ICARION::fields::Vec3d to_Vec3d(const Vec3& v) {
@@ -44,7 +49,20 @@ public:
      * @brief Construct from preloaded FieldArray (most common usage)
      * @param fld Pointer to FieldArray with Ex, Ey, Ez data (must remain valid)
      */
-    GridFieldProvider(const FieldArray* fld) : snapshot_(nullptr), fld_(fld) {}
+    GridFieldProvider(
+        const FieldArray* fld,
+        ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy outside_grid_policy =
+            ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error,
+        FieldEvaluationMethod field_evaluation_method = FieldEvaluationMethod::StoredField)
+        : snapshot_(nullptr), fld_(fld), outside_grid_policy_(outside_grid_policy),
+          field_evaluation_method_(field_evaluation_method) {
+        if (fld_) {
+            validate_field_array_strict(*fld_);
+            if (field_evaluation_method_ == FieldEvaluationMethod::TrilinearPhiGradient) {
+                validate_potential_gradient_grid(*fld_);
+            }
+        }
+    }
 
     /**
      * @brief Evaluate electric field at position using trilinear interpolation
@@ -63,7 +81,23 @@ public:
             return from_Vec3d(ed);
         }
         if (fld_) {
-            return interpolate_field(*fld_, pos);
+            const auto result = interpolate_field_checked(*fld_, pos, field_evaluation_method_);
+            if (!result.is_valid()) {
+                if (outside_grid_policy_ == ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Absorb
+                    && ICARION::is_absorbable_field_status(result.status))
+                    throw ICARION::FieldSampleAbsorption(result.status, pos);
+                if (result.status == FieldSampleStatus::OutsideGrid
+                    && outside_grid_policy_
+                           == ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Zero) {
+                    return Vec3{0.0, 0.0, 0.0};
+                }
+                std::ostringstream message;
+                message << "GridFieldProvider: field-array sample failed with status "
+                        << static_cast<int>(result.status) << " at position ("
+                        << pos.x << ", " << pos.y << ", " << pos.z << ")";
+                throw std::runtime_error(message.str());
+            }
+            return result.electric_field;
         }
         return Vec3{0.0,0.0,0.0};
     }
@@ -71,12 +105,26 @@ public:
     /**
      * @brief Get potential at position
      * @param pos Position [m]
-     * @return 0.0 (potential not stored in current FieldArray format)
-     * 
-     * FieldArray stores E-field components but not potential.
-     * Potential reconstruction would require line integration of E-field.
+     * @return Interpolated potential [V] from the optional FieldArray phi dataset.
+     * Throws for invalid samples or a missing phi dataset. The configured zero
+     * outside-grid policy applies outside the grid, but not to masked samples.
      */
     double get_phi(const Vec3& pos) const override {
+        if (fld_) {
+            const auto result = interpolate_field_checked(*fld_, pos, field_evaluation_method_);
+            if (!result.is_valid()) {
+                if (result.status == FieldSampleStatus::OutsideGrid
+                    && outside_grid_policy_
+                           == ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Zero) {
+                    return 0.0;
+                }
+                throw std::runtime_error("GridFieldProvider: potential sample failed");
+            }
+            if (!result.potential.has_value()) {
+                throw std::runtime_error("GridFieldProvider: field array has no potential dataset");
+            }
+            return *result.potential;
+        }
         (void)pos;
         return 0.0;
     }
@@ -95,4 +143,7 @@ public:
 private:
     const ICARION::fields::FieldSnapshot* snapshot_ = nullptr;  ///< Live field server snapshot (optional)
     const FieldArray* fld_ = nullptr;          ///< Preloaded field array (alternative source)
+    ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy outside_grid_policy_ =
+        ICARION::config::FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error;
+    FieldEvaluationMethod field_evaluation_method_ = FieldEvaluationMethod::StoredField;
 };

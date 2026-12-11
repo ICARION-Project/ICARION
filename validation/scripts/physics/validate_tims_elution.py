@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 TIMS Mobility-Sorted Elution Validation Script
 
@@ -47,17 +50,24 @@ References:
 Author: ICARION Validation Team
 """
 
-import subprocess
 import json
+import subprocess
+
 import h5py
-import numpy as np
 import matplotlib
+import numpy as np
+
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from pathlib import Path
+import os
 import sys
 from datetime import datetime
-import os
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from execution_evidence import case_counts, case_evidence, run_recorded
+
 
 # ---------------------------------------------------------------------------
 # Physical constants
@@ -108,8 +118,11 @@ THEORY_TOLERANCE_PCT    = 30.0   # elution time within 30% of theory
 # Paths
 # ---------------------------------------------------------------------------
 REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from analysis.trajectory import recorded_death_mask  # noqa: E402
 VALIDATION_DIR = REPO_ROOT / "validation"
-RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
+RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR", str(VALIDATION_DIR / "runs" / ("tims-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))))
 if RUN_DIR:
     RUN_DIR = Path(RUN_DIR)
     FIGURES_DIR = RUN_DIR / "figures" / "physics"
@@ -123,18 +136,16 @@ else:
 ICARION_BIN  = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 SPECIES_DB   = REPO_ROOT / "data" / "species_database_v1.json"
 
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-LOGS_DIR.mkdir(exist_ok=True)
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 LOG_FILE = LOGS_DIR / "TIMS_ELUTION_VALIDATION.txt"
-_log_handle = open(LOG_FILE, 'w')
+_log_handle = None
 
 
 def log(msg: str) -> None:
     print(msg)
-    _log_handle.write(msg + "\n")
-    _log_handle.flush()
+    if _log_handle is not None:
+        _log_handle.write(msg + "\n")
+        _log_handle.flush()
 
 
 # ---------------------------------------------------------------------------
@@ -265,13 +276,11 @@ def run_simulation(config_name: str, config_dict: dict) -> Path | None:
         return None
 
     try:
-        result = subprocess.run(
-            [str(ICARION_BIN), str(config_path)],
-            capture_output=True, text=True, timeout=300
-        )
-        if result.returncode != 0:
-            log(f"   ✗ Simulation failed (exit {result.returncode})")
-            log(f"     stderr: {result.stderr[-800:]}")
+        code, _, output = run_recorded([str(ICARION_BIN), str(config_path)], cwd=REPO_ROOT,
+                                      log_path=config_path.with_suffix('.log'), timeout=300)
+        if code != 0:
+            log(f"   ✗ Simulation failed (exit {code})")
+            log(f"     stderr: {output[-800:]}")
             return None
         log("   ✓ Simulation complete")
         return RESULTS_DIR / config_dict["output"]["trajectory_file"]
@@ -287,35 +296,48 @@ def analyze_elution(h5_path: Path) -> dict | None:
     """
     Load HDF5 output and extract per-species elution statistics.
 
-    Elution time = death_time_s, i.e. the simulation step at which the ion
-    exited the domain and was deactivated.  Ions that survive the full
-    simulation (death_time_s == 0 or negative) are flagged as 'not eluted'
-    and excluded from the elution time statistics.
+    Recorded terminations include time zero. Negative death times mean no
+    recorded death, which alone does not certify active/born final state.
+    The existing timing/gate proxy uses strictly positive death times, including
+    possible wall losses. Zero-time terminations are reported separately and
+    are not added to that proxy or reclassified as detector crossings.
+    n_eluted/n_not_eluted retain their legacy positive-proxy/complement meaning;
+    they are not terminated/surviving population counts.
     """
     log(f"\n📊  Analysing: {h5_path.name}")
     try:
         with h5py.File(h5_path, 'r') as f:
             ion_species  = f['ions/initial_species_id'][:]   # bytes
             death_times  = f['ions/death_time_s'][:]         # float64
-            n_ions_total = len(ion_species)
     except Exception as exc:
         log(f"   ✗ Could not read HDF5: {exc}")
         return None
 
+    terminated = recorded_death_mask(death_times)
     results = {}
     for sp in SPECIES:
         sid = sp["id"]
         mask   = np.array([s.decode() == sid for s in ion_species])
         dt_all = death_times[mask]
-        # Ions with death_time > 0 have exited the domain (eluted or absorbed at wall)
-        eluted = dt_all[dt_all > 0]
-        not_eluted = np.sum(dt_all <= 0)
+        recorded = terminated[mask]
+        # Preserve positive-time proxy inputs to the existing scientific gates.
+        eluted = dt_all[recorded & (dt_all > 0)]
+        not_eluted = len(dt_all) - len(eluted)
+        populations = {
+            "n_terminated": int(np.count_nonzero(recorded)),
+            "n_no_recorded_death": int(np.count_nonzero(~recorded)),
+            "n_zero_time_terminated": int(np.count_nonzero(recorded & (dt_all == 0))),
+        }
+        log(f"   {sid}: {populations['n_terminated']} recorded terminations "
+            f"({populations['n_zero_time_terminated']} at t=0); "
+            f"{populations['n_no_recorded_death']} without recorded death")
 
         if len(eluted) == 0:
-            log(f"   ⚠  {sid}: 0 ions eluted — all remain trapped at simulation end")
+            log(f"   ⚠  {sid}: no positive-time elution-proxy samples; "
+                "detector elution and final activity are not inferred")
             results[sid] = {
                 "mean_s": None, "std_s": None,
-                "n_eluted": 0, "n_not_eluted": int(not_eluted)
+                **populations, "n_eluted": 0, "n_not_eluted": int(not_eluted)
             }
         else:
             mean_t = eluted.mean()
@@ -323,13 +345,13 @@ def analyze_elution(h5_path: Path) -> dict | None:
             t_theory = compute_theoretical_elution(sp["K0_cm2Vs"])
             err_pct  = 100.0 * abs(mean_t - t_theory) / t_theory
             log(f"   {sid}:")
-            log(f"     Eluted:  {len(eluted):3d}/{len(dt_all)}  "
+            log(f"     Positive-time elution proxy: {len(eluted):3d}/{len(dt_all)}  "
                 f"mean={mean_t*1e3:.3f} ms  σ={std_t*1e6:.1f} µs  "
                 f"[{eluted.min()*1e3:.3f}..{eluted.max()*1e3:.3f} ms]")
             log(f"     Theory:  {t_theory*1e3:.3f} ms   Δ={err_pct:.1f}%")
             results[sid] = {
                 "mean_s": mean_t, "std_s": std_t,
-                "n_eluted": len(eluted), "n_not_eluted": int(not_eluted),
+                **populations, "n_eluted": len(eluted), "n_not_eluted": int(not_eluted),
                 "elution_times": eluted,
                 "theory_s": t_theory, "theory_err_pct": err_pct
             }
@@ -372,7 +394,7 @@ def plot_elution_spectrum(results: dict, fig_path: Path) -> None:
                             lw=1.0, ls=":", alpha=0.7)
 
     ax_hist.set_ylabel("Ion count per bin")
-    ax_hist.set_title("TIMS Mobility-Sorted Elution Validation\n"
+    ax_hist.set_title("TIMS Death-Time Elution Proxy\n"
                        "N₂, 310 Pa, 300 K, v_gas = 134 m/s, "
                        f"E_initial = {E_INITIAL_MAX_VM:.0f} V/m, "
                        f"RF {RF_VOLTAGE_V:.0f} V @ {RF_FREQ_HZ/1e6:.0f} MHz")
@@ -386,7 +408,7 @@ def plot_elution_spectrum(results: dict, fig_path: Path) -> None:
     # Lower panel: highlight ramp window
     ax_sep.axvspan(RAMP_START_S * 1e3, RAMP_END_S * 1e3,
                    color="lightyellow", alpha=0.6, label="Ramp window")
-    ax_sep.set_xlabel("Elution time (ms)")
+    ax_sep.set_xlabel("Positive recorded termination time (ms)")
     ax_sep.set_ylabel("Ramp f(t)")
     t_arr = np.linspace(0, TOTAL_TIME_S, 300) * 1e3
     f_arr = np.clip((t_arr/1e3 - RAMP_START_S) / (RAMP_END_S - RAMP_START_S), 0, 1)
@@ -407,7 +429,10 @@ def plot_elution_spectrum(results: dict, fig_path: Path) -> None:
 # ---------------------------------------------------------------------------
 def validate(results: dict) -> bool:
     """
-    Apply validation gates.  Returns True if ALL primary gates pass.
+    Apply the unchanged positive-death-time proxy gates.
+
+    Elution labels below refer to that proxy, not confirmed detector crossings.
+    Returns True if ALL primary gates pass.
     """
     log("\n" + "=" * 65)
     log("VALIDATION GATES")
@@ -494,6 +519,24 @@ def validate(results: dict) -> bool:
 # Main
 # ---------------------------------------------------------------------------
 def main() -> int:
+    global _log_handle
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
+        raise SystemExit(f"ICARION binary is not executable: {ICARION_BIN}")
+    RESULTS_DIR.mkdir(parents=True, exist_ok=False)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    with LOG_FILE.open("x") as handle:
+        _log_handle = handle
+        try:
+            return run_validation()
+        except BaseException as exc:
+            log(f"EXECUTION_FAIL: {exc}")
+            raise
+        finally:
+            _log_handle = None
+
+
+def run_validation() -> int:
     start_time = datetime.now()
     log("=" * 65)
     log("TIMS MOBILITY-SORTED ELUTION VALIDATION")
@@ -517,20 +560,36 @@ def main() -> int:
 
     # --- Build and run simulation ---
     config = create_config("tims_elution_trajectories.h5")
+    def save_summary(analyzed=False, passed=False):
+        row = case_evidence('tims_elution', RESULTS_DIR / 'tims_elution_config.log',
+                            RESULTS_DIR / 'tims_elution_trajectories.h5', analyzed, passed)
+        (RESULTS_DIR / 'summary.json').write_text(json.dumps(case_counts([row]), indent=2))
+    save_summary()
     h5_file = run_simulation("tims_elution_config.json", config)
+    save_summary()
 
     if h5_file is None or not h5_file.exists():
         log("\n✗ Simulation did not produce output. Aborting.")
         return 1
 
     # --- Analyse ---
-    results = analyze_elution(h5_file)
+    try:
+        results = analyze_elution(h5_file)
+        if results is not None:
+            for value in results.values():
+                required = [value.get(key) for key in ('mean_s', 'std_s', 'theory_s', 'theory_err_pct')]
+                if any(x is None or not np.isfinite(x) for x in required):
+                    raise ValueError('Missing/nonfinite mandatory elution observable')
+    except Exception as exc:
+        log(f'Analysis failed: {exc}')
+        return 1
     if results is None:
         log("\n✗ Analysis failed. Aborting.")
         return 1
 
     # --- Validate ---
     passed = validate(results)
+    save_summary(analyzed=True, passed=passed)
 
     # --- Plot ---
     fig_path = FIGURES_DIR / "tims_elution_validation.png"
@@ -548,7 +607,6 @@ def main() -> int:
     log(f"Figure:  {fig_path}")
     log("=" * 65)
 
-    _log_handle.close()
     return 0 if passed else 1
 
 

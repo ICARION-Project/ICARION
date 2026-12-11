@@ -2,320 +2,87 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "core/physics/spacecharge/depositCharge.h"
-#include "core/log/Logger.h"
-#include "core/utils/safety/numericalSafetyGuards.h"
-#include <cmath>
 #include <algorithm>
-#include <string>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include <array>
+#include <cmath>
+#include <stdexcept>
 
-// Performance thresholds
 namespace {
-    constexpr size_t HIGH_PERFORMANCE_THRESHOLD = 100000;    ///< Enable high-perf mode for >100k ions
-    constexpr size_t ULTRA_HIGH_PERFORMANCE_THRESHOLD = 1000000; ///< Use thread-local storage for >1M ions
-}
+struct Source {
+    Vec3 position;
+    double charge;
+    bool enabled;
+};
 
-/**
- * @brief Deposit ion charges onto a 3D grid to compute charge density ρ [C/m³].
- *
- * Supports simple nearest-grid-point (NGP) deposition.
- * Optionally extendable to cloud-in-cell (CIC) or TSC weighting.
- *
- * @param ions  Vector of all active ions.
- * @param grid  Simulation grid (geometry & spacing).
- * @return std::vector<double> Charge density array (size Nx*Ny*Nz).
- */
-std::vector<double> deposit_charge(const std::vector<IonState>& ions,
-                                   const Grid3D& grid,
-                                   const ICARION::config::IDomainGeometry* geometry)
-{
-    const int Nx = grid.Nx, Ny = grid.Ny, Nz = grid.Nz;
-    std::vector<double> rho(Nx * Ny * Nz, 0.0);
-
-    const double inv_dx = 1.0 / grid.dx;
-    const double inv_dy = 1.0 / grid.dy;
-    const double inv_dz = 1.0 / grid.dz;
-    
-    // Performance optimization for many ions
-    const size_t num_ions = ions.size();
-    const bool debug_enabled = ICARION::log::Logger::is_debug_enabled();
-    if (debug_enabled && num_ions > HIGH_PERFORMANCE_THRESHOLD) {
-        ICARION::log::Logger::physics()->debug(
-            "[deposit_charge] High-performance mode for {} ions...", num_ions);
+// Both ensemble representations use the same CIC weights, independently of N.
+// Nodes include both domain endpoints; an exact high-end sample uses weight 1
+// on the high node of the final cell, rather than losing the whole charge.
+template <class ReadSource>
+std::vector<double> deposit(std::size_t count, const Grid3D& grid,
+                            const ICARION::config::IDomainGeometry* geometry, ReadSource read) {
+    const double volume = grid.dx * grid.dy * grid.dz;
+    if (grid.Nx < 2 || grid.Ny < 2 || grid.Nz < 2 || !std::isfinite(volume) || grid.dx <= 0 ||
+        grid.dy <= 0 || grid.dz <= 0 || volume <= 0)
+        throw std::invalid_argument("Invalid charge-deposition grid");
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto s = read(i);
+        if (s.enabled && (!std::isfinite(s.charge) || !std::isfinite(s.position.x) ||
+                          !std::isfinite(s.position.y) || !std::isfinite(s.position.z)))
+            throw std::invalid_argument("Non-finite charge-deposition source");
     }
-
-    // Pre-calculate cell volume (constant for uniform grid)
-    const double cell_volume = grid.dx * grid.dy * grid.dz;
-    
-    // Safety check: Prevent division by zero
-    if (!ICARION::safety::is_finite_value(cell_volume) || cell_volume <= 0.0) {
-        throw std::runtime_error("[deposit_charge] Invalid cell volume: " + std::to_string(cell_volume) + " (grid spacing may be zero or negative)");
-    }
-    
-    const double inv_cell_volume = 1.0 / cell_volume;
-    
-    // Validate grid resolution vs. ion distribution
-    if (debug_enabled && num_ions > 0) {
-        // Estimate ion cloud size from first active ion's typical scale
-        double grid_domain_size = std::max({grid.dx * Nx, grid.dy * Ny, grid.dz * Nz});
-        double max_cell_size = std::max({grid.dx, grid.dy, grid.dz});
-        
-        // Warning: Grid too coarse (cell size > 10% of domain)
-        if (max_cell_size > 0.1 * grid_domain_size && Nx < 32 && Ny < 32 && Nz < 32) {
-            ICARION::log::Logger::physics()->debug(
-                "[deposit_charge] WARNING: Coarse grid detected ({}x{}x{}), cell size = {} μm. "
-                "Consider finer resolution for better accuracy.",
-                Nx, Ny, Nz, max_cell_size * 1e6);
+    std::vector<double> rho(grid.size(), 0.0);
+#pragma omp parallel for
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto source = read(index);
+        if (!source.enabled || (geometry && !geometry->contains(source.position)))
+            continue;
+        const std::array<double, 3> rel{(source.position.x - grid.origin_m.x) / grid.dx,
+                                        (source.position.y - grid.origin_m.y) / grid.dy,
+                                        (source.position.z - grid.origin_m.z) / grid.dz};
+        const std::array<int, 3> nodes{grid.Nx, grid.Ny, grid.Nz};
+        std::array<int, 3> base{};
+        std::array<double, 3> fraction{};
+        bool inside = true;
+        for (int axis = 0; axis < 3; ++axis) {
+            const double last = nodes[axis] - 1;
+            if (rel[axis] < 0 || rel[axis] > last) {
+                inside = false;
+                break;
+            }
+            base[axis] = std::min(static_cast<int>(std::floor(rel[axis])), nodes[axis] - 2);
+            fraction[axis] = rel[axis] - base[axis];
         }
-        
-        // Critical: Very few grid points with many ions
-        size_t total_cells = static_cast<size_t>(Nx) * Ny * Nz;
-        if (num_ions > total_cells * 10) {
-            ICARION::log::Logger::physics()->debug(
-                "[deposit_charge] WARNING: High ion density! {} ions on {} grid cells "
-                "({} ions/cell avg). Grid may be under-resolved. Consider increasing resolution.",
-                num_ions, total_cells, (num_ions / static_cast<double>(total_cells)));
-        }
-    }
-    
-    if (num_ions > ULTRA_HIGH_PERFORMANCE_THRESHOLD) {
-        // Ultra-high performance mode for millions of ions
-        // Use thread-local storage to reduce atomic contention
-#ifdef _OPENMP
-        const int num_threads = omp_get_max_threads();
-#else
-        const int num_threads = 1;
-#endif
-        std::vector<std::vector<double>> thread_rho(num_threads, std::vector<double>(rho.size(), 0.0));
-        
-        #pragma omp parallel
-        {
-#ifdef _OPENMP
-            const int thread_id = omp_get_thread_num();
-#else
-            const int thread_id = 0;
-#endif
-            auto& local_rho = thread_rho[thread_id];
-            
-            #pragma omp for nowait
-            for (size_t ion_idx = 0; ion_idx < ions.size(); ++ion_idx) {
-                const auto& ion = ions[ion_idx];
-                if (!ion.active || !ion.born) continue;
-                if (geometry && !geometry->contains(ion.pos)) continue;
-
-                // Fast grid mapping
-                int i = static_cast<int>((ion.pos.x - grid.origin_m.x) * inv_dx);
-                int j = static_cast<int>((ion.pos.y - grid.origin_m.y) * inv_dy);
-                int k = static_cast<int>((ion.pos.z - grid.origin_m.z) * inv_dz);
-
-                if (i >= 0 && j >= 0 && k >= 0 && i < Nx && j < Ny && k < Nz) {
-                    int idx = grid.index(i,j,k);
-                    local_rho[idx] += ion.ion_charge_C * inv_cell_volume;
+        if (!inside)
+            continue;
+        for (int dk = 0; dk < 2; ++dk)
+            for (int dj = 0; dj < 2; ++dj)
+                for (int di = 0; di < 2; ++di) {
+                    const double weight = (di ? fraction[0] : 1 - fraction[0]) *
+                                          (dj ? fraction[1] : 1 - fraction[1]) *
+                                          (dk ? fraction[2] : 1 - fraction[2]);
+                    const auto target = grid.index(base[0] + di, base[1] + dj, base[2] + dk);
+                    const double value = source.charge / volume * weight;
+#pragma omp atomic
+                    rho[target] += value;
                 }
-            }
-        }
-        
-        // Combine thread-local results
-        #pragma omp parallel for
-        for (size_t idx = 0; idx < rho.size(); ++idx) {
-            for (int t = 0; t < num_threads; ++t) {
-                rho[idx] += thread_rho[t][idx];
-            }
-        }
-        
-    } else {
-        // Standard CIC (Cloud-In-Cell) deposition with trilinear weighting
-        // Distributes charge over 8 surrounding grid nodes for smooth fields
-        #pragma omp parallel for
-        for (size_t ion_idx = 0; ion_idx < ions.size(); ++ion_idx) {
-            const auto& ion = ions[ion_idx];
-            if (!ion.active || !ion.born)
-                continue;
-            if (geometry && !geometry->contains(ion.pos))
-                continue;
-
-            // --- Position relative to grid origin ---
-            double x_rel = (ion.pos.x - grid.origin_m.x) * inv_dx;
-            double y_rel = (ion.pos.y - grid.origin_m.y) * inv_dy;
-            double z_rel = (ion.pos.z - grid.origin_m.z) * inv_dz;
-
-            // --- Lower-left grid node (base indices) ---
-            int i0 = static_cast<int>(std::floor(x_rel));
-            int j0 = static_cast<int>(std::floor(y_rel));
-            int k0 = static_cast<int>(std::floor(z_rel));
-
-            // --- Bounds check: Need i0, i0+1, j0, j0+1, k0, k0+1 all in bounds ---
-            if (i0 < 0 || j0 < 0 || k0 < 0 || i0 >= Nx-1 || j0 >= Ny-1 || k0 >= Nz-1)
-                continue; // Ion too close to boundary for CIC (would need 8 nodes)
-
-            // --- Fractional position within cell [0,1] ---
-            double fx = x_rel - i0;
-            double fy = y_rel - j0;
-            double fz = z_rel - k0;
-
-            // --- Trilinear weights (sum = 1.0) ---
-            // w[i][j][k] = weight for node (i0+i, j0+j, k0+k)
-            double w[2][2][2];
-            w[0][0][0] = (1.0 - fx) * (1.0 - fy) * (1.0 - fz);
-            w[1][0][0] = fx * (1.0 - fy) * (1.0 - fz);
-            w[0][1][0] = (1.0 - fx) * fy * (1.0 - fz);
-            w[1][1][0] = fx * fy * (1.0 - fz);
-            w[0][0][1] = (1.0 - fx) * (1.0 - fy) * fz;
-            w[1][0][1] = fx * (1.0 - fy) * fz;
-            w[0][1][1] = (1.0 - fx) * fy * fz;
-            w[1][1][1] = fx * fy * fz;
-
-            // --- Distribute charge to 8 surrounding nodes ---
-            const double charge_density = ion.ion_charge_C * inv_cell_volume;
-            
-            for (int di = 0; di <= 1; ++di) {
-                for (int dj = 0; dj <= 1; ++dj) {
-                    for (int dk = 0; dk <= 1; ++dk) {
-                        int idx = grid.index(i0 + di, j0 + dj, k0 + dk);
-                        double weighted_charge = charge_density * w[di][dj][dk];
-                        
-                        // Atomic add for thread safety
-                        #pragma omp atomic
-                        rho[idx] += weighted_charge;
-                    }
-                }
-            }
-        }
-    }
-    if (debug_enabled) {
-        double total_charge = 0.0;
-        for (double r : rho) total_charge += r * (grid.dx * grid.dy * grid.dz);
-        ICARION::log::Logger::physics()->debug(
-            "[deposit_charge] Total deposited charge = {} C", total_charge);
     }
     return rho;
 }
+} // namespace
 
-std::vector<double> deposit_charge(const ICARION::core::IonEnsemble& ions,
-                                   const Grid3D& grid,
-                                   const ICARION::config::IDomainGeometry* geometry)
-{
-    const int Nx = grid.Nx, Ny = grid.Ny, Nz = grid.Nz;
-    std::vector<double> rho(Nx * Ny * Nz, 0.0);
+std::vector<double> deposit_charge(const std::vector<IonState>& ions, const Grid3D& grid,
+                                   const ICARION::config::IDomainGeometry* geometry) {
+    return deposit(ions.size(), grid, geometry, [&](std::size_t i) {
+        const auto& ion = ions[i];
+        return Source{ion.pos, ion.ion_charge_C, ion.active && ion.born};
+    });
+}
 
-    const double inv_dx = 1.0 / grid.dx;
-    const double inv_dy = 1.0 / grid.dy;
-    const double inv_dz = 1.0 / grid.dz;
-    const double cell_volume = grid.dx * grid.dy * grid.dz;
-
-    if (!ICARION::safety::is_finite_value(cell_volume) || cell_volume <= 0.0) {
-        throw std::runtime_error("[deposit_charge] Invalid cell volume");
-    }
-    const double inv_cell_volume = 1.0 / cell_volume;
-
-    const size_t num_ions = ions.size();
-    const bool debug_enabled = ICARION::log::Logger::is_debug_enabled();
-
-    const auto* pos_x = ions.pos_x_data();
-    const auto* pos_y = ions.pos_y_data();
-    const auto* pos_z = ions.pos_z_data();
-    const auto* charge = ions.charge_data();
-    const auto* active = ions.active_data();
-    const auto* born = ions.born_data();
-
-    if (num_ions > ULTRA_HIGH_PERFORMANCE_THRESHOLD) {
-#ifdef _OPENMP
-        const int num_threads = omp_get_max_threads();
-#else
-        const int num_threads = 1;
-#endif
-        std::vector<std::vector<double>> thread_rho(num_threads, std::vector<double>(rho.size(), 0.0));
-
-        #pragma omp parallel
-        {
-#ifdef _OPENMP
-            const int thread_id = omp_get_thread_num();
-#else
-            const int thread_id = 0;
-#endif
-            auto& local_rho = thread_rho[thread_id];
-
-            #pragma omp for nowait
-            for (size_t ion_idx = 0; ion_idx < num_ions; ++ion_idx) {
-                if (active[ion_idx] == 0 || born[ion_idx] == 0) continue;
-                if (geometry) {
-                    Vec3 global_pos{pos_x[ion_idx], pos_y[ion_idx], pos_z[ion_idx]};
-                    if (!geometry->contains(global_pos)) continue;
-                }
-
-                int i = static_cast<int>((pos_x[ion_idx] - grid.origin_m.x) * inv_dx);
-                int j = static_cast<int>((pos_y[ion_idx] - grid.origin_m.y) * inv_dy);
-                int k = static_cast<int>((pos_z[ion_idx] - grid.origin_m.z) * inv_dz);
-
-                if (i >= 0 && j >= 0 && k >= 0 && i < Nx && j < Ny && k < Nz) {
-                    int idx = grid.index(i,j,k);
-                    local_rho[idx] += charge[ion_idx] * inv_cell_volume;
-                }
-            }
-        }
-
-        #pragma omp parallel for
-        for (size_t idx = 0; idx < rho.size(); ++idx) {
-            for (int t = 0; t < num_threads; ++t) {
-                rho[idx] += thread_rho[t][idx];
-            }
-        }
-    } else {
-        #pragma omp parallel for
-        for (size_t ion_idx = 0; ion_idx < num_ions; ++ion_idx) {
-            if (active[ion_idx] == 0 || born[ion_idx] == 0) continue;
-            if (geometry) {
-                Vec3 global_pos{pos_x[ion_idx], pos_y[ion_idx], pos_z[ion_idx]};
-                if (!geometry->contains(global_pos)) continue;
-            }
-
-            double x_rel = (pos_x[ion_idx] - grid.origin_m.x) * inv_dx;
-            double y_rel = (pos_y[ion_idx] - grid.origin_m.y) * inv_dy;
-            double z_rel = (pos_z[ion_idx] - grid.origin_m.z) * inv_dz;
-
-            int i0 = static_cast<int>(std::floor(x_rel));
-            int j0 = static_cast<int>(std::floor(y_rel));
-            int k0 = static_cast<int>(std::floor(z_rel));
-
-            if (i0 < 0 || j0 < 0 || k0 < 0 || i0 >= Nx-1 || j0 >= Ny-1 || k0 >= Nz-1)
-                continue;
-
-            double fx = x_rel - i0;
-            double fy = y_rel - j0;
-            double fz = z_rel - k0;
-
-            double w[2][2][2];
-            w[0][0][0] = (1.0 - fx) * (1.0 - fy) * (1.0 - fz);
-            w[1][0][0] = fx * (1.0 - fy) * (1.0 - fz);
-            w[0][1][0] = (1.0 - fx) * fy * (1.0 - fz);
-            w[1][1][0] = fx * fy * (1.0 - fz);
-            w[0][0][1] = (1.0 - fx) * (1.0 - fy) * fz;
-            w[1][0][1] = fx * (1.0 - fy) * fz;
-            w[0][1][1] = (1.0 - fx) * fy * fz;
-            w[1][1][1] = fx * fy * fz;
-
-            const double charge_density = charge[ion_idx] * inv_cell_volume;
-
-            for (int di = 0; di <= 1; ++di) {
-                for (int dj = 0; dj <= 1; ++dj) {
-                    for (int dk = 0; dk <= 1; ++dk) {
-                        int idx = grid.index(i0 + di, j0 + dj, k0 + dk);
-                        double weighted_charge = charge_density * w[di][dj][dk];
-                        #pragma omp atomic
-                        rho[idx] += weighted_charge;
-                    }
-                }
-            }
-        }
-    }
-
-    if (debug_enabled) {
-        double total_charge = 0.0;
-        for (double r : rho) total_charge += r * (grid.dx * grid.dy * grid.dz);
-        ICARION::log::Logger::physics()->debug(
-            "[deposit_charge] Total deposited charge = {} C", total_charge);
-    }
-    return rho;
+std::vector<double> deposit_charge(const ICARION::core::IonEnsemble& ions, const Grid3D& grid,
+                                   const ICARION::config::IDomainGeometry* geometry) {
+    return deposit(ions.size(), grid, geometry, [&](std::size_t i) {
+        return Source{{ions.pos_x_data()[i], ions.pos_y_data()[i], ions.pos_z_data()[i]},
+                      ions.charge_data()[i],
+                      ions.active_data()[i] != 0 && ions.born_data()[i] != 0};
+    });
 }

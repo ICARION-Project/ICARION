@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #pragma once
-#include "core/types/Grid3D.h"
-#include "core/physics/spacecharge/poissonSolver.h"
-#include "core/physics/spacecharge/depositCharge.h"
+#include "SpaceChargeDefaults.h"
 #include "core/io/fieldArrayLoader.h"
-#include "core/types/IonState.h"
+#include "core/physics/spacecharge/depositCharge.h"
+#include "core/physics/spacecharge/poissonSolver.h"
+#include "core/types/Grid3D.h"
 #include "core/types/IonEnsemble.h"
+#include "core/types/IonState.h"
 #include <vector>
 
 namespace ICARION::config {
@@ -18,12 +19,11 @@ class IDomainGeometry;
  * @class SpaceChargeSolver
  * @brief Poisson-based solver for self-consistent space-charge fields (CPU)
  *
- * CPU-only grid solver for box-shaped domains. Suitable for rough estimates; not
- * geometry-aware for cylindrical/Orbitrap setups and not validated for accuracy
- * beyond simple boxes. Falls back to zero outside the grid.
+ * CPU grid solver with optional source geometry and Dirichlet masks supplied by
+ * the owning model. Field sampling outside the rectangular grid returns zero.
  * 
  * Workflow:
- * 1. Deposit ion charges onto 3D grid (cloud-in-cell or NGP)
+ * 1. Deposit ion charges onto 3D grid (cloud-in-cell)
  * 2. Solve Poisson equation for potential: ∇²φ = -ρ/ε₀
  * 3. Compute electric field: E = -∇φ
  * 4. Interpolate field at ion positions
@@ -52,18 +52,18 @@ public:
      * 
      * Performs complete update cycle:
      * 1. Clear charge density grid
-     * 2. Deposit ion charges (CIC or NGP)
+     * 2. Deposit ion charges (CIC)
      * 3. Solve Poisson equation
      * 4. Compute field from potential
      *
-     * Box-grid only; geometry boundaries are not imposed beyond the grid extents.
+     * force=true bypasses legacy update heuristics (required for Runtime stages).
      */
-    void update(const std::vector<IonState>& ions);
+    void update(const std::vector<IonState>& ions, bool force = false);
 
     /**
      * @brief Update electric field using SoA ensemble
      */
-    void update(const ICARION::core::IonEnsemble& ions);
+    void update(const ICARION::core::IonEnsemble& ions, bool force = false);
 
     /**
      * @brief Interpolate space-charge field at given position
@@ -75,9 +75,11 @@ public:
      */
     Vec3 fieldAt(const Vec3& pos) const;
 
+    void setNumerics(double relative_tolerance, int max_iterations);
+
     // --- Performance settings ---
     
-    /** @brief Enable high-performance mode (Red-Black SOR, parallelization) */
+    /** @brief Legacy standalone update heuristic; does not change PCG numerics. */
     void setPerformanceMode(bool high_performance_mode) { m_high_performance = high_performance_mode; }
     
     /** @brief Update field only every N timesteps (0 = every step) */
@@ -134,7 +136,9 @@ public:
 private:
     Grid3D m_grid;
     PoissonSolver m_solver;
-    
+    double m_relative_tolerance = ICARION::physics::space_charge_defaults::relative_tolerance;
+    int m_max_iterations = ICARION::physics::space_charge_defaults::max_iterations;
+
     // Performance optimizations for many timesteps
     bool m_high_performance = false;
     int m_update_frequency = 10;  // Default: update every 10 steps for small ion counts
@@ -145,6 +149,7 @@ private:
     mutable bool m_field_cache_valid = false;
     size_t m_last_ion_count = 0;
     std::vector<unsigned char> m_last_active_born_flags;
+    std::vector<double> m_last_charges;
     int m_step_counter = 0;
     std::vector<Vec3> m_last_ion_positions;
     const ICARION::config::IDomainGeometry* m_geometry_mask = nullptr;

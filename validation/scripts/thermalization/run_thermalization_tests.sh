@@ -1,6 +1,10 @@
 #!/bin/bash
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # Run thermalization validation tests (Session 2)
 # Usage: ./run_thermalization_tests.sh [quick|subset|full]
+set -euo pipefail
 
 MODE="${1:-quick}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +29,8 @@ echo "Time: $(date)"
 echo "=============================================="
 
 # Create results directory
-mkdir -p "$RESULTS_DIR"
+mkdir -p "$(dirname "$RESULTS_DIR")"
+mkdir "$RESULTS_DIR"
 
 # Count configs
 TOTAL_CONFIGS=$(find "$CONFIG_DIR" -name "*.json" | wc -l)
@@ -55,8 +60,10 @@ case "$MODE" in
 esac
 
 # Find matching configs
-CONFIGS=($(find "$CONFIG_DIR" -name "$PATTERN" | sort))
+python3 "$SCRIPT_DIR/../check_required_configs.py" "$CONFIG_DIR" --pattern "$PATTERN"
+mapfile -t CONFIGS < <(find "$CONFIG_DIR" -name "$PATTERN" | sort)
 NUM_CONFIGS=${#CONFIGS[@]}
+printf '%s\n' "${CONFIGS[@]}" >"$RESULTS_DIR/expected_configs.txt"
 
 echo "Selected $NUM_CONFIGS configs for testing"
 echo ""
@@ -90,11 +97,11 @@ for i in "${!CONFIGS[@]}"; do
     CONFIG_NAME=$(basename "$CONFIG" .json)
     {
         TEST_START=$(date +%s)
-        if cd "$SCRIPT_DIR" && ./test_single_config.sh "$CONFIG"; then
+        if cd "$SCRIPT_DIR" && THERM_CASE_OUTPUT_DIR="$RESULTS_DIR/cases/$CONFIG_NAME" ./test_single_config.sh "$CONFIG"; then
             TEST_END=$(date +%s)
             RUNTIME=$((TEST_END - TEST_START))
             STATUS=0
-            LINE="| $CONFIG_NAME | ✅ PASS | ${RUNTIME}s | TBD | - |"
+            LINE="| $CONFIG_NAME | EXECUTION_PASS | ${RUNTIME}s | ANALYSIS_PASS (see analysis.json) | PHYSICAL_VALIDATION_NOT_ESTABLISHED |"
         else
             TEST_END=$(date +%s)
             RUNTIME=$((TEST_END - TEST_START))
@@ -107,20 +114,13 @@ for i in "${!CONFIGS[@]}"; do
     PIDS+=("$!")
 
     while [[ ${#PIDS[@]} -ge $THERM_JOBS && $THERM_JOBS -gt 0 ]]; do
-        wait -n || true
-        # prune finished
-        NEW_PIDS=()
-        for pid in "${PIDS[@]}"; do
-            if kill -0 "$pid" 2>/dev/null; then
-                NEW_PIDS+=("$pid")
-            fi
-        done
-        PIDS=("${NEW_PIDS[@]}")
+        wait "${PIDS[0]}" || true
+        PIDS=("${PIDS[@]:1}")
     done
 done
 
 # wait for remaining
-for pid in "${PIDS[@]:-}"; do
+for pid in "${PIDS[@]}"; do
     wait "$pid" || true
 done
 
@@ -138,7 +138,29 @@ for status_file in "$TMP_DIR"/*.status; do
     [[ -f "$line_file" ]] && cat "$line_file" >> "$RESULTS_DIR/summary.md"
 done
 
-rm -rf "$TMP_DIR"
+# Retain the per-config exit records for incomplete and failed sessions.
+python3 - "$RESULTS_DIR" <<'PY'
+import json
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+rows = []
+for source in root.joinpath("expected_configs.txt").read_text().splitlines():
+    case = root / "cases" / Path(source).stem
+    code = case / "simulation.exitcode"
+    analysis = case / "analysis.json"
+    result = json.loads(analysis.read_text()) if analysis.is_file() else {}
+    rows.append(dict(config=source, attempted=code.is_file(),
+                     executed=code.is_file() and code.read_text().strip() == "0",
+                     valid_output=(case / "output.valid").is_file(),
+                     analyzed=result.get("analysis_status") == "ANALYSIS_PASS"))
+report = dict(expected=len(rows), **{key: sum(r[key] for r in rows)
+              for key in ("attempted", "executed", "valid_output", "analyzed")},
+              physically_validated=0, failed=sum(not r["analyzed"] for r in rows),
+              skipped=0, cases=rows, physical_status="PHYSICAL_VALIDATION_NOT_ESTABLISHED")
+with (root / "summary.json").open("x") as handle:
+    json.dump(report, handle, indent=2)
+PY
 
 # Session summary
 END_SESSION=$(date +%s)
@@ -161,10 +183,10 @@ echo "**Completed:** $(date)" >> "$RESULTS_DIR/summary.md"
 echo "**Runtime:** ${SESSION_RUNTIME}s" >> "$RESULTS_DIR/summary.md"
 echo "**Results:** $PASSED passed, $FAILED failed ($(echo "scale=1; $PASSED * 100 / $NUM_CONFIGS" | bc -l)% success rate)" >> "$RESULTS_DIR/summary.md"
 
-if [ $FAILED -gt 0 ]; then
+if [[ $FAILED -gt 0 || $PASSED -ne $NUM_CONFIGS ]]; then
     echo "⚠️  Some tests failed. Check individual logs in $RESULTS_DIR"
     exit 1
 else
-    echo "✅ All tests passed!"
+    echo "EXECUTION_PASS; ANALYSIS_PASS; PHYSICAL_VALIDATION_NOT_ESTABLISHED"
     exit 0
 fi

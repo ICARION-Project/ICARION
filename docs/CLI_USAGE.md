@@ -1,575 +1,240 @@
-# ICARION Command-Line Interface (CLI) Guide
+# Command-line reference
 
-**Version:** 1.1.0
-**Last Updated:** July 2026
-
----
-
-## Table of Contents
-
-- [Quick Start](#quick-start)
-- [Basic Usage](#basic-usage)
-- [Core Options](#core-options)
-- [Logging Options](#logging-options)
-- [Output Control](#output-control)
-- [Advanced Configuration](#advanced-configuration)
-- [Information Flags](#information-flags)
-- [Examples](#examples)
-- [Exit Codes](#exit-codes)
-
----
-
-## Quick Start
-
-```bash
-# Run a simulation
-icarion config.json
-
-# Validate configuration without running
-icarion --dry-run config.json
-
-# Run with verbose logging
-icarion --verbose config.json
-
-# Override configuration parameters
-icarion --set simulation.dt_s=1e-10 config.json
-```
-
----
-
-## Basic Usage
-
-```
-icarion [OPTIONS] <config.json>
-```
-
-The configuration file is **required** for all simulation runs. It can be specified:
-- As a positional argument: `icarion config.json`
-- Using the flag: `icarion --config config.json`
-
----
-
-## Core Options
-
-### `--help`, `-h`
-Show comprehensive help message with all available options.
+Use the simulation command to load a JSON configuration, check inputs and run ion
+trajectories. A local CMake build produces `build/src/icarion_main`; installation
+also provides `icarion` (`icarion.exe` on Windows). Adding `build/src` to `PATH`
+alone exposes `icarion_main`, not an automatically created `icarion` alias.
 
 ```bash
 icarion --help
-```
-
-### `--version`, `-v`
-Display version information, git commit hash, and build type.
-
-```bash
 icarion --version
-# Output:
-# ICARION v1.1.0
-# Git commit: <current-commit-hash>
-# Build type: CPU
-# GPU acceleration: Disabled
+icarion config.json
+icarion --config config.json
 ```
 
-### `--config <FILE>`
-Specify the configuration file (alternative to positional argument).
+Examples here assume a small valid `config.json` and its referenced files. Replace
+`icarion` by the local build executable if using an uninstalled build. The
+[configuration guide](CONFIG_GUIDE.md) defines physical settings and supported model
+combinations. CLI acceptance does not establish physical accuracy or artifact validity.
+
+## Options
+
+The simulation CLI has options, not subcommands. A configuration path is required
+except for help, version and the six information options below.
+
+| Option | Argument and default | Behavior |
+| --- | --- | --- |
+| `--help`, `-h` | none | Print parser help and exit |
+| `--version`, `-v` | none | Print software version, git description and compiled features, then exit |
+| `--config` or positional argument | file | Select main JSON configuration |
+| `--seed` | unsigned integer | Override simulation RNG seed; otherwise use configuration (default 42) |
+| `--dry-run` | none | Follow normal input/override validation, then stop before physical setup |
+| `--validate-config` | none | Load and validate typed configuration with database preselection; return before other normal overrides |
+| `--no-reactions` | none | Disable runtime reactions after initial database loading |
+| `--log-level` | `DEBUG`, `INFO`, `WARN`, `ERROR`; default `INFO` | Set logger threshold |
+| `--verbose` | none | Set `DEBUG`, including when `--log-level` was also given |
+| `--log-file` | file; absent by default | Send logger output to the named file; some direct stdout/stderr messages remain separate |
+| `--log-format` | `text` or `json`; default `text` | Select logger format; it does not convert every direct print into JSON |
+| `--output`, `-o` | file | Override trajectory filename |
+| `--output-dir` | directory | Override output folder |
+| `--buffer-byte-cap` | unsigned byte count | Set the runtime trajectory-buffer cap and snapshot value; overrides JSON and `--set`, with 0 disabling the cap |
+| `--note` | text | Attach an inline annotation |
+| `--note-file` | file | Read annotation bytes from a file in the working directory |
+| `--set` | `KEY=VALUE`, repeatable | Apply a supported override key; not arbitrary JSON editing |
+| `--threads` | positive integer | Set OpenMP maximum threads when compiled with OpenMP; otherwise warn |
+| `--benchmark` | none | Enable profiling and print timing summary after successful run |
+| `--profile` | none | Enable profiling |
+| `--profile-output` | file | Export profiling after run; default `profile.json` when benchmark/profile enabled |
+
+`--profile-output` alone does not enable profiling. A filename containing `.csv` selects CSV;
+other names use JSON export, with `.json` appended when that substring is absent. Profiling flags do not replace numerical convergence
+checks. `--threads` controls thread count, separately from the configuration's
+OpenMP enable setting. A CUDA request still has to satisfy the supported model
+contract; a CPU build or fallback is not proof of CUDA qualification.
+
+`--note` and `--note-file` are mutually exclusive. Notes must be nonempty NUL-free
+UTF-8 of at most 65,536 bytes. Their exact bytes and SHA-256 are stored separately
+from physical configuration. CLI notes override a configured annotation.
 
 ```bash
-icarion --config examples/ims/ims_basic.json
-```
-
-### `--seed <N>`
-Override the random number generator seed from the configuration file.  
-Useful for reproducibility or running multiple independent simulations.
-
-```bash
-icarion --seed 42 config.json
-```
-
-### `--dry-run`
-Validate the configuration file without actually running the simulation.  
-Checks for syntax errors, missing fields, and parameter consistency.
-
-```bash
-icarion --dry-run config.json
-```
-
-### `--validate-config`
-Similar to `--dry-run`, but provides more detailed validation output  
-including warnings and errors.
-
-```bash
-icarion --validate-config config.json
-```
-
-### `--no-reactions`
-Disable chemical reactions during the simulation.  
-Only ion-neutral collisions will be computed.
-
-```bash
-icarion --no-reactions config.json
-```
-
----
-
-## Logging Options
-
-### `--log-level <LEVEL>`
-Set the logging verbosity level.
-
-**Available levels:**
-- `DEBUG` - Detailed debugging information
-- `INFO` - General informational messages (default)
-- `WARN` - Warning messages only
-- `ERROR` - Error messages only
-
-```bash
-icarion --log-level DEBUG config.json
-```
-
-### `--verbose`
-Enable verbose output (equivalent to `--log-level DEBUG`).
-
-```bash
-icarion --verbose config.json
-```
-
-### `--log-file <FILE>`
-Write log output to a file instead of the console.
-
-```bash
-icarion --log-file simulation.log config.json
-```
-
-### `--log-format <FORMAT>`
-
-Set the log output format. Available formats:
-
-- `text` - Human-readable text output (default)
-- `json` - Machine-readable JSON format for automated analysis
-
-```bash
-# JSON format for pandas/automated analysis
-icarion --log-format json config.json
-
-# Text format (default)
-icarion --log-format text config.json
-```
-
-See [JSON_LOGGING.md](JSON_LOGGING.md) for analysis examples with pandas.
-
-**Combining logging options:**
-```bash
-icarion --log-level DEBUG --log-file debug.log config.json
-icarion --log-format json --log-file simulation.log config.json
-```
-
----
-
-## Output Control
-
-### `--output <FILE>`, `-o <FILE>`
-Override the output HDF5 filename specified in the configuration.
-
-```bash
-icarion --output results_run1.h5 config.json
-```
-
-### `--output-dir <DIR>`
-Override the output directory specified in the configuration.
-
-```bash
-icarion --output-dir ./results/experiment1 config.json
-```
-
-### `--buffer-byte-cap <BYTES>`
-Cap the in-memory trajectory buffer to avoid OOM; `0` (default) disables the cap.
-
-```bash
-# Cap at 512 MB
-icarion --buffer-byte-cap 536870912 config.json
-```
-
----
-
-## Performance Options
-
-### `--threads <N>`
-Set the number of OpenMP threads for CPU parallelization.  
-Overrides the `OMP_NUM_THREADS` environment variable.
-
-**Usage:**
-```bash
-# Use 8 CPU threads
-icarion --threads 8 config.json
-
-# Single-threaded execution
-icarion --threads 1 config.json
-
-# Optimal for most systems (4-8 threads)
-icarion --threads 4 config.json
-```
-
-**Performance Notes:**
-- For CPU-only simulations, 4-8 threads often give best efficiency; beyond that, bandwidth can limit scaling.
-- Ignored if OpenMP is not enabled at compile time.
-
-### `--benchmark`
-Enable profiling and print a timing summary after the run (uses the internal profiler).
-
-```bash
-icarion --benchmark config.json
-```
-
-**Output includes:**
-- Timing summary for instrumented phases (ion generation, physics setup, main loop, output)
-- Total simulation wall-clock time
-
-### `--profile`
-Enable profiling instrumentation for detailed performance analysis (same profiler as `--benchmark`).
-
-```bash
-icarion --profile config.json
-```
-
-### `--profile-output <FILE>`
-Write profiling data to a file (JSON or CSV format).
-
-```bash
-# JSON format (default)
-icarion --profile --profile-output profile.json config.json
-
-# CSV format for Excel/pandas
+icarion --seed 42 --output-dir ./results --output run.h5 config.json
+icarion --note "Drift comparison at the selected timestep" config.json
+icarion --note-file note.txt --dry-run config.json
+icarion --verbose --log-file debug.log --dry-run config.json
+icarion --log-level INFO --log-format json --dry-run config.json
+icarion --threads 2 --benchmark config.json
 icarion --profile --profile-output profile.csv config.json
 ```
 
----
+## Validation and startup order
 
-## Advanced Configuration
+`--validate-schema` invokes `schema/validator.py` using `python3`, with `schema/`
+located under the current working directory. It validates the original JSON
+against schemas and does not apply runtime CLI overrides. The launcher passes an
+argument vector without a shell, preserving script, schema and configuration paths
+containing spaces. Python must be available on PATH (`python3` on Linux, `python`
+on Windows). Run from the project root so its `schema/` directory can be found.
+A missing interpreter/script or validator failure produces an error status.
+JSON schema validation and runtime validation cover different constraints.
 
-### `--set <KEY=VALUE>`
-Override individual configuration parameters from the command line.  
-Can be specified multiple times to override multiple values.
+`--validate-config` loads typed settings, derives schedules and loads databases
+using effective database overrides, then prints validation warnings/errors. It
+returns before other `--set` options, dedicated output/seed/annotation/reaction
+flags, ion generation and physical setup. When combined with `--dry-run`, this
+earlier validation branch wins. For example, a bad interval supplied only through
+`--set` is not checked by `--validate-config`; use `--dry-run` for that override path.
 
-**Supported keys:**
-
-**Simulation parameters:**
-- `simulation.dt_s` - Timestep [seconds]
-- `simulation.total_time_s` - Total simulation time [seconds]
-- `simulation.write_interval` - Output write interval
-- `simulation.rng_seed` - Random number seed
-- `simulation.integrator` - Integration method (RK4, RK45, Boris)
-- `simulation.rk45_min_step_s` - Absolute minimum step size for RK45 [seconds]
-- `simulation.enable_gpu` - Enable GPU acceleration (true/false; requires CUDA build, otherwise CPU fallback)
-- `simulation.enable_openmp` - Enable OpenMP parallelization (true/false; requires OpenMP build)
-
-**Physics parameters:**
-- `physics.collision_model` - Collision model (NoCollisions, HardSphere/HSD, Langevin, Friction, HSS, GR-HSS, InteractionPotentialModel; `EHSS` is a legacy alias)
-- `physics.enable_reactions` - Enable chemical reactions (true/false)
-- `physics.enable_space_charge` - Enable space charge effects (true/false)
-- `physics.enable_space_charge_gpu` - Prefer GPU-based P³M space charge (if built with CUDA; falls back to CPU if unavailable)
-- `physics.space_charge_model` - Space charge backend (`auto`, `direct`, `grid`, `gpu`)
-- `physics.enable_ou_thermalization` - Enable Ornstein-Uhlenbeck thermalization for deterministic collision models (requires custom wiring of `gamma_for_ou`; incompatible with HSS/GR-HSS)
-- `physics.collision_subcycles_per_step` - Split stochastic collision updates into this many micro-steps
-- `physics.collision_multi_event_mode` - Enable approximate multi-collision micro-subcycling (true/false)
-- `physics.collision_max_events_per_step` - Legacy name for the minimum subcycle count used by multi-event mode; not a physical event cap
-- `physics.ipm_orientation_mode` - InteractionPotential orientation sampling (`random` or `fixed`)
-- `physics.ipm_fixed_orientation_index` - Fixed IPM orientation index when mode is `fixed`
-- `physics.ipm_vrel_log_prefix` - Optional InteractionPotential relative-speed CSV log prefix
-- `physics.ipm_momentum_log_prefix` - Optional InteractionPotential momentum CSV log prefix
-
-**Output parameters:**
-- `output.folder` - Output directory path
-- `output.trajectory_file` - Trajectory filename
-- `output.trajectory_mode` - Output mode (`full` or `minimal`)
-- `output.print_progress` - Print progress updates (true/false)
-- `output.buffer_byte_cap` - Optional trajectory buffer memory cap in bytes (`0` disables)
-
-**Database paths:**
-- `species_database` (or `database.species`) - Path to species database
-- `reaction_database` (or `database.reactions`) - Path to reaction database
-
-**Examples:**
-```bash
-# Change timestep
-icarion --set simulation.dt_s=1e-10 config.json
-
-# Use different collision model
-icarion --set physics.collision_model=Langevin config.json
-
-# Multiple overrides
-icarion --set simulation.rng_seed=999 \
-        --set physics.collision_model=GR-HSS \
-        --set output.folder=./results \
-        config.json
-```
-
----
-
-## Information Flags
-
-These flags provide information and exit immediately. `--validate-schema` requires a configuration file; the others do not.
-
-### `--dump-build-info`
-Show detailed build configuration and features.
-
-```bash
-icarion --dump-build-info
-```
-
-**Output includes:**
-- ICARION version and git commit hash
-- Build date and compiler version
-- C++ standard
-- GPU acceleration status
-- OpenMP status
-- Build mode (Release/Debug)
-- Dependencies and their versions
-- Schema and example paths
-
-### `--dump-hdf5-schema`
-Display the HDF5 output file schema documentation.
-
-```bash
-icarion --dump-hdf5-schema
-```
-
-Shows the structure of output HDF5 files including:
-- `/metadata/` - Config, reproducibility, system, species, reactions, completion
-- `/trajectory/` - Ion trajectory data
-- `/ions/` - Ion initial conditions
-- `/domains/` - Per-domain geometry, environment, and fields
-
-### `--dump-config-schema`
-Show available JSON configuration schemas.
-
-```bash
-icarion --dump-config-schema
-```
-
-Lists all schema files in `./schema/` and validation commands.
-
-### `--list-collision-models`
-List available collision models with descriptions.
-
-```bash
-icarion --list-collision-models
-```
-
-**Available models:**
-- **NoCollisions** - No collision modeling (free flight)
-- **HardSphere** - Hard sphere collisions (deterministic; same as HSD)
-- **Langevin** - Langevin collisions (polarization)
-- **Friction** - Frictional drag
-- **HSS** - Hard sphere stochastic
-- **GR-HSS** - Geometry-resolved single-contact hard-sphere scattering (`EHSS` remains an input alias)
-
-### `--list-integrators`
-List available numerical integrators with characteristics.
-
-```bash
-icarion --list-integrators
-```
-
-**Available integrators:**
-- **RK4** - 4th-order Runge-Kutta (fixed timestep, fast, deterministic)
-- **RK45** - Adaptive Runge-Kutta (variable timestep, error control)
-- **Boris** - Boris pusher (specialized for E×B fields)
-
-### `--validate-schema`
-Validate a configuration file against the JSON schema.
+`--dry-run` follows normal database loading and supported overrides, recomputes
+derived values, applies dedicated flags, validates and prints the simulation
+summary. It stops before the FieldSolver preprocessing solve, snapshot writing,
+ion generation, field loading and collision/SC setup. Neither check proves that
+all physical artifacts or later model combinations are valid. Run a small actual
+simulation before a large calculation.
 
 ```bash
 icarion --validate-schema config.json
+icarion --validate-config config.json
+icarion --dry-run --set simulation.write_interval=2 config.json
 ```
 
-Runs `schema/validator.py` to check:
-- JSON syntax correctness
-- Required fields presence
-- Type consistency
-- Value constraints
+Normal startup uses this precedence:
 
-### `--check-deps`
-Verify all dependencies and display their versions.
+1. Load the original JSON, selecting database overrides before dependent data.
+2. Apply other supported `--set` values and recompute derived settings.
+3. Apply dedicated output, seed, annotation and reaction-disable flags.
+4. Validate, then perform physical setup and run unless dry-run was requested.
+
+`--no-reactions` cannot bypass an invalid reaction database that initial loading
+already requires. Likewise, late non-database overrides do not repair an invalid
+initial JSON schedule that prevents loading. In particular, use a positive interval
+in the original configuration as well as in any override.
+
+Help takes precedence over version; the information branch precedes validation.
+If several information flags occur together, the first branch in executable order
+wins: build info, HDF5 schema, config schema, collision models, integrators, dependencies.
+Information flags also bypass normal parsing of configuration-dependent options.
+Use one information action at a time.
+
+## Supported override keys
+
+The table lists every accepted key and alias. The value is parsed according to
+the target setting; syntax `--set key=value` uses the first equals sign as separator.
+Repeated occurrences of the same key keep the last value. Distinct keys are applied
+in sorted-key order, not command-line order. Canonical database names consequently
+win over `database.*` aliases. Unknown keys warn and are ignored. Unknown long CLI
+options can also be silently accepted by the permissive parser, so a zero exit
+status does not certify spelling or that an intended option took effect.
+
+| Setting | Accepted keys | Value |
+| --- | --- | --- |
+| Base timestep | `simulation.dt_s`, `simulation.timestep` | seconds |
+| Duration | `simulation.total_time_s`, `simulation.total_time` | seconds |
+| Output interval | `simulation.write_interval` | positive integer steps |
+| Seed | `simulation.rng_seed`, `simulation.seed` | unsigned integer |
+| Integrator | `simulation.integrator` | `RK4`, `RK45`, `Boris` |
+| RK45 absolute minimum | `simulation.rk45_min_step_s` | seconds |
+| Execution switches | `simulation.enable_gpu`, `simulation.enable_openmp` | boolean |
+| Collision model | `physics.collision_model` | supported selector; `EHSS` is the legacy alias for `GR-HSS` |
+| Physics switches | `physics.enable_reactions`, `physics.enable_space_charge`, `physics.enable_space_charge_gpu`, `physics.enable_ou_thermalization` | boolean, subject to supported combinations |
+| SC selector | `physics.space_charge_model` | `auto`, `direct`, `grid`, `gpu`, `fem_reaction`; unsupported GPU SC requests reject |
+| Collision subcycling | `physics.collision_multi_event_mode` | boolean |
+| Subcycle counts | `physics.collision_max_events_per_step`, `physics.collision_subcycles_per_step` | integer; first is a legacy minimum-subcycle name, not a physical event cap |
+| IPM orientation | `physics.ipm_orientation_mode`, `physics.ipm_fixed_orientation_index` | `random`/`fixed`, integer index |
+| IPM CSV prefixes | `physics.ipm_vrel_log_prefix`, `physics.ipm_momentum_log_prefix` | path prefix |
+| Output folder | `output.folder` | path |
+| Trajectory file | `output.trajectory_file`, `output.file` | filename/path |
+| Output mode | `output.trajectory_mode` | `full` or `minimal` |
+| Progress and FEM energy | `output.print_progress`, `output.space_charge_energy` | boolean; energy requires supported FEM configuration |
+| Buffer cap | `output.buffer_byte_cap` | unsigned byte count; 0 disables |
+| Deep collision mode | `output.deep_analysis.mode`, `output.deep_analysis_mode` | `off`, `summary`, `sampled_events`, `full_events` |
+| Species database | `species_database`, `database.species` | selected input file |
+| Reaction database | `reaction_database`, `database.reactions` | selected input file |
+
+`physics.collision_time_centered` and `physics.collision_time_randomized` are
+recognized removed keys and throw an error. Other JSON options, including arbitrary
+domain indices, are not available through `--set`. Boolean values accept
+`true/false`, `yes/no`, `on/off` and `1/0` without case sensitivity. Numeric parsing
+uses the current C++ converters; do not rely on every malformed numeric suffix
+being rejected. Runtime configuration validation still applies to parsed values.
 
 ```bash
+icarion --dry-run --set simulation.dt_s=1e-8 --set simulation.write_interval=2 config.json
+icarion --dry-run --set species_database=species_B.json config.json
+icarion --set output.trajectory_mode=minimal --no-reactions config.json
+icarion --set output.deep_analysis.mode=summary config.json
+```
+
+Database selection occurs before the existing species/reaction loaders run, so
+selected reactions validate against selected species and output records those
+selected files. Empty, missing and malformed selected database files reject.
+CLI-relative database paths use the working directory independently of `path_base`.
+JSON database paths resolve from the main configuration directory. Other project
+paths retain their documented `path_base` rules; CLI output paths use the working
+directory. See [path resolution](CONFIG_GUIDE.md#file-paths-and-portable-projects).
+
+The adjacent `.config.json` and embedded configuration snapshot are partial overlays
+of the original input, not a complete serialization of effective defaults and
+runtime state. All supported `--set` values are recorded by their runtime assignments, and
+dedicated output, seed, buffer-cap and reaction-disable flags are recorded with
+their final precedence. CLI annotations remain separate metadata. Preserve the
+exact command line, input files and output provenance; see
+[HDF5 configuration metadata](HDF5_OUTPUT_STRUCTURE.md#original-inputs-and-effective-settings).
+
+## Information options and other executables
+
+These six options require no configuration and exit after printing:
+
+```bash
+icarion --dump-build-info
+icarion --dump-hdf5-schema
+icarion --dump-config-schema
+icarion --list-collision-models
+icarion --list-integrators
 icarion --check-deps
 ```
 
-**Output includes:**
-- Core libraries (HDF5, JsonCpp, cxxopts)
-- Optional features (CUDA, OpenMP)
-- Build configuration details
+Build information records features and compiler descriptions; dependency checking
+prints compiled availability and does not audit all installed runtime files.
+The built-in HDF5 schema text is a partial summary with legacy descriptions; the
+[HDF5 reference](HDF5_OUTPUT_STRUCTURE.md) defines the actual current writer behavior.
+The collision-model listing is also abbreviated; it omits
+`InteractionPotentialModel`, which the runtime accepts. The integrator listing's
+per-domain wording does not establish per-domain dispatch: select the production
+integrator globally.
 
----
-
-## Examples
-
-### Basic Simulation
-
-```bash
-# Run with default settings
-icarion examples/ims/ims_basic.json
-```
-
-### Validation Only
-
-```bash
-# Check configuration without running
-icarion --dry-run examples/tof/tof_basic.json
-
-# Detailed validation with schema check
-icarion --validate-schema examples/orbitrap/orbitrap_basic.json
-```
-
-### Debugging
+Full builds provide the standalone `fieldsolver` target. Collision tools are
+`ccs_precompute`, `ehss_samples_precompute`, `ehss_offline_precompute` and
+`interaction_potential_precompute`, under `build/src/` before installation.
+Each has its own parser and format, separate from the simulation options.
+In the current tools, `fieldsolver --help` returns 0; the four collision tools
+print usage and return 1 for `--help`. Do not apply simulation exit-status rules
+to these usage invocations.
 
 ```bash
-# Verbose logging to file
-icarion --verbose --log-file debug.log config.json
-
-# Validate and show detailed info
-icarion --validate-config --log-level DEBUG config.json
+fieldsolver --help
+ccs_precompute --help
+ehss_samples_precompute --help
+ehss_offline_precompute --help
+interaction_potential_precompute --help
 ```
 
-### Parameter Studies
+See [standalone FieldSolver](../rtd/fieldsolver.md), the
+[tool reference](../tools/README.md), [collision models](COLLISION_MODELS.md) and
+[IPM precomputation](../rtd/ipm-precomputation.md) for complete tool workflows.
+Strict GR-HSS version-2 tables, historical EHSS tables and IPM tables are different
+formats. IPM's deliberate incomplete-checkpoint exit code 2 is specific to that
+tool and is not a simulation success code.
 
-```bash
-# Run multiple simulations with different seeds
-for seed in {1..10}; do
-    icarion --seed $seed \
-            --output results_seed${seed}.h5 \
-            config.json
-done
+## Exit status and analysis
 
-# CPU thread scaling benchmark
-for threads in 1 2 4 8 16; do
-    icarion --threads $threads \
-            --benchmark \
-            --output results_threads${threads}.h5 \
-            config.json
-done
+The simulation returns 0 after a successful run or successful information/validation
+operation, and 1 for handled argument, validation or runtime errors. OS signals and
+unhandled failures can produce other process statuses. Profiling export and some
+optional output operations report warnings without necessarily changing a successful
+exit. Check logs and required HDF5 structures as well as the process status.
 
-# Test different collision models
-for model in NoCollisions HSD Langevin GR-HSS; do
-    icarion --set physics.collision_model=$model \
-            --output results_${model}.h5 \
-            config.json
-done
-
-# Timestep convergence study
-for dt in 1e-9 1e-10 1e-11; do
-    icarion --set simulation.dt_s=$dt \
-            --output results_dt${dt}.h5 \
-            config.json
-done
-```
-
-### Custom Output
-
-```bash
-# Custom output location
-icarion --output-dir ./results/experiment1 \
-        --output trajectory_run1.h5 \
-        config.json
-
-# Disable reactions
-icarion --no-reactions \
-        --set output.trajectory_file=no_reactions.h5 \
-        config.json
-```
-
-### Combining Options
-
-```bash
-# Full featured run with performance optimization
-icarion --threads 8 \
-        --benchmark \
-        --verbose \
-        --log-file simulation.log \
-        --seed 42 \
-        --set simulation.dt_s=5e-11 \
-        --set physics.collision_model=Langevin \
-        --output-dir ./results \
-        --output high_res_trajectory.h5 \
-        config.json
-```
-
----
-
-## Exit Codes
-
-ICARION uses standard exit codes:
-
-| Code | Meaning |
-|------|---------|
-| `0` | Success - simulation completed normally |
-| `1` | Error - invalid arguments, missing config, validation failure, or runtime error |
-
-**Checking exit codes in scripts:**
-
-```bash
-#!/bin/bash
-icarion config.json
-if [ $? -eq 0 ]; then
-    echo "Simulation successful"
-    python analyze_results.py
-else
-    echo "Simulation failed"
-    exit 1
-fi
-```
-
----
-
-## Tips & Best Practices
-
-### 1. **Always validate first**
-```bash
-icarion --validate-config config.json && icarion config.json
-```
-
-### 2. **Use meaningful output names**
-```bash
-icarion --output "run_$(date +%Y%m%d_%H%M%S).h5" config.json
-```
-
-### 3. **Keep logs for long simulations**
-```bash
-icarion --log-file simulation_$(date +%Y%m%d).log config.json
-```
-
-### 4. **Document parameter overrides**
-```bash
-# Save command to reproduce results
-echo "icarion --seed 42 --set simulation.dt_s=1e-10 config.json" > run_info.txt
-icarion --seed 42 --set simulation.dt_s=1e-10 config.json
-```
-
-### 5. **Check build info before reporting issues**
-```bash
-icarion --dump-build-info > build_info.txt
-```
-
----
-
-## See Also
-
-- [Configuration Guide](CONFIG_GUIDE.md)
-- [HDF5 Output Structure](HDF5_OUTPUT_STRUCTURE.md)
-- [Developer's Guide](DEVELOPERS_GUIDE.md)
-- [Architecture Overview](ARCHITECTURE.md)
-
----
-
-## Getting Help
-
-- **Command-line help:** `icarion --help`
-- **Build information:** `icarion --dump-build-info`
-- **Schema documentation:** `icarion --dump-config-schema`
-- **GitHub Issues:** https://github.com/ICARION-Project/ICARION/issues
-- **Documentation:** https://icarion.readthedocs.io (coming soon)
-
----
-
-**Last Modified:** December 2025  
-**ICARION Version:** 1.0.0
+Run comparisons with explicit seeds and distinct output directories. Change one
+physical or numerical parameter at a time, preserve the command line and assess
+timestep convergence for the observable of interest. See
+[the output guide](../rtd/output-files.md) before interpreting completion, losses or
+reaction information.

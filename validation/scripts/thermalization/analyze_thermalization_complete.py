@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Comprehensive Thermalization Analysis for ICARION v1.0.0
 ======================================================
@@ -12,15 +15,15 @@ Analyzes thermalization test results including:
 Author: ICARION Validation Suite
 """
 
-import h5py
-import numpy as np
 import json
-from pathlib import Path
-from scipy import stats
-from scipy.optimize import curve_fit
 import sys
-import matplotlib.pyplot as plt
+from pathlib import Path
+
+import h5py
 import matplotlib.gridspec as gridspec
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy import stats
 
 # Physical constants
 K_BOLTZMANN = 1.380649e-23  # J/K
@@ -38,6 +41,11 @@ def load_hdf5_data(filepath):
     with h5py.File(filepath, 'r') as f:
         velocities = f['/trajectory/velocities'][:]  # (time, ions, 3)
         times = f['/trajectory/time'][:]
+        if (velocities.ndim != 3 or velocities.shape[-1] != 3 or velocities.shape[1] == 0
+                or len(times) < 2 or velocities.shape[0] != len(times)
+                or not np.isfinite(velocities).all() or not np.isfinite(times).all()
+                or not (np.diff(times) > 0).all()):
+            raise ValueError("Missing or nonfinite thermalization samples")
         
         # Get metadata from HDF5 structure (per HDF5_OUTPUT_STRUCTURE.md)
         target_temp = float(f['/domains/domain_0/environment/temperature_K'][()])
@@ -68,6 +76,10 @@ def load_hdf5_data(filepath):
             else:
                 collision_model = 'Unknown'
         
+    if species_id not in SPECIES_DATA:
+        raise ValueError(f"No established thermalization mass reference for {species_id}")
+    if not np.isfinite([target_temp, pressure]).all() or target_temp <= 0:
+        raise ValueError("Invalid thermalization environment")
     return {
         'velocities': velocities,
         'times': times,
@@ -141,7 +153,6 @@ def analyze_velocity_distribution(velocities, mass_kg, target_temp, n_bins=50):
     
     # Alternative: use scipy's KS test with custom distribution
     try:
-        from scipy.stats import kstest
         # Generate samples from theoretical MB
         v_most_probable = np.sqrt(2 * K_BOLTZMANN * target_temp / mass_kg)
         theoretical_samples = np.random.rayleigh(v_most_probable / np.sqrt(2), size=len(speeds))
@@ -288,7 +299,7 @@ def analyze_single_test(filepath, verbose=True):
         'quality': quality
     }
 
-def analyze_batch(results_dir="results/v1.0.0_test/physics/thermalization", pattern="*.h5"):
+def analyze_batch(results_dir="results/v1.0.0_test/physics/thermalization", pattern="*.h5", *, output_dir):
     """Analyze all thermalization tests in batch"""
     
     results_path = Path(results_dir)
@@ -299,9 +310,8 @@ def analyze_batch(results_dir="results/v1.0.0_test/physics/thermalization", patt
         return
     
     # Prepare log file
-    validation_dir = Path(__file__).parent.parent.parent
-    log_dir = validation_dir / "logs"
-    log_dir.mkdir(exist_ok=True)
+    log_dir = Path(output_dir)
+    log_dir.mkdir(parents=True, exist_ok=False)
     log_file = log_dir / "THERMALIZATION_ANALYSIS_LOG.txt"
     log_lines = []
     
@@ -404,9 +414,9 @@ def analyze_batch(results_dir="results/v1.0.0_test/physics/thermalization", patt
         log_print(f"\n{'='*80}")
         
         # Write log file
-        with open(log_file, 'w') as f:
+        with open(log_file, 'x') as f:
             f.write('\n'.join(log_lines))
-        print(f"\n📄 Full analysis log saved to: {log_file.relative_to(Path.cwd())}")
+        print(f"\n📄 Full analysis log saved to: {log_file}")
 
 def plot_thermalization_curves(results_dir="results/v1.0.0_test/physics/thermalization", 
                                output_dir="validation/figures"):
@@ -569,12 +579,10 @@ def plot_velocity_distributions(results_dir="results/v1.0.0_test/physics/thermal
     print(f"Saved: {output_file}")
     plt.close()
 
-def plot_error_heatmap():
+def plot_error_heatmap(results_dir, output_dir):
     """Generate heatmap of final temperature errors across pressure/temperature space"""
-    validation_dir = Path(__file__).parent.parent.parent
-    # Use the actual results location
-    results_dir = Path("results/v1.0.0_test/physics/thermalization")
-    figures_dir = validation_dir / "figures"
+    results_dir = Path(results_dir)
+    figures_dir = Path(output_dir)
     
     # Collect all test results
     results_by_model = {"hss": {}, "ehss": {}}
@@ -664,30 +672,62 @@ def plot_error_heatmap():
     print(f"   Saved: {output_file.name}")
 
 
-def generate_validation_figures():
+def generate_validation_figures(results_dir, output_dir):
     """Generate all figures for validation report"""
     print("\n" + "="*80)
     print("GENERATING VALIDATION REPORT FIGURES")
     print("="*80)
     
     print("\n1. Thermalization Curves...")
-    plot_thermalization_curves()
+    Path(output_dir).mkdir(parents=True, exist_ok=False)
+    plot_thermalization_curves(results_dir, output_dir)
     
     print("\n2. Velocity Distributions...")
-    plot_velocity_distributions()
+    plot_velocity_distributions(results_dir, output_dir)
     
     print("\n3. Temperature Error Heatmap...")
-    plot_error_heatmap()
+    plot_error_heatmap(results_dir, output_dir)
     
     print("\n" + "="*80)
     print("✅ All validation figures generated!")
     print("="*80 + "\n")
 
+def case_report(config_path, report_path):
+    """Run the existing diagnostic for one mandatory output, without new tolerances."""
+    report = {"analysis_status": "ANALYSIS_FAIL",
+              "physical_status": "PHYSICAL_VALIDATION_NOT_ESTABLISHED"}
+    try:
+        config = json.loads(Path(config_path).read_text())
+        output = config["output"]
+        result = analyze_single_test(Path(output["folder"]) / output["trajectory_file"])
+        required = ("temp_initial", "temp_final", "temp_error_final", "v_mp_error", "v_mean_error", "v_rms_error")
+        if not all(np.isfinite(result[key]) for key in required):
+            raise ValueError("Nonfinite required thermalization observable")
+        # Optional unavailable statistical fits remain null, not physical passes.
+        report["metrics"] = {key: (float(value) if isinstance(value, (float, np.floating)) and np.isfinite(value)
+                                   else None if isinstance(value, (float, np.floating)) else value)
+                             for key, value in result.items()}
+        report["analysis_status"] = "ANALYSIS_PASS"
+    except Exception as exc:
+        report["error"] = str(exc)
+    with Path(report_path).open("x") as handle:
+        json.dump(report, handle, indent=2, allow_nan=False)
+    return 0 if report["analysis_status"] == "ANALYSIS_PASS" else 1
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--case-report":
+        raise SystemExit(case_report(sys.argv[2], sys.argv[3]))
     if len(sys.argv) > 1:
         if sys.argv[1] == "--figures":
             # Generate validation figures
-            generate_validation_figures()
+            if len(sys.argv) != 5 or sys.argv[3] != "--output-dir":
+                raise SystemExit("Usage: --figures RESULTS_DIR --output-dir NEW_DIRECTORY")
+            generate_validation_figures(sys.argv[2], sys.argv[4])
+        elif sys.argv[1] == "--batch":
+            if len(sys.argv) != 5 or sys.argv[3] != "--output-dir":
+                raise SystemExit("Usage: --batch RESULTS_DIR --output-dir NEW_DIRECTORY")
+            analyze_batch(sys.argv[2], output_dir=sys.argv[4])
         else:
             # Single file analysis
             filepath = sys.argv[1]
@@ -697,7 +737,7 @@ def main():
             analyze_single_test(filepath, verbose=True)
     else:
         # Batch analysis
-        analyze_batch()
+        raise SystemExit("Use FILE for read-only analysis, or --batch/--figures RESULTS_DIR --output-dir NEW_DIRECTORY")
 
 if __name__ == "__main__":
     main()

@@ -18,6 +18,13 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
     size_t gpu_threshold,
     const GrHssRuntimeData* gr_hss_runtime) {
     using config::CollisionModel;
+    if (config.collision_model == CollisionModel::HSD || config.collision_model == CollisionModel::Langevin)
+        throw std::invalid_argument("HSD/Langevin relaxation law and production damping are not established; "
+                                    "no silent no-damping or fixed-rate fallback is supported");
+    if (config.enable_ou_thermalization &&
+        (config.collision_model == CollisionModel::HSS || config.collision_model == CollisionModel::GRHSS ||
+         config.collision_model == CollisionModel::InteractionPotentialModel))
+        throw std::invalid_argument("OU is incompatible with stochastic collision thermalization");
 
 #ifndef ICARION_USE_GPU
     (void)enable_gpu;
@@ -127,22 +134,13 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
         case CollisionModel::HSD: {
             // Check if OU thermalization should be added
             if (config.enable_ou_thermalization) {
-                if (gamma_for_ou <= 0.0) {
-                    throw std::invalid_argument(
-                        "[CollisionHandlerFactory] gamma_for_ou must be > 0 when OU thermalization is enabled"
-                    );
+                if (config.collision_model == CollisionModel::Friction) {
+                    if (gamma_for_ou != 0.)
+                        throw std::invalid_argument("Friction OU derives a local mobility rate; fixed gamma overrides are unsupported");
+                    return std::make_unique<OUCollisionHandler>(OUCollisionHandler::LocalMobility{}, species_db);
                 }
-
-                if (enable_logging) {
-                    std::ostringstream msg;
-                    msg << "[CollisionHandlerFactory] Creating OUCollisionHandler "
-                        << "for deterministic model (apply_damping=false, fixed_gamma="
-                        << gamma_for_ou << ")";
-                    ICARION::log::debug_log(msg.str());
-                }
-
-                // apply_damping=false: Only thermal kicks, DampingForce provides friction.
-                return std::make_unique<OUCollisionHandler>(gamma_for_ou, false);
+                throw std::invalid_argument(
+                    "HSD/Langevin OU relaxation law is not established; no fixed global gamma fallback is supported");
             }
             
             // No OU thermalization - deterministic damping only via DampingForce
@@ -156,6 +154,8 @@ std::unique_ptr<ICollisionHandler> CollisionHandlerFactory::create(
         }
         
         case CollisionModel::NoCollisions: {
+            if (config.enable_ou_thermalization)
+                throw std::invalid_argument("NoCollisions does not define OU thermalization; select Friction");
             if (enable_logging) {
                 ICARION::log::debug_log(
                     "[CollisionHandlerFactory] NoCollisions model - returning nullptr"

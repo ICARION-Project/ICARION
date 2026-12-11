@@ -13,6 +13,12 @@
 namespace ICARION {
 namespace core {
 
+enum class NumericalFieldBoundaryCode : std::uint8_t {
+    None = 0,
+    OutsideGrid = 1,
+    MaskedStencil = 2
+};
+
 // Forward declarations for view classes
 struct IonKinematics;
 struct IonCollisionData;
@@ -214,6 +220,7 @@ public:
     double mobility(size_t i) const { return cold_.mobility[i]; }
     double birth_time(size_t i) const { return cold_.birth_time[i]; }
     double death_time(size_t i) const { return cold_.death_time[i]; }
+    std::uint8_t field_boundary_status(size_t i) const { return cold_.field_boundary_status[i]; }
     
     // Cold data (mutable access for SoA processing)
     double* CCS_data() { return cold_.CCS.data(); }
@@ -222,6 +229,7 @@ public:
     double* death_time_data() { return cold_.death_time.data(); }
     const double* birth_time_data() const { return cold_.birth_time.data(); }
     const double* death_time_data() const { return cold_.death_time.data(); }
+    const std::uint8_t* field_boundary_status_data() const { return cold_.field_boundary_status.data(); }
     const std::vector<std::string>* species_pool() const { return &cold_.species_pool; }
 
     /**
@@ -250,6 +258,9 @@ public:
     double time(size_t i) const { return output_.t[i]; }
     void set_time(size_t i, double t) { output_.t[i] = t; }
     void set_death_time(size_t i, double t) { cold_.death_time[i] = t; }
+    void set_field_boundary_status(size_t i, NumericalFieldBoundaryCode status) {
+        cold_.field_boundary_status[i] = static_cast<std::uint8_t>(status);
+    }
     double* time_data() { return output_.t.data(); }
     const double* time_data() const { return output_.t.data(); }
     const int32_t* domain_index_data() const { return domain_.domain_index.data(); }
@@ -286,6 +297,8 @@ private:
         std::vector<uint32_t> species_id;         // 4 bytes (index into pool)
         std::vector<double> birth_time;           // 8 bytes
         std::vector<double> death_time;           // 8 bytes (inactive = -1)
+        // Stable HDF5 codes for numerical field-boundary termination.
+        std::vector<std::uint8_t> field_boundary_status;
         
         // String pool: Deduplicate species names (e.g., "H3O+")
         // Typical: 5-10 unique species for 10k ions
@@ -374,6 +387,9 @@ struct IonCollisionData {
     const std::string& species_id() const {
         return (*species_pool)[species_id_index[kin.index]];
     }
+    const double* mobility = nullptr;
+    double get_mobility() const { return mobility ? mobility[kin.index] : 0.; }
+
 };
 
 /**

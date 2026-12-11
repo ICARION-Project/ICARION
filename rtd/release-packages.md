@@ -1,152 +1,133 @@
-# Release packages and launcher
+# Release packages and launchers
 
-For new users, the release packages are the suggested starting point. They avoid
-local CMake setup and include examples, schemas, documentation, launchers, and
-basic analysis scripts.
+Choose an asset supplied for your intended ICARION version, operating system and
+architecture. Check its release notes for the included build options, supported
+platforms and runtime requirements. Asset availability depends on the release.
 
-## Package types
+The tooling defines Linux DEB and TGZ packages and a Windows x64 ZIP. Full is the
+workflow default. Core-only can be built locally but is not a separate automatically
+named workflow variant. It omits FieldSolver, geometry/replay tools and FEM-reaction
+space charge; shared input examples can still require Full.
+The [technical packaging reference](../docs/PACKAGING.md) defines dependencies,
+contents, platform limits and build options.
 
-ICARION releases can provide:
+## Install or extract the asset
 
-- a Linux Debian package: `icarion_<version>_amd64.deb`
-- a portable Linux archive: `icarion-<version>-Linux.tar.gz`
-- a Windows archive: `icarion-<version>-windows-x64.zip`
-- matching `.sha256` checksum files
-
-Use the release asset for your platform. GitHub Actions artifacts may contain an
-extra outer zip; extract that first and then extract the inner distributable
-archive.
-
-## Debian package
-
-Install:
-
-```bash
-sudo apt install ./icarion_<version>_amd64.deb
-```
-
-Installed commands include:
-
-- `icarion`
-- `icarion-launcher`
-- `icarion_main`
-- `ccs_precompute`
-- `ehss_samples_precompute` (legacy v1.x compatibility)
-- `ehss_offline_precompute` (legacy v1.x compatibility)
-- `interaction_potential_precompute`
-
-Installed resources are under `/usr/share/icarion`:
-
-- `/usr/share/icarion/examples`
-- `/usr/share/icarion/schema`
-- `/usr/share/icarion/data`
-- `/usr/share/icarion/analysis`
-
-Run an installed example:
-
-```bash
-icarion /usr/share/icarion/examples/ims/ims_basic.json
-```
-
-Start the launcher:
-
-```bash
-icarion-launcher
-```
-
-The installed launcher writes simulation output, analysis output, and logs under
-`~/ICARION-runs` by default. Set `ICARION_RUN_DIR` to change this location.
-
-## Portable Linux archive
-
-Extract and run:
-
-```bash
-tar -xf icarion-<version>-Linux.tar.gz
-cd icarion-<version>-Linux
-chmod +x ICARION-Launcher.sh
-./ICARION-Launcher.sh
-```
-
-Terminal run:
-
-```bash
-./bin/icarion ./share/icarion/examples/ims/ims_basic.json
-```
-
-The launcher uses `zenity` for file pickers when available and falls back to
-terminal prompts otherwise.
-
-## Windows archive
-
-Extract `icarion-<version>-windows-x64.zip` and double-click:
+For a supplied Debian package, use its actual filename:
 
 ```text
-ICARION-Launcher.cmd
+sudo apt install ./<downloaded-package>.deb
 ```
 
-Terminal run:
+The standard package prefix is `/usr`. Commands are under `/usr/bin`, resources
+under `/usr/share/icarion`, and documentation Markdown under `/usr/share/doc/ICARION`.
+Check the command and run a bounded example from a writable directory:
+
+```bash
+icarion --version
+icarion /usr/share/icarion/examples/ims/ims_basic.json --set simulation.total_time_s=3e-9 --output-dir ./results/installation-check
+```
+
+Expected output is `results/installation-check/ims_trajectories.h5`. The three-step
+example checks installation, not an experimental transport observable.
+
+For a Linux TGZ, extract the actual downloaded file and inspect the extracted tree.
+The workflow-adjusted tree has a root `ICARION-Launcher.sh`; its CLI is `bin/icarion`
+and resources are in `share/icarion`. From that tree:
+
+```bash
+./bin/icarion --version
+./bin/icarion ./share/icarion/examples/ims/ims_basic.json --set simulation.total_time_s=3e-9 --output-dir ./results/installation-check
+```
+
+Use `./ICARION-Launcher.sh` when the root script is supplied. Raw CPack trees instead
+have `bin/icarion-launcher`, which expects the installed `/usr` layout when run
+from `bin`; use the CLI for an unadjusted or custom-prefix tree.
+“Portable” describes the layout: compatible runtime shared libraries are still needed.
+
+For a Windows ZIP, extract it and locate `bin\icarion.exe` and the package resources.
+A workflow artifact download may wrap the distributable ZIP in a separate outer
+archive; a release asset need not have that wrapper. The workflow ZIP itself puts
+its tree contents directly at the extraction destination. Optional GUI startup is
+`ICARION-Launcher.cmd`, which calls Windows PowerShell/Windows Forms.
+Terminal use from the extraction root is:
 
 ```powershell
-.\bin\icarion.exe .\examples\ims\ims_basic.json
+.\bin\icarion.exe --version
+.\bin\icarion.exe .\examples\ims\ims_basic.json --set simulation.total_time_s=3e-9 --output-dir .\results\installation-check
 ```
 
-The Windows package contains `bin/`, `examples/`, `schema/`, `data/`,
-`analysis/`, and launcher scripts.
+Follow the Windows asset's platform requirements, including runtime DLL and
+compiler-runtime requirements. Windows packages require native Windows testing;
+Linux execution does not establish their compatibility.
 
-Release packages intentionally exclude generated example `results/`, legacy
-development sample folders, and analysis result folders. Small curated IPM
-example tables under `data/molecules/precomputed_ipm/` are included.
+## Contents and optional tools
 
-## Launcher scope
+All modes provide `icarion`/`icarion_main` and the CCS, historical EHSS and IPM
+precomputation tools. Full additionally provides `fieldsolver` and
+`icarion-fieldsolver-geometry-build`; Windows uses the Geometry Builder `.bat`
+wrapper as well. The Linux standard install also provides `icarion-launcher`.
 
-The launcher is intentionally minimal. It is useful for:
+The Windows workflow flattens `data`, `examples`, `schema`, `analysis` and installed
+`docs` into the package root. It retains `share/icarion/schema`, Full Python tools
+and geometry requirements for installed tooling. Linux retains the normal
+`bin`/`share` hierarchy. Complete destinations and exclusion rules are in the
+[installed-content reference](../docs/PACKAGING.md#installed-contents).
 
-- selecting a JSON configuration file
-- starting one simulation
-- watching the run log
-- running basic analysis on an existing HDF5 file
+Generated example results and example `*.h5` artifacts are excluded. Inputs that
+reference an external field or precomputation file may need that file generated or
+supplied separately. Curated files under `data` follow the data-install rules;
+not every development table is distributed. Installed documentation includes the
+technical `docs/` and RTD `rtd/` Markdown trees and their image/PDF assets. They
+remain siblings under `share/doc/ICARION` on Linux and under the Windows ZIP's
+root `docs/` directory. Generated HTML, documentation build requirements and caches
+are excluded. Links to source code or development files may require a source
+checkout; this is not a complete offline repository copy.
 
-Use the CLI or Python scripts directly for batch runs, parameter sweeps,
-publication figures, or fully reproducible post-processing.
+Replay is a Python script, not a separate installed executable. For a Full Linux
+portable tree its help is available as:
 
-## Analysis requirements
+```bash
+python3 ./share/icarion/tools/fieldsolver_replay.py --help
+```
 
-The analysis actions require Python 3 and the package requirements shipped with
-the release. Installing these packages in a virtual environment is recommended,
-especially on Linux distributions that protect the system Python installation.
-
-Create and activate a virtual environment if you do not already use one:
+Python packages are separate from binary assets. Analysis uses the shipped
+`requirements-analysis.txt`; Geometry Builder uses
+`share/icarion/requirements-fieldsolver-geometry.txt` (under `/usr` for a standard
+Linux install). Create a virtual environment and use the requirements path supplied
+by your layout. For example, from a Linux portable root:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --upgrade pip
-```
-
-Windows:
-
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r .\requirements-analysis.txt
-```
-
-Portable Linux:
-
-```bash
 python -m pip install -r ./share/icarion/requirements-analysis.txt
 ```
 
-Debian package:
+The equivalent Windows analysis requirement is at the package root. See
+[installation requirements](../docs/PACKAGING.md#build-requirements) for Gmsh,
+GL/GLU, schema and validation dependencies. Elmer is a validation-campaign dependency,
+not an ordinary Full trajectory/FieldSolver runtime dependency.
 
-```bash
-python -m pip install -r /usr/share/icarion/requirements-analysis.txt
+## Launchers, outputs and integrity
+
+Launchers select configurations, run a simulation and offer basic analysis actions.
+Detailed/batch analysis remains available through the Python scripts. The standard
+Linux launcher uses `ICARION_RUN_DIR` or `~/ICARION-runs` for its working context.
+Portable Linux and Windows launchers use the package root. Logs and analysis results
+are placed in `launcher-logs` and `analysis-output` under that context. Explicit
+configuration or CLI output paths can select a different simulation destination.
+The Linux root launcher uses `zenity` when available and terminal prompts otherwise.
+
+Use the checksum file supplied with the actual asset. CPack is configured for
+SHA-256; workflow-modified Linux archives and Windows ZIPs receive regenerated
+checksums. A checksum checks byte identity, not that all platform or scientific
+tests passed. For a supplied Linux checksum file:
+
+```text
+sha256sum -c <asset-checksum-file>.sha256
 ```
 
-The same scripts can be run directly for more control:
-
-```bash
-python3 /usr/share/icarion/analysis/ims_mobility.py --help
-```
+Before analysis, check logs, process exit status, completion and required HDF5
+structures. See [output files](output-files.md) and
+[troubleshooting](troubleshooting.md). Use a scientific validation case appropriate
+to the intended calculation after checking installation and runtime dependencies.

@@ -1,0 +1,117 @@
+{
+  "generator_sha256": "c22998cc66d738a2026569dfb44963ff5dba3b0610d07c942cdef70a9f9ae9b7",
+  "logical_payload": {
+    "attributes": {
+      "axis_order": "x,y,z",
+      "coordinate_system": "cartesian",
+      "electric_field_convention": "E=-grad(phi)",
+      "example_field_kind": "uniform",
+      "field_array_format_version": "1.0.0",
+      "git_hash": "unknown",
+      "icarion_artifact_type": "field_array",
+      "icarion_version": "1.2.0",
+      "indexing_semantics": "field[ix,iy,iz]",
+      "invalid_value_semantics": "NaN where valid_mask=0",
+      "source_backend": "analytical_example",
+      "storage_order": "C",
+      "uniform_Ez_V_per_m": 20.0,
+      "units_coordinates": "m",
+      "units_field": "V/m",
+      "units_potential": "V",
+      "validity_semantics": "valid_mask=1:usable;0:invalid"
+    },
+    "datasets": {
+      "Ex": {
+        "attributes": {
+          "component": "x",
+          "units": "V/m"
+        },
+        "dtype": "<f8",
+        "sha256": "f85f2c34eb2843d2aa5951ee6e8e76985655b2e3ae2cbdd76bdfd654ecf19997",
+        "shape": [
+          10,
+          10,
+          20
+        ]
+      },
+      "Ey": {
+        "attributes": {
+          "component": "y",
+          "units": "V/m"
+        },
+        "dtype": "<f8",
+        "sha256": "f85f2c34eb2843d2aa5951ee6e8e76985655b2e3ae2cbdd76bdfd654ecf19997",
+        "shape": [
+          10,
+          10,
+          20
+        ]
+      },
+      "Ez": {
+        "attributes": {
+          "component": "z",
+          "units": "V/m"
+        },
+        "dtype": "<f8",
+        "sha256": "6a1cfcec17c501017b4b3b599f214117ec8a3eeb39ecdfdb0201f4684ce4e46d",
+        "shape": [
+          10,
+          10,
+          20
+        ]
+      },
+      "phi": {
+        "attributes": {
+          "units": "V"
+        },
+        "dtype": "<f8",
+        "sha256": "be0af8a64ebae8b2229f92075c778dd480e64d86999b52feba814ac985a861ef",
+        "shape": [
+          10,
+          10,
+          20
+        ]
+      },
+      "valid_mask": {
+        "attributes": {},
+        "dtype": "|u1",
+        "sha256": "236b232fb94678b33f7cfe5d9b11edf49949b02c5a5820277d2c7b6f65a12a55",
+        "shape": [
+          10,
+          10,
+          20
+        ]
+      },
+      "x": {
+        "attributes": {
+          "units": "m"
+        },
+        "dtype": "<f8",
+        "sha256": "9361ae265580e07367faf9926fb160e65b51f12ad4a78ab4399d493bb22433ef",
+        "shape": [
+          10
+        ]
+      },
+      "y": {
+        "attributes": {
+          "units": "m"
+        },
+        "dtype": "<f8",
+        "sha256": "9361ae265580e07367faf9926fb160e65b51f12ad4a78ab4399d493bb22433ef",
+        "shape": [
+          10
+        ]
+      },
+      "z": {
+        "attributes": {
+          "units": "m"
+        },
+        "dtype": "<f8",
+        "sha256": "c798774e8352066d3d2981a15a607213093ce76cc80fe7de9245242bff8e0491",
+        "shape": [
+          20
+        ]
+      }
+    }
+  }
+}

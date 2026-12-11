@@ -11,7 +11,11 @@
 #include "core/types/IonState.h"
 #include "core/types/Vec3.h"
 #include "utils/constants.h"
+#include "core/integrator/strategies/RK4Strategy.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iostream>
 #include <stdexcept>
 
 using namespace ICARION;
@@ -46,6 +50,58 @@ DomainConfig make_domain() {
 }
 
 } // namespace
+
+TEST_CASE("Direct pair trajectories conserve energy and momentum under timestep refinement",
+          "[spacecharge][direct-model][physics-reference][integration]") {
+    // Isolated equal-charge pair: no electrodes, external fields, softening or collisions.
+    // Test the production stage-refresh path against independent mechanical invariants.
+    constexpr double separation = 2e-6;
+    constexpr double duration = 5e-8;
+    const double initial_energy = COULOMB_CONST * ELEM_CHARGE_C * ELEM_CHARGE_C / separation;
+    const double mass = 50 * AMU_TO_KG;
+    const double momentum_scale = std::sqrt(mass * initial_energy);
+    std::vector<double> errors;
+    for (int steps : {4, 8, 16}) {
+        auto a = make_ion({-separation / 2, 0, 0.05}, ELEM_CHARGE_C);
+        auto b = make_ion({separation / 2, 0, 0.05}, ELEM_CHARGE_C);
+        a.current_domain_index = b.current_domain_index = 0;
+        auto ions = IonEnsemble::from_legacy({a, b});
+        auto domain = make_domain();
+        domain.finalize();
+        auto model = std::make_shared<SpaceChargeDirectModel>(0.0);
+        auto registry = std::make_shared<ForceRegistry>(domain);
+        registry->set_space_charge_model(model);
+        ICARION::integrator::RK4Strategy strategy;
+        double max_error = 0;
+        for (int step = 0; step < steps; ++step) {
+            REQUIRE(strategy.step_batch_with_stage_refresh(
+                ions, step * duration / steps, duration / steps, {registry}, {0, 0},
+                [&](double time) { model->update_fields(ions, time); }));
+            const core::Vec3 delta{ions.pos_x_data()[0] - ions.pos_x_data()[1],
+                                  ions.pos_y_data()[0] - ions.pos_y_data()[1],
+                                  ions.pos_z_data()[0] - ions.pos_z_data()[1]};
+            const double r = std::sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z);
+            REQUIRE(r >= separation);
+            double kinetic = 0;
+            core::Vec3 momentum{};
+            for (std::size_t i = 0; i < 2; ++i) {
+                const core::Vec3 v{ions.vel_x_data()[i], ions.vel_y_data()[i], ions.vel_z_data()[i]};
+                kinetic += 0.5 * mass * (v.x*v.x + v.y*v.y + v.z*v.z);
+                momentum += v * mass;
+                REQUIRE(ions.active_data()[i]);
+            }
+            const double energy = kinetic + COULOMB_CONST * ELEM_CHARGE_C * ELEM_CHARGE_C / r;
+            max_error = std::max(max_error, std::abs(energy / initial_energy - 1));
+            CHECK(std::sqrt(momentum.x*momentum.x + momentum.y*momentum.y + momentum.z*momentum.z)
+                  / momentum_scale < 1e-12);
+        }
+        errors.push_back(max_error);
+        std::cout << "direct_pair steps=" << steps << " max_relative_energy_drift=" << max_error << '\n';
+    }
+    CHECK(errors[1] < errors[0] / 8);
+    CHECK(errors[2] < errors[1] / 8);
+    CHECK(errors[2] < 1e-5);
+}
 
 TEST_CASE("SpaceChargeDirectModel matches Coulomb field for two ions", "[spacecharge][direct-model]") {
     IonState ion0 = make_ion(core::Vec3{0.0, 0.0, 0.0}, ELEM_CHARGE_C);

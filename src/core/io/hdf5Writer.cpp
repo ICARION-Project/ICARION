@@ -14,11 +14,16 @@
  */
 
 #include "hdf5Writer.h"
+#include "core/physics/spacecharge/SpaceChargeDefaults.h"
 #include "UserAnnotation.h"
 #include "core/log/Logger.h"
 #include "core/config/conversion/EnumMapper.h"
 #include "core/config/types/WaveformConfig.h"
 #include "core/utils/hash.h"
+#ifndef ICARION_BUILD_CORE_ONLY
+#include "fieldsolver/config/FieldSolverConfigLoader.h"
+#include "fieldsolver/io/FieldSolverProvenance.h"
+#endif
 #include "core/physics/collisions/ICollisionHandler.h"
 #include <limits>
 #include "core/types/IonEnsemble.h"
@@ -29,12 +34,17 @@
 #include <algorithm>
 #include <set>
 #include <stdexcept>
+#include <cmath>
+#include <charconv>
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
 
 #ifdef _OPENMP
 #include <omp.h>
 #endif
 
-#ifdef ICARION_ENABLE_CUDA
+#ifdef ICARION_USE_GPU
 #include <cuda_runtime.h>
 #endif
 
@@ -80,6 +90,13 @@ std::string system_os_name() {
 #endif
 }
 
+bool requires_sc_energy(H5::H5File& file) {
+    int enabled = 0;
+    if (H5Lexists(file.getId(), "/metadata/config/space_charge_energy_enabled", H5P_DEFAULT) > 0)
+        file.openDataSet("/metadata/config/space_charge_energy_enabled").read(&enabled, H5::PredType::NATIVE_INT);
+    return enabled != 0;
+}
+
 std::string system_kernel_name() {
 #ifdef _WIN32
     return "Windows";
@@ -107,7 +124,23 @@ std::string compiler_version_string() {
 static void write_string_vector(H5::Group& group, const std::string& name, const std::vector<std::string>& data);
 static void write_array_int(H5::Group& group, const std::string& name, const std::vector<int>& data);
 static std::vector<std::string> collect_field_array_paths(const std::vector<config::DomainConfig>& domains);
-static std::string read_file_if_small(const std::string& path, size_t max_bytes);
+struct EmbeddedInput {
+    std::string data;
+    std::string status;
+};
+static EmbeddedInput read_file_if_small(const std::string& path, size_t max_bytes);
+static std::optional<size_t> embedding_limit() {
+    const char* raw = std::getenv("ICARION_HDF5_MAX_EMBED_BYTES");
+    if (!raw) return std::nullopt;
+    const std::string value(raw);
+    size_t limit = 0;
+    const auto result = std::from_chars(value.data(), value.data() + value.size(), limit);
+    if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos ||
+        result.ec != std::errc{} || result.ptr != value.data() + value.size()) {
+        throw std::invalid_argument("ICARION_HDF5_MAX_EMBED_BYTES must be a nonnegative decimal integer representable as size_t");
+    }
+    return limit;
+}
 static std::vector<std::string> collect_field_array_paths(const std::vector<config::DomainConfig>& domains);
 static std::vector<std::string> collect_field_array_paths(const std::vector<config::DomainConfig>& domains);
 
@@ -123,7 +156,16 @@ void HDF5Writer::create_file(
     const std::string& build_info,
     const physics::CollisionProvenance* collision_provenance
 ) {
+#ifdef ICARION_BUILD_CORE_ONLY
+    // Reject unsupported coupling before creating or truncating output, even
+    // when the caller constructed FullConfig without going through the factory.
+    if (config.physics.enable_space_charge &&
+        config.physics.space_charge_model_type == config::SpaceChargeModel::FemReaction)
+        throw std::runtime_error("fem_reaction requires a full build; unavailable in core-only");
+#endif
     log::Logger::hdf5()->info("Creating HDF5 file: {}", filename);
+    // Reject invalid settings before creating/truncating output.
+    (void)embedding_limit();
     
     try {
         H5::H5File file(filename, H5F_ACC_TRUNC);
@@ -202,6 +244,8 @@ void HDF5Writer::append_trajectory(
     // Reuse AoS append implementation with flattened buffers
     try {
         H5::H5File file(filename, H5F_ACC_RDWR);
+        if (requires_sc_energy(file))
+            throw std::invalid_argument("SC energy output requires the energy-aware flat batch writer");
         H5::Group traj_group = file.openGroup("/trajectory");
 
         auto append_1d = [&](const std::string& name, const void* data, H5::PredType type, size_t count) {
@@ -362,6 +406,8 @@ void HDF5Writer::append_trajectory_batch(
         H5::H5File file(filename, H5F_ACC_RDWR);
         H5::Group traj_group = file.openGroup("/trajectory");
 
+        if (requires_sc_energy(file))
+            throw std::invalid_argument("SC energy output requires the energy-aware flat batch writer");
         std::vector<double> all_times;
         std::vector<double> all_positions, all_velocities;
         std::vector<int> all_domain_indices;
@@ -539,7 +585,8 @@ void HDF5Writer::append_trajectory_batch_flat(
     const std::vector<int>& domain_indices,
     const std::vector<uint32_t>& species_indices,
     const std::vector<std::string>* species_pool,
-    const std::vector<double>& per_ion_times
+    const std::vector<double>& per_ion_times,
+    const std::vector<physics::SpaceChargeEnergy>& energies
 ) {
     if (times.empty()) {
         log::Logger::hdf5()->warn("Skipping trajectory batch append - no data");
@@ -557,6 +604,14 @@ void HDF5Writer::append_trajectory_batch_flat(
     if (!per_ion_times.empty() && per_ion_times.size() != expected_vec) {
         throw std::invalid_argument("HDF5Writer::append_trajectory_batch_flat: per_ion_times size mismatch");
     }
+    if (!energies.empty() && energies.size() != n_steps)
+        throw std::invalid_argument("SC energy/trajectory batch size mismatch");
+    for (const auto& energy : energies)
+        if (!std::isfinite(energy.kinetic_J) || !std::isfinite(energy.pair_J) ||
+            !std::isfinite(energy.induced_J) ||
+            !std::isfinite(energy.kinetic_J + energy.pair_J + energy.induced_J) ||
+            energy.active_particles > n_ions)
+            throw std::invalid_argument("Invalid SC energy snapshot");
 
     try {
         H5::H5File file(filename, H5F_ACC_RDWR);
@@ -652,6 +707,32 @@ void HDF5Writer::append_trajectory_batch_flat(
             }
         };
 
+        if (requires_sc_energy(file) != !energies.empty())
+            throw std::invalid_argument("SC energy output disagrees with file configuration");
+        if (!energies.empty()) {
+            const auto old_count = traj_group.nameExists("time")
+                ? traj_group.openDataSet("time").getSpace().getSimpleExtentNpoints() : 0;
+            for (const auto* name : {"sc_energy_kinetic_J", "sc_energy_pair_J", "sc_energy_induced_J",
+                                     "kinetic_plus_sc_energy_J", "sc_energy_active_particles"}) {
+                if ((traj_group.nameExists(name) && traj_group.openDataSet(name).getSpace().getSimpleExtentNpoints() != old_count) ||
+                    (!traj_group.nameExists(name) && old_count != 0))
+                    throw std::runtime_error("Misaligned SC energy dataset");
+            }
+            std::vector<double> kinetic, pairs, induced, subtotal;
+            std::vector<std::uint64_t> active;
+            for (const auto& energy : energies) {
+                kinetic.push_back(energy.kinetic_J);
+                pairs.push_back(energy.pair_J);
+                induced.push_back(energy.induced_J);
+                subtotal.push_back(energy.kinetic_J + energy.pair_J + energy.induced_J);
+                active.push_back(energy.active_particles);
+            }
+            append_1d_batch("sc_energy_kinetic_J", kinetic.data(), H5::PredType::NATIVE_DOUBLE, n_steps);
+            append_1d_batch("sc_energy_pair_J", pairs.data(), H5::PredType::NATIVE_DOUBLE, n_steps);
+            append_1d_batch("sc_energy_induced_J", induced.data(), H5::PredType::NATIVE_DOUBLE, n_steps);
+            append_1d_batch("kinetic_plus_sc_energy_J", subtotal.data(), H5::PredType::NATIVE_DOUBLE, n_steps);
+            append_1d_batch("sc_energy_active_particles", active.data(), H5::PredType::NATIVE_UINT64, n_steps);
+        }
         append_1d_batch("time", times.data(), H5::PredType::NATIVE_DOUBLE, n_steps);
         append_3d_batch("positions", positions, n_steps, n_ions, 3);
         append_3d_batch("velocities", velocities, n_steps, n_ions, 3);
@@ -659,6 +740,12 @@ void HDF5Writer::append_trajectory_batch_flat(
         append_2d_batch_int("species_id_indices", species_indices.data(), H5::PredType::NATIVE_UINT32, n_steps, n_ions);
         if (!per_ion_times.empty()) {
             append_2d_batch_int("time_per_ion", per_ion_times.data(), H5::PredType::NATIVE_DOUBLE, n_steps, n_ions);
+        }
+
+        if (species_pool && !species_pool->empty()) {
+            if (traj_group.nameExists("species_pool"))
+                H5Ldelete(traj_group.getId(), "species_pool", H5P_DEFAULT);
+            write_string_vector(traj_group, "species_pool", *species_pool);
         }
 
         // Compatibility: also write species_ids (varlen strings) if pool available
@@ -716,10 +803,14 @@ void HDF5Writer::update_death_times(
     const core::IonEnsemble& final_ensemble
 ) {
     std::vector<double> death_times;
+    std::vector<std::uint8_t> boundary_status;
     death_times.reserve(final_ensemble.size());
+    boundary_status.reserve(final_ensemble.size());
     const auto* death_ptr = final_ensemble.death_time_data();
+    const auto* boundary_ptr = final_ensemble.field_boundary_status_data();
     for (size_t i = 0; i < final_ensemble.size(); ++i) {
         death_times.push_back(death_ptr ? death_ptr[i] : -1.0);
+        boundary_status.push_back(boundary_ptr ? boundary_ptr[i] : 0);
     }
     try {
         H5::H5File file(filename, H5F_ACC_RDWR);
@@ -728,6 +819,8 @@ void HDF5Writer::update_death_times(
         H5::DataSpace space(1, dims);
         H5::DataSet dataset = ion_group.openDataSet("death_time_s");
         dataset.write(death_times.data(), H5::PredType::NATIVE_DOUBLE);
+        H5::DataSet boundary_dataset = ion_group.openDataSet("field_boundary_status");
+        boundary_dataset.write(boundary_status.data(), H5::PredType::NATIVE_UCHAR);
         file.close();
         log::Logger::hdf5()->debug("Updated death_time_s for {} ions (SoA)", death_times.size());
     } catch (const H5::Exception& e) {
@@ -935,6 +1028,9 @@ void HDF5Writer::write_deep_collision_diagnostics(
     const std::vector<double>& event_v_rel_before_ms,
     const std::vector<double>& event_sigma_event_m2,
     const std::vector<double>& event_sigma_mt_m2,
+    const std::vector<double>& event_x_m,
+    const std::vector<double>& event_y_m,
+    const std::vector<double>& event_z_m,
     const std::vector<double>& event_radius_m,
     const std::vector<double>& event_vr_before_ms,
     const std::vector<uint8_t>& event_ejected_flag
@@ -978,6 +1074,9 @@ void HDF5Writer::write_deep_collision_diagnostics(
         !same_event_size(event_v_rel_before_ms.size()) ||
         !same_event_size(event_sigma_event_m2.size()) ||
         !same_event_size(event_sigma_mt_m2.size()) ||
+        !same_event_size(event_x_m.size()) ||
+        !same_event_size(event_y_m.size()) ||
+        !same_event_size(event_z_m.size()) ||
         !same_event_size(event_radius_m.size()) ||
         !same_event_size(event_vr_before_ms.size()) ||
         !same_event_size(event_ejected_flag.size())) {
@@ -1058,6 +1157,9 @@ void HDF5Writer::write_deep_collision_diagnostics(
             write_array(events, "v_rel_before_ms", event_v_rel_before_ms);
             write_array(events, "sigma_event_m2", event_sigma_event_m2);
             write_array(events, "sigma_mt_m2", event_sigma_mt_m2);
+            write_array(events, "x_m", event_x_m);
+            write_array(events, "y_m", event_y_m);
+            write_array(events, "z_m", event_z_m);
             write_array(events, "radius_m", event_radius_m);
             write_array(events, "vr_before_ms", event_vr_before_ms);
             hsize_t dims[1] = {event_ejected_flag.size()};
@@ -1107,13 +1209,61 @@ void HDF5Writer::write_config_metadata(
     
     write_scalar(cfg_group, "enable_reactions", config.physics.enable_reactions);
     write_scalar(cfg_group, "enable_space_charge", config.physics.enable_space_charge);
+    write_scalar(cfg_group, "space_charge_energy_enabled", config.output.space_charge_energy);
+    write_string(cfg_group, "space_charge_energy_contract", config.output.space_charge_energy
+        ? "v1; joules; active_born_only; accepted_snapshot; K + unsoftened_pairs + half_sum_q_phi_reaction; excludes_applied_fields_collisions_reactions; not_total_energy"
+        : "not_recorded");
     write_scalar(cfg_group, "enable_space_charge_gpu", config.physics.enable_space_charge_gpu);
+    write_scalar(cfg_group, "space_charge_grid_nodes", config.physics.space_charge_grid_nodes);
+    write_scalar(cfg_group, "space_charge_relative_tolerance",
+                 config.physics.space_charge_relative_tolerance);
+    write_scalar(cfg_group, "space_charge_max_iterations",
+                 config.physics.space_charge_max_iterations);
+    write_string(cfg_group, "space_charge_boundary_contract",
+                 config.physics.space_charge_model_type == config::SpaceChargeModel::Grid
+                     ? "homogeneous_dirichlet_on_transport_domain; not_FieldSolver_mesh"
+                 : config.physics.space_charge_model_type == config::SpaceChargeModel::FemReaction
+                     ? "fixed_Dirichlet_on_verified_FieldSolver_mesh; direct_pairs_plus_FEM_reaction"
+                     : "free_space_no_electrode_response");
+    write_string(cfg_group, "space_charge_update_contract", "every_requested_RK_stage");
+    write_string(cfg_group, "space_charge_selected_model",
+                 !config.physics.enable_space_charge ? "disabled"
+                 : config.physics.space_charge_model_type == config::SpaceChargeModel::Grid
+                     ? "grid"
+                 : config.physics.space_charge_model_type == config::SpaceChargeModel::FemReaction
+                     ? "fem_reaction"
+                     : "direct");
+#ifndef ICARION_BUILD_CORE_ONLY
+    if (config.physics.enable_space_charge &&
+        config.physics.space_charge_model_type == config::SpaceChargeModel::FemReaction) {
+        const auto reference = fieldsolver::FieldSolverConfigLoader::load(
+            config.physics.space_charge_fieldsolver_config);
+        const auto inputs = fieldsolver::snapshot_fieldsolver_inputs(reference);
+        for (const auto& domain : config.domains)
+            for (const auto& term : domain.fields.field_array_terms)
+                fieldsolver::verify_fieldsolver_coupling(term.file, inputs);
+        write_string(cfg_group, "space_charge_fieldsolver_config",
+                     config.physics.space_charge_fieldsolver_config);
+        write_string(cfg_group, "space_charge_coupling_sha256",
+                     fieldsolver::fieldsolver_coupling_signature(inputs));
+        write_string(cfg_group, "space_charge_self_field_contract",
+                     "exclude_free_space_self; retain_own_electrode_response; unsoftened_pairs");
+        write_string(cfg_group, "space_charge_force_contract",
+                     "p1_reaction_energy_gradient_adjoint_v1");
+        write_string(cfg_group, "space_charge_provenance_role",
+                     "reference_FieldSolver_inputs; SC_numerics_in_metadata/config");
+        fieldsolver::write_fieldsolver_provenance(file, inputs, "/space_charge_provenance",
+            "direct unsoftened Coulomb pairs plus adjoint P1 reaction energy gradient");
+    }
+#endif
+    write_string(cfg_group, "space_charge_field_snapshots", "not_recorded");
     write_string(cfg_group, "space_charge_model",
                  config::EnumMapper::space_charge_model_to_string(config.physics.space_charge_model_type));
     write_scalar(cfg_group, "enable_gpu", config.simulation.enable_gpu);
     
     write_string(cfg_group, "output_file", config.output.trajectory_file);
     write_string(cfg_group, "trajectory_mode", config.output.trajectory_mode);
+    write_scalar(cfg_group, "embed_field_arrays", config.output.embed_field_arrays);
 
     // Integrator metadata (useful for reproducibility)
     H5::Group integrator_group = cfg_group.createGroup("integrator_params");
@@ -1134,11 +1284,8 @@ void HDF5Writer::write_config_metadata(
     }
     write_scalar(integrator_group, "openmp_enabled", config.simulation.enable_openmp);
     write_scalar(integrator_group, "gpu_collision_threshold", 5000);
-#ifdef ICARION_USE_GPU
-    write_scalar(integrator_group, "gpu_space_charge_threshold", 1000);
-#else
+    // GPU SC is not part of the validated Runtime boundary contract.
     write_scalar(integrator_group, "gpu_space_charge_threshold", 0);
-#endif
 
     // Derived summary (helps reproducibility without full serialization)
     H5::Group derived_group = cfg_group.createGroup("derived_summary");
@@ -1170,6 +1317,15 @@ void HDF5Writer::write_config_metadata(
                 base = "config_snapshot";
             }
             std::filesystem::path snapshot_path = out_dir / (base + ".config.json");
+            if (const auto limit = embedding_limit()) {
+                auto input = read_file_if_small(snapshot_path.string(), *limit);
+                if (input.status == "missing" && !config.config_file_path.empty()) {
+                    input = read_file_if_small(config.config_file_path, *limit);
+                }
+                write_string(cfg_group, "config_json_status", input.status);
+                if (input.status == "embedded") write_string(cfg_group, "config_json", input.data);
+                return;
+            }
             std::ifstream in(snapshot_path);
             if (!in && !config.config_file_path.empty()) {
                 in.open(config.config_file_path);
@@ -1236,8 +1392,21 @@ void HDF5Writer::write_reproducibility_metadata(
     
     write_string(repro, "compiler_cxx", compiler_version_string());
     write_string(repro, "build_info", build_info);
+    write_string(repro, "build_identity_epoch", ICARION_BUILD_EPOCH);
+    write_string(repro, "build_identity_epoch_origin", ICARION_BUILD_EPOCH_ORIGIN);
+    auto direct_policy = repro.createGroup("direct_space_charge_policy");
+    namespace sc_defaults = ICARION::physics::space_charge_defaults;
+    write_string(direct_policy, "contract", "fixed_regularized_free_space_v1");
+    write_string(direct_policy, "scope", "public_CPU_direct_model_only_including_auto_when_selected");
+    write_scalar(direct_policy, "softening_m", sc_defaults::direct_softening_m);
+    write_scalar(direct_policy, "exclusion_softening_squared_ratio", sc_defaults::direct_exclusion_softening_squared_ratio);
+    write_scalar(direct_policy, "exclusion_min_distance_squared_m2", sc_defaults::direct_exclusion_min_distance_squared_m2);
+    write_scalar(direct_policy, "effective_exclusion_distance_squared_m2",
+                 sc_defaults::direct_exclusion_distance_squared(sc_defaults::direct_softening_m));
+    write_string(direct_policy, "pair_predicate", "skip_if_r_squared_less_than_effective_exclusion_squared");
+    write_string(direct_policy, "radial_kernel", "k*q/(r_squared+softening_squared)");
     
-    #ifdef ICARION_ENABLE_CUDA
+    #ifdef ICARION_USE_GPU
         write_string(repro, "cuda_version", 
                      std::to_string(CUDART_VERSION / 1000) + "." + 
                      std::to_string((CUDART_VERSION % 100) / 10));
@@ -1347,67 +1516,113 @@ void HDF5Writer::write_reproducibility_metadata(
     // Field array hashes (paths from domains)
     auto field_paths = collect_field_array_paths(config.domains);
     std::vector<std::string> field_hashes;
+    std::vector<size_t> field_sources;
     field_hashes.reserve(field_paths.size());
-    for (const auto& p : field_paths) {
-        field_hashes.push_back(utils::sha256_file_safe(p, "N/A"));
+    for (size_t i = 0; i < field_paths.size(); ++i) {
+        size_t source = i;
+        for (size_t j = 0; j < i; ++j) {
+            std::error_code ec;
+            if (std::filesystem::equivalent(field_paths[i], field_paths[j], ec) && !ec) {
+                source = field_sources[j];
+                break;
+            }
+        }
+        field_sources.push_back(source);
+        field_hashes.push_back(source == i ? utils::sha256_file_safe(field_paths[i], "N/A")
+                                          : field_hashes[source]);
     }
     H5::Group field_hash_group = hash_group.createGroup("field_arrays");
     write_string_vector(field_hash_group, "files", field_paths);
     write_string_vector(field_hash_group, "sha256", field_hashes);
+    H5::Group details = field_hash_group.createGroup("details");
+    for (size_t i = 0; i < field_paths.size(); ++i) {
+        auto entry = details.createGroup("field_" + std::to_string(i));
+        const auto& path = field_paths[i];
+        write_string(entry, "filename", path);
+        write_string(entry, "sha256", field_hashes[i]);
+        write_string(entry, "payload_source", "blob_" + std::to_string(field_sources[i]));
+        std::error_code ec;
+        const auto resolved = std::filesystem::canonical(path, ec);
+        if (!ec) write_string(entry, "resolved_filename", resolved.string());
+        const auto size = std::filesystem::file_size(path, ec);
+        if (!ec) {
+            const auto bytes = static_cast<unsigned long long>(size);
+            auto dataset = entry.createDataSet("size_bytes", H5::PredType::STD_U64LE,
+                                              H5::DataSpace(H5S_SCALAR));
+            dataset.write(&bytes, H5::PredType::NATIVE_ULLONG);
+            // Copy only small descriptive attributes, never field datasets.
+            if (H5Fis_hdf5(path.c_str()) > 0) {
+                H5::H5File input(path, H5F_ACC_RDONLY);
+                for (const char* name : {"field_array_format_version", "native_fem_format",
+                                         "native_fem_format_version", "coordinate_system",
+                                         "axis_order", "storage_order", "indexing_semantics",
+                                         "electric_field_convention", "validity_semantics",
+                                         "units_coordinates", "units_field", "units_potential"}) {
+                    if (input.attrExists(name)) {
+                        auto attr = input.openAttribute(name);
+                        if (attr.getTypeClass() == H5T_STRING &&
+                            attr.getSpace().getSimpleExtentNpoints() == 1) {
+                            std::string value;
+                            attr.read(attr.getStrType(), value);
+                            write_string(entry, name, value);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Optional: embed external inputs for maximal reproducibility
     H5::Group blobs = repro.createGroup("input_blobs");
-    const size_t MAX_EMBED_BYTES = std::numeric_limits<size_t>::max(); // Embed regardless of size
+    const auto explicit_limit = embedding_limit();
+    const size_t max_embed_bytes = explicit_limit.value_or(std::numeric_limits<size_t>::max());
+    if (explicit_limit) {
+        static_assert(sizeof(size_t) <= sizeof(unsigned long long));
+        const auto value = static_cast<unsigned long long>(*explicit_limit);
+        auto dataset = repro.createDataSet("embed_max_bytes", H5::PredType::STD_U64LE,
+                                          H5::DataSpace(H5S_SCALAR));
+        dataset.write(&value, H5::PredType::NATIVE_ULLONG);
+    }
+
+    auto embed_json = [&](const std::string& name, const std::string& path) {
+        const auto input = read_file_if_small(path, max_embed_bytes);
+        write_string(blobs, name + "_status", input.status);
+        write_string(blobs, name + "_filename", path);
+        if (input.status == "embedded") write_string(blobs, name, input.data);
+    };
 
     // Config JSON
-    if (!config.config_file_path.empty()) {
-        auto blob = read_file_if_small(config.config_file_path, MAX_EMBED_BYTES);
-        if (!blob.empty()) {
-            write_string(blobs, "config_json", blob);
-        } else {
-            write_string(blobs, "config_json", "{}");
-        }
-    } else {
-        write_string(blobs, "config_json", "{}");
-    }
+    embed_json("config_json", config.config_file_path);
 
     // Species / reaction DBs
-    if (!config.species_database_path.empty()) {
-        auto blob = read_file_if_small(config.species_database_path, MAX_EMBED_BYTES);
-        if (!blob.empty()) {
-            write_string(blobs, "species_db_json", blob);
-        } else {
-            write_string(blobs, "species_db_json", "{}");
-        }
-    } else {
-        write_string(blobs, "species_db_json", "{}");
-    }
-    if (!config.reaction_database_path.empty()) {
-        auto blob = read_file_if_small(config.reaction_database_path, MAX_EMBED_BYTES);
-        if (!blob.empty()) {
-            write_string(blobs, "reaction_db_json", blob);
-        } else {
-            write_string(blobs, "reaction_db_json", "{}");
-        }
-    } else {
-        write_string(blobs, "reaction_db_json", "{}");
-    }
+    embed_json("species_db_json", config.species_database_path);
+    embed_json("reaction_db_json", config.reaction_database_path);
 
-    // Embed field array binaries when small enough
+    // Opt-in only: the default path never reads an entire field into memory.
     H5::Group field_blobs = blobs.createGroup("field_arrays");
-    const auto field_paths_embed = collect_field_array_paths(config.domains);
-    for (size_t i = 0; i < field_paths_embed.size(); ++i) {
-        const auto& path = field_paths_embed[i];
-        auto blob = read_file_if_small(path, MAX_EMBED_BYTES);
-        if (!blob.empty()) {
-            std::string dataset = "blob_" + std::to_string(i);
-            write_blob(field_blobs, dataset, blob);
-            write_string(field_blobs, dataset + "_filename", path);
-        } else {
-            std::string dataset = "blob_" + std::to_string(i);
-            write_string(field_blobs, dataset, "");
-            write_string(field_blobs, dataset + "_filename", path);
+    std::vector<std::string> field_statuses;
+    for (size_t i = 0; i < field_paths.size(); ++i) {
+        const auto& path = field_paths[i];
+        const std::string dataset = "blob_" + std::to_string(i);
+        write_string(field_blobs, dataset + "_filename", path);
+        std::string status = "disabled_by_config";
+        if (config.output.embed_field_arrays) {
+            if (field_sources[i] != i) {
+                status = field_statuses[field_sources[i]];
+                if (status == "embedded") {
+                    const auto original = "blob_" + std::to_string(field_sources[i]);
+                    if (H5Lcreate_hard(field_blobs.getId(), original.c_str(), field_blobs.getId(),
+                                       dataset.c_str(), H5P_DEFAULT, H5P_DEFAULT) < 0)
+                        throw std::runtime_error("Cannot link repeated FieldArray payload");
+                }
+            } else {
+                const auto input = read_file_if_small(path, max_embed_bytes);
+                status = input.status;
+                if (status == "embedded") write_blob(field_blobs, dataset, input.data);
+            }
         }
+        field_statuses.push_back(status);
+        write_string(field_blobs, dataset + "_status", status);
     }
     
     log::Logger::hdf5()->debug("Wrote reproducibility metadata with file hashes");
@@ -1466,7 +1681,7 @@ void HDF5Writer::write_system_metadata(H5::H5File& file) {
     }
     
     // === GPU ===
-    #ifdef ICARION_ENABLE_CUDA
+    #ifdef ICARION_USE_GPU
         int device_count;
         cudaGetDeviceCount(&device_count);
         if (device_count > 0) {
@@ -1585,8 +1800,9 @@ void HDF5Writer::write_reactions_metadata(
     std::vector<std::string> reactant_1;
     std::vector<std::string> reactant_2;
     std::vector<std::string> product_1;
-    std::vector<double> rate_constants;
-    std::vector<int> types;
+    std::vector<double> rate_constants, base_rate_constants;
+    std::vector<int> types, neutral_orders;
+    std::vector<std::string> rate_units, rate_models;
 
     for (const auto& rxn : reaction_db.reactions) {
         if (used_species.count(rxn.reactant) == 0) {
@@ -1597,8 +1813,27 @@ void HDF5Writer::write_reactions_metadata(
         reactant_1.push_back(rxn.reactant);
         reactant_2.push_back("");
         product_1.push_back(rxn.product);
-        rate_constants.push_back(rxn.rate_constant);
-        types.push_back(2);
+        int neutral_order = 0;
+        for (const auto& term : rxn.order_terms) neutral_order += term.exponent;
+        neutral_orders.push_back(neutral_order);
+        const auto unavailable = std::numeric_limits<double>::quiet_NaN();
+        const bool independent = !rxn.reverse_dynamic_from_equilibrium;
+        base_rate_constants.push_back(independent ? rxn.rate_constant : unavailable);
+        rate_constants.push_back(independent && neutral_order == 1 ? rxn.rate_constant : unavailable);
+        types.push_back(neutral_order == 1 ? 2 : 0);
+        rate_units.push_back(!independent ? "not_applicable"
+            : neutral_order == 0 ? "s^-1"
+            : "m^" + std::to_string(3LL * neutral_order) + " s^-1");
+        if (!independent) {
+            rate_models.push_back("equilibrium_reverse");
+        } else {
+            switch (rxn.rate_model) {
+                case config::RateModel::Constant: rate_models.push_back("constant"); break;
+                case config::RateModel::Arrhenius: rate_models.push_back("arrhenius"); break;
+                case config::RateModel::ModifiedArrhenius: rate_models.push_back("modified_arrhenius"); break;
+                default: throw std::invalid_argument("Unsupported reaction rate model in metadata");
+            }
+        }
     }
 
     size_t n = ids.size();
@@ -1615,6 +1850,14 @@ void HDF5Writer::write_reactions_metadata(
     write_array_int(rxn_group, "type", types);
 
     write_array(rxn_group, "rate_constant_m3s", rate_constants);
+    write_string(rxn_group, "metadata_contract", "reaction_summary_v1");
+    write_array(rxn_group, "base_rate_constant", base_rate_constants);
+    write_string_vector(rxn_group, "base_rate_constant_units", rate_units);
+    write_array_int(rxn_group, "neutral_concentration_order", neutral_orders);
+    write_string_vector(rxn_group, "rate_model", rate_models);
+    write_string(rxn_group, "legacy_fields_contract",
+        "rate_constant_m3s: base k0/A only for independent neutral order 1, otherwise NaN; "
+        "type: 2 for neutral order 1, otherwise 0 (not representable by legacy two-body code); not RateModel");
 
     log::Logger::hdf5()->info("Wrote {} reactions to metadata (filtered from {} total)", n, reaction_db.reactions.size());
 }
@@ -1665,6 +1908,31 @@ void HDF5Writer::write_domain(
     write_scalar(env, "particle_density_m3", domain.environment.particle_density_m_3);
     write_scalar(env, "mean_thermal_velocity_ms", domain.environment.mean_thermal_velocity_m_s);
     write_vec3(env, "gas_velocity_ms", domain.environment.gas_velocity_m_s);
+    write_string(env, "pressure_convention", "total_ideal_gas_pressure_including_reaction_reservoirs");
+    write_scalar(env, "collision_particle_density_m3", domain.environment.collision_number_density_m3());
+    write_scalar(env, "collision_properties_applicable", domain.environment.collision_number_density_m3() > 0.0);
+    write_string(env, "mixture_property_basis", "collision_active_mole_fraction_normalized");
+    auto mixture = env.createGroup("gas_mixture");
+    for (size_t i = 0; i < domain.environment.gas_mixture.size(); ++i) {
+        const auto& component = domain.environment.gas_mixture[i];
+        auto group = mixture.createGroup("component_" + std::to_string(i));
+        write_string(group, "species", component.species);
+        write_string(group, "role", component.is_reaction_reservoir() ? "reaction_reservoir" :
+                     component.participates_in_collisions ? "collision_gas" : "inactive_defined_gas");
+        write_scalar(group, "participates_in_collisions", component.participates_in_collisions);
+        write_scalar(group, "participates_in_reactions", component.participates_in_reactions);
+        write_scalar(group, "mole_fraction_input", component.mole_fraction);
+        write_scalar(group, "mole_fraction_resolved", component.resolved_mole_fraction);
+        write_scalar(group, "partial_pressure_Pa", component.partial_pressure_Pa);
+        write_scalar(group, "density_m3", component.density_m3);
+        write_scalar(group, "cross_section_override_m2", component.cross_section_m2);
+        write_scalar(group, "polarizability_override_m3", component.polarizability_m3);
+        if (component.participates_in_collisions) {
+            write_scalar(group, "neutral_mass_kg", component.mass_kg);
+            write_scalar(group, "neutral_radius_m", component.radius_m);
+            write_scalar(group, "neutral_polarizability_m3", component.polarizability_m3_derived);
+        }
+    }
     
     // === Fields ===
     H5::Group fields = dom_group.createGroup("fields");
@@ -1803,6 +2071,13 @@ void HDF5Writer::write_ion_metadata(
     write_array(ion_group, "initial_vel_z", initial_vel_z);
     write_array(ion_group, "birth_time_s", birth_times);
     write_array(ion_group, "death_time_s", death_times);
+    {
+        hsize_t status_dims[1] = {n};
+        H5::DataSpace status_space(1, status_dims);
+        H5::DataSet status_dataset = ion_group.createDataSet(
+            "field_boundary_status", H5::PredType::NATIVE_UCHAR, status_space);
+        status_dataset.write(ions.field_boundary_status_data(), H5::PredType::NATIVE_UCHAR);
+    }
     write_array(ion_group, "charge_C", charges);
 
     log::Logger::hdf5()->debug("Wrote metadata for {} ions (SoA)", n);
@@ -1865,14 +2140,10 @@ void HDF5Writer::write_string(H5::Group& group, const std::string& name, const s
 }
 
 void HDF5Writer::write_blob(H5::Group& group, const std::string& name, const std::string& data) {
-    if (data.empty()) {
-        write_string(group, name, "");
-        return;
-    }
     hsize_t dims[1] = {data.size()};
     H5::DataSpace space(1, dims);
     H5::DataSet dataset = group.createDataSet(name, H5::PredType::NATIVE_UCHAR, space);
-    dataset.write(data.data(), H5::PredType::NATIVE_UCHAR);
+    if (!data.empty()) dataset.write(data.data(), H5::PredType::NATIVE_UCHAR);
 }
 
 void HDF5Writer::write_array(H5::Group& group, const std::string& name, const std::vector<double>& data) {
@@ -1900,19 +2171,26 @@ static std::vector<std::string> collect_field_array_paths(const std::vector<conf
     return paths;
 }
 
-static std::string read_file_if_small(const std::string& path, size_t max_bytes) {
+static EmbeddedInput read_file_if_small(const std::string& path, size_t max_bytes) {
+    if (path.empty()) return {{}, "not_configured"};
+    std::error_code ec;
+    const auto status = std::filesystem::status(path, ec);
+    if (status.type() == std::filesystem::file_type::not_found) return {{}, "missing"};
+    if (ec || !std::filesystem::is_regular_file(status)) return {{}, "read_error"};
+    const auto file_size = std::filesystem::file_size(path, ec);
+    if (ec) return {{}, "read_error"};
+    if (file_size > max_bytes) return {{}, "skipped_size_limit"};
     std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) return {};
+    if (!in) return {{}, "read_error"};
     std::streamsize size = in.tellg();
-    if (size < 0 || static_cast<size_t>(size) > max_bytes) {
-        return {};
-    }
+    if (size < 0) return {{}, "read_error"};
+    if (static_cast<uintmax_t>(size) > max_bytes) return {{}, "skipped_size_limit"};
     in.seekg(0, std::ios::beg);
     std::string buffer(static_cast<size_t>(size), '\0');
-    if (in.read(&buffer[0], size)) {
-        return buffer;
-    }
-    return {};
+    if (size && !in.read(buffer.data(), size)) return {{}, "read_error"};
+    // Do not silently embed a prefix if the source grew during the read.
+    if (in.peek() != std::char_traits<char>::eof() || in.bad()) return {{}, "read_error"};
+    return {std::move(buffer), "embedded"};
 }
 
 void HDF5Writer::write_vec3(H5::Group& group, const std::string& name, const Vec3& vec) {

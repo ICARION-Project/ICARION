@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Plottet mittlere x/y/z-Positionen über die Zeit aus ICARION HDF5-Trajektorien.
 Optional pro Species gefiltert und mit Ion-Downsampling/Time-Striding für große Dateien.
@@ -19,6 +22,7 @@ if __package__ is None or __package__ == "":
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from analysis.trajectory import read_birth_times_for_indices
 from analysis.common import (
     active_ion_mask,
     normalize_species_filter,
@@ -76,7 +80,8 @@ def main() -> int:
     if args.active_only:
         if death_times is None:
             raise RuntimeError("--active-only requested but ions/death_time_s not found in HDF5")
-        active_mask = active_ion_mask(time, death_times)
+        birth_times = read_birth_times_for_indices(args.traj, ion_indices)
+        active_mask = active_ion_mask(time, death_times, birth_times)
 
     means_x, means_y, means_z = compute_stats(positions, ion_species, unique_species, active_mask)
     plot_means(time, means_x, means_y, means_z, args.out)

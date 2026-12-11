@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 ICARION Configuration Validator
-Validates JSON configuration files against the ICARION v1.1.0 schema.
+Validates JSON configuration files against the ICARION schema set.
 """
 
 import json
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 try:
-    from jsonschema import Draft202012Validator, RefResolver, ValidationError
+    from jsonschema import Draft202012Validator, RefResolver
     from jsonschema.exceptions import SchemaError
 except ImportError:
     print("ERROR: jsonschema library not found. Install with:")
@@ -28,23 +31,29 @@ class IcarionConfigValidator:
         Args:
             schema_dir: Path to directory containing schema files
         """
-        self.schema_dir = schema_dir
-        self.master_schema_path = schema_dir / "icarion-config.schema.json"
+        self.schema_dir = schema_dir.resolve()
+        self.master_schema_path = self.schema_dir / "icarion-config.schema.json"
+        self.fieldsolver_schema_path = self.schema_dir / "fieldsolver.schema.json"
         
         if not self.master_schema_path.exists():
             raise FileNotFoundError(f"Master schema not found: {self.master_schema_path}")
         
         # Load all schemas into a store for local resolution
         schema_store = {}
-        for schema_file in schema_dir.glob("*.schema.json"):
+        for schema_file in self.schema_dir.glob("*.schema.json"):
             with open(schema_file) as f:
                 schema = json.load(f)
                 if "$id" in schema:
                     schema_store[schema["$id"]] = schema
+                # Keep local resolution working when the master schema version
+                # changes before every subschema $id has been renamed.
+                schema_store[f"https://icarion.io/schemas/v1.2.0/{schema_file.name}"] = schema
         
         # Load master schema
         with open(self.master_schema_path) as f:
             self.master_schema = json.load(f)
+        with open(self.fieldsolver_schema_path) as f:
+            self.fieldsolver_schema = json.load(f)
         
         # Create resolver with pre-loaded schemas
         schema_uri = self.master_schema_path.as_uri()
@@ -56,6 +65,14 @@ class IcarionConfigValidator:
         
         # Create validator
         self.validator = Draft202012Validator(self.master_schema, resolver=self.resolver)
+        self.fieldsolver_validator = Draft202012Validator(
+            self.fieldsolver_schema,
+            resolver=RefResolver(
+                base_uri=self.fieldsolver_schema_path.as_uri(),
+                referrer=self.fieldsolver_schema,
+                store=schema_store,
+            ),
+        )
     
     def validate_file(self, config_path: Path) -> tuple[bool, List[str]]:
         """
@@ -92,10 +109,12 @@ class IcarionConfigValidator:
 
         if self._is_ion_cloud(config):
             return self._validate_ion_cloud(config)
+
+        validator = self.fieldsolver_validator if self._is_fieldsolver(config) else self.validator
         
         try:
             # Validate against schema
-            for error in self.validator.iter_errors(config):
+            for error in validator.iter_errors(config):
                 # Format error message with path
                 path = " → ".join(str(p) for p in error.absolute_path)
                 if path:
@@ -107,6 +126,16 @@ class IcarionConfigValidator:
             return False, [f"Schema error: {e}"]
         
         return len(errors) == 0, errors
+
+    def _is_fieldsolver(self, config: Dict) -> bool:
+        """Detect wrapped, direct, or geometry-only standalone FieldSolver configs."""
+        if not isinstance(config, dict):
+            return False
+        if "fieldsolver" in config:
+            return isinstance(config["fieldsolver"], dict)
+        if "type" in config and any(key in config for key in ("domain", "mesh_file")):
+            return True
+        return all(key in config for key in ("backend", "geometry", "boundaries", "outputs"))
 
     def _strip_comments(self, value):
         """

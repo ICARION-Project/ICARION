@@ -1,21 +1,10 @@
 # ICARION
 
-**ICARION** (*Ion Collision And Reaction IntegratiON*) is a modular framework for particle-based ion trajectory simulations in electric fields and neutral gas environments.
+**ICARION** (*Ion Collision And Reaction IntegratiON*) is a modular framework for ion trajectory simulations in mass spectrometry, ion mobility spectrometry and ion optics.
 
-ICARION is designed for reproducible simulations of ion transport in electric fields under the influence of (stochastic) ion-neutral collisions, ion-molecule reactions, and with a focus on ion mobility and mass spectrometry instruments.
+Ion motion is calculated in electric and magnetic fields and neutral gases. Simulations can include ion-neutral collisions, ion-molecule reactions and space charge, depending on the selected models. Instrument regions such as drift cells, trapped IMS regions, RF quadrupoles, time-of-flight sections, linear ion traps, Orbitraps and FT-ICR can be combined in a single simulation.
 
-## What ICARION is for
-
-ICARION can be used to model ion motion in instrument regions such as drift cells, trapped IMS regions, RF quadrupoles, time-of-flight sections, linear ion traps, Orbitraps, and FT-ICR, including multi-domain couplings of these. Its main purpose is to combine transport in deterministic electric or magnetic fields with collisional effects and optional effects of chemistry in one reproducible simulation workflow.
-
-## Core ideas
-
-- **Configuration-driven simulations:** simulations are defined in structured JSON input files.
-- **Multi-domain instruments:** different instrument regions can be combined seamlessly in one run.
-- **Explicit physics modules:** collision models, reaction handling, force models, and numerical integrators are modular.
-- **Reproducible output:** simulation results and metadata are written to structured HDF5 files with relevant metadata to ensure reproducibility.
-- **Offline interaction potentials:** self-describing IPM tables retain resolved settings, RNG provenance, and embedded input snapshots; see [Interaction-potential precomputation](ipm-precomputation.md).
-- **Validation-oriented design:** examples and validation workflows are intended to make physical behavior traceable.
+Simulations are defined in JSON configuration files. Trajectories and simulation metadata are stored in HDF5. The collision models, reactions, fields and integrators can be configured separately.
 
 ## Start here
 
@@ -30,21 +19,25 @@ New users should begin with:
 
 For common first-run problems, see [Troubleshooting](troubleshooting.md).
 
-## Current status
+## Simulation methods
 
-ICARION v1.1.4 adds optional randomized quasi-Monte Carlo sampling and Common Random Numbers to offline IPM precomputation. The v1.1.3 GR-HSS, reaction, collision, and TIMS features remain available. GPU coverage is feature-specific; strict GR-HSS uses the recorded CPU reference path.
+- [Collision models](collision-models.md) and [interaction-potential precomputation](ipm-precomputation.md) describe ion-neutral scattering and mobility-based models.
+- [Reactions](reactions.md) describes ion chemistry and rate coefficients.
+- [Fields and waveforms](fields-waveforms.md) describes analytical electric and magnetic fields and time-dependent voltages.
+- [Multi-domain simulations](multi-domain.md) and [boundary conditions](boundary-conditions.md) describe coupled instrument regions and ion transport between them.
+- [Space charge](space-charge.md) describes the available models and their limitations.
+- [Examples](examples.md) provides configurations for different instruments and physical models.
 
-For reproducibility checks, see [Validation](validation.md).
+## Electrostatic field calculations
+
+The [Geometry Builder and FieldSolver](fieldsolver.md) calculate electric fields for axisymmetric and three-dimensional geometries. Fields can be exported to Cartesian grids or evaluated directly from native tetrahedral coefficients in supported configurations. For complex geometries, we strongly recommend [P2 tetrahedral finite elements](fieldsolver-p2.md) and convergence tests for the intended application.
+
+See [Validation](validation.md) for numerical and physical tests and their scope.
 
 ## Citation
 
-A peer-reviewed journal article describing ICARION is planned. Until the article
-is available, please cite the corresponding ICARION
-[software release](https://doi.org/10.5281/zenodo.20599037) and
-[GitHub repository](https://github.com/ICARION-Project/ICARION).
+If you use ICARION in scientific work, please cite the article and the software version used:
 
-Once the journal article has been published, please cite the article in addition
-to the software release when using ICARION in scientific work.
+Christoph Schaefer, Juraj Jašík and Patrik Španěl. [ICARION: A Modular Framework for Ion Trajectory Simulation in Electric Fields and Neutral Gas Environments](https://doi.org/10.1021/jasms.6c00235). *Journal of the American Society for Mass Spectrometry* **37** (10), 2483–2496 (2026). DOI: 10.1021/jasms.6c00235.
 
-!!! note
-    This documentation is an initial user-facing manual. It is intended to complement the shorter repository README and the more detailed technical Markdown files already present in the repository.
+The [software archive](https://doi.org/10.5281/zenodo.20599037) and [GitHub repository](https://github.com/ICARION-Project/ICARION) provide software release information. Record the exact version used in your simulations.

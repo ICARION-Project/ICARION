@@ -1,0 +1,562 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://icarion.io/schemas/v1.2.0/fieldsolver.schema.json",
+  "title": "ICARION Standalone FieldSolver Configuration",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "fieldsolver": {"$ref": "#/$defs/config"}
+      },
+      "required": ["fieldsolver"],
+      "additionalProperties": false
+    },
+    {"$ref": "#/$defs/config"},
+    {"$ref": "#/$defs/inlineGeometry"}
+  ],
+  "$defs": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "path_base": {"enum": ["config", "working_directory"], "default": "working_directory", "description": "Base for relative output paths. Geometry references are always relative to their owning config."},
+        "backend": {
+          "enum": ["rotational_symmetric_fd", "fem_tet", "rotational_symmetric_fem"]
+        },
+        "element_order": {
+          "type": "integer",
+          "enum": [1, 2],
+          "default": 1,
+          "description": "Potential basis order for fem_tet. P2 uses quadratic potential on straight-sided linear tetrahedral geometry."
+        },
+        "geometry": {
+          "oneOf": [
+            {"$ref": "#/$defs/inlineGeometry"},
+            {"$ref": "#/$defs/externalGeometry"}
+          ]
+        },
+        "boundaries": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/boundary"},
+          "minItems": 1
+        },
+        "outputs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/output"},
+          "minItems": 1
+        },
+        "numerics": {"$ref": "#/$defs/numerics"}
+      },
+      "required": ["backend", "geometry", "boundaries", "outputs"],
+      "allOf": [
+        {
+          "if": {"required": ["element_order"]},
+          "then": {
+            "properties": {"backend": {"const": "fem_tet"}}
+          }
+        },
+        {
+          "if": {"properties": {"backend": {"enum": ["fem_tet", "rotational_symmetric_fem"]}}, "required": ["backend"]},
+          "then": {"properties": {"numerics": {"properties": {"tolerance": {"exclusiveMaximum": 1.0}}}}}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "inlineGeometry": {
+      "type": "object",
+      "properties": {
+        "source": {"const": "inline"},
+        "type": {"enum": ["rotational_symmetric", "imported_mesh"]},
+        "fieldsolver_geometry_format_version": {"const": "1.0.0"},
+        "domain": {"$ref": "#/$defs/rotationalDomain"},
+        "mesh_file": {"type": "string", "minLength": 1},
+        "mesh_manifest": {"$ref": "#/$defs/meshManifest"},
+        "physical_groups": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/physicalGroup"},
+          "minItems": 1
+        },
+        "electrodes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/electrode"}
+        },
+        "embedded_electrodes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/embeddedElectrode"}
+        },
+        "boundary_groups": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/boundaryGroup"}
+        }
+      },
+      "required": ["type"],
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "rotational_symmetric"}}},
+          "then": {"required": ["domain"]}
+        },
+        {
+          "if": {"properties": {"type": {"const": "imported_mesh"}}},
+          "then": {"required": ["mesh_file"]}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "meshManifest": {
+      "type": "object",
+      "properties": {
+        "format": {"const": "gmsh"},
+        "msh_version": {"type": "string", "minLength": 1},
+        "encoding": {"const": "ascii"},
+        "dimension": {"type": "integer", "enum": [2, 3]},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "source_spec": {"type": "string", "minLength": 1},
+        "source_spec_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "builder": {"type": "string", "minLength": 1}
+      },
+      "required": [
+        "format",
+        "msh_version",
+        "encoding",
+        "dimension",
+        "sha256",
+        "source_spec",
+        "source_spec_sha256",
+        "builder"
+      ],
+      "additionalProperties": false
+    },
+    "physicalGroup": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "dimension": {"type": "integer", "minimum": 0, "maximum": 3},
+        "tag": {"type": "integer", "minimum": 1},
+        "entity_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Builder/CAD provenance count for selected OCC entities; not a mesh-verified element count."
+        },
+        "element_count": {"type": "integer", "minimum": 1}
+      },
+      "required": ["id", "name", "dimension", "tag", "entity_count", "element_count"],
+      "additionalProperties": false
+    },
+    "externalGeometry": {
+      "type": "object",
+      "properties": {
+        "source": {"const": "file"},
+        "path": {"type": "string", "minLength": 1}
+      },
+      "required": ["source", "path"],
+      "additionalProperties": false
+    },
+    "rotationalDomain": {
+      "type": "object",
+      "properties": {
+        "r_min_m": {"type": "number", "minimum": 0.0},
+        "r_max_m": {"type": "number", "exclusiveMinimum": 0.0},
+        "z_min_m": {"type": "number"},
+        "z_max_m": {"type": "number"}
+      },
+      "required": ["r_min_m", "r_max_m", "z_min_m", "z_max_m"],
+      "additionalProperties": false
+    },
+    "electrode": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "region": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"$ref": "#/$defs/rotationalSegment"}
+          ]
+        },
+        "physical_group": {"type": "string", "minLength": 1},
+        "kind": {"type": "string"},
+        "file": {"type": "string", "minLength": 1}
+      },
+      "required": ["id"],
+      "anyOf": [
+        {"required": ["region"]},
+        {"required": ["physical_group"]}
+      ],
+      "additionalProperties": false
+    },
+    "rotationalSegment": {
+      "type": "object",
+      "properties": {
+        "surface": {"enum": ["r_min", "r_max", "z_min", "z_max"]},
+        "z_min_m": {"type": "number"},
+        "z_max_m": {"type": "number"},
+        "r_min_m": {"type": "number", "minimum": 0.0},
+        "r_max_m": {"type": "number", "exclusiveMinimum": 0.0}
+      },
+      "required": ["surface"],
+      "dependentRequired": {
+        "z_min_m": ["z_max_m"],
+        "z_max_m": ["z_min_m"],
+        "r_min_m": ["r_max_m"],
+        "r_max_m": ["r_min_m"]
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"surface": {"enum": ["r_min", "r_max"]}}},
+          "then": {"not": {"anyOf": [
+            {"required": ["r_min_m"]},
+            {"required": ["r_max_m"]}
+          ]}}
+        },
+        {
+          "if": {"properties": {"surface": {"enum": ["z_min", "z_max"]}}},
+          "then": {"not": {"anyOf": [
+            {"required": ["z_min_m"]},
+            {"required": ["z_max_m"]}
+          ]}}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "embeddedElectrode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "cylinder"},
+            "r_max_m": {"type": "number", "exclusiveMinimum": 0.0},
+            "z_min_m": {"type": "number"},
+            "z_max_m": {"type": "number"}
+          },
+          "required": ["id", "type", "r_max_m", "z_min_m", "z_max_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "ring"},
+            "r_min_m": {"type": "number", "minimum": 0.0},
+            "r_max_m": {"type": "number", "exclusiveMinimum": 0.0},
+            "z_min_m": {"type": "number"},
+            "z_max_m": {"type": "number"}
+          },
+          "required": ["id", "type", "r_min_m", "r_max_m", "z_min_m", "z_max_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "disk"},
+            "r_min_m": {"type": "number", "minimum": 0.0},
+            "r_max_m": {"type": "number", "exclusiveMinimum": 0.0},
+            "z_center_m": {"type": "number"},
+            "thickness_m": {"type": "number", "exclusiveMinimum": 0.0}
+          },
+          "required": ["id", "type", "r_min_m", "r_max_m", "z_center_m", "thickness_m"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "boundaryGroup": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "members": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        }
+      },
+      "required": ["id", "members"],
+      "additionalProperties": false
+    },
+    "boundary": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "target": {"type": "string", "minLength": 1},
+            "type": {"const": "dirichlet"},
+            "potential_V": {"type": "number"}
+          },
+          "required": ["target", "type", "potential_V"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"type": "string", "minLength": 1},
+            "type": {"const": "neumann"},
+            "normal_dphi_dn_V_per_m": {"type": "number"}
+          },
+          "required": ["target", "type", "normal_dphi_dn_V_per_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"type": "string", "minLength": 1},
+            "type": {"const": "floating_potential"},
+            "constraint": {
+              "type": "object",
+              "properties": {
+                "kind": {"const": "net_charge_C"},
+                "value": {"type": "number"}
+              },
+              "required": ["kind", "value"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["target", "type", "constraint"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "output": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "native_tetrahedral"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "geometry_contract": {
+              "$ref": "#/$defs/nativeGeometry"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "path",
+            "geometry_contract"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "kind": {"const": "cartesian_field_array"},
+            "path": {"type": "string", "minLength": 1},
+            "grid": {"$ref": "#/$defs/cartesianGrid"}
+          },
+          "required": ["id", "kind", "path", "grid"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "kind": {"const": "rotational_symmetric_rz"},
+            "path": {"type": "string", "minLength": 1}
+          },
+          "required": ["id", "kind", "path"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "nativeGeometry": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "analytic_physical_mesh_intersection_v1"
+        },
+        "reference_box_m": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "maximum_conductor_deviation_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reference_boundary_tags": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "conductors": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "boundary_tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "uniqueItems": true,
+                    "minItems": 1
+                  },
+                  "kind": {
+                    "enum": [
+                      "sphere",
+                      "exterior_sphere"
+                    ]
+                  },
+                  "center_m": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "radius_m": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "boundary_tags",
+                  "center_m",
+                  "radius_m"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "boundary_tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "uniqueItems": true,
+                    "minItems": 1
+                  },
+                  "kind": {
+                    "const": "halfspaces"
+                  },
+                  "planes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 4,
+                      "maxItems": 4
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "boundary_tags",
+                  "planes"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "reference_box_m",
+        "maximum_conductor_deviation_m",
+        "reference_boundary_tags",
+        "conductors"
+      ],
+      "additionalProperties": false
+    },
+    "cartesianGrid": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "x_m": {"$ref": "#/$defs/axis"},
+            "y_m": {"$ref": "#/$defs/axis"},
+            "z_m": {"$ref": "#/$defs/axis"}
+          },
+          "required": ["x_m", "y_m", "z_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "x_min_m": {"type": "number"},
+            "x_max_m": {"type": "number"},
+            "nx": {"type": "integer", "minimum": 2},
+            "y_min_m": {"type": "number"},
+            "y_max_m": {"type": "number"},
+            "ny": {"type": "integer", "minimum": 2},
+            "z_min_m": {"type": "number"},
+            "z_max_m": {"type": "number"},
+            "nz": {"type": "integer", "minimum": 2}
+          },
+          "required": [
+            "x_min_m", "x_max_m", "nx",
+            "y_min_m", "y_max_m", "ny",
+            "z_min_m", "z_max_m", "nz"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "axis": {
+      "type": "array",
+      "items": {"type": "number"},
+      "minItems": 2
+    },
+    "numerics": {
+      "type": "object",
+      "properties": {
+        "tolerance": {"type": "number", "exclusiveMinimum": 0.0, "default": 1e-6},
+        "max_iterations": {"type": "integer", "minimum": 1, "default": 20000},
+        "relaxation": {"type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 2.0, "default": 1.8},
+        "preconditioner": {"enum": ["none", "jacobi"], "default": "jacobi"},
+        "maximum_dofs": {"type": "integer", "minimum": 1},
+        "maximum_matrix_bytes": {"type": "integer", "minimum": 1},
+        "grid": {
+          "type": "object",
+          "properties": {
+            "r_nodes": {"type": "integer", "minimum": 3, "default": 33},
+            "z_nodes": {"type": "integer", "minimum": 3, "default": 65}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

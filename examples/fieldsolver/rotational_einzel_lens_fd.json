@@ -1,0 +1,60 @@
+{
+  "fieldsolver": {
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "inline",
+      "type": "rotational_symmetric",
+      "domain": {
+        "r_min_m": 0.0,
+        "r_max_m": 0.006,
+        "z_min_m": 0.0,
+        "z_max_m": 0.030
+      },
+      "electrodes": [
+        {"id": "entrance_tube", "region": {"surface": "r_max", "z_min_m": 0.000, "z_max_m": 0.010}},
+        {"id": "gap_0", "region": {"surface": "r_max", "z_min_m": 0.010, "z_max_m": 0.012}},
+        {"id": "center_lens", "region": {"surface": "r_max", "z_min_m": 0.012, "z_max_m": 0.018}},
+        {"id": "gap_1", "region": {"surface": "r_max", "z_min_m": 0.018, "z_max_m": 0.020}},
+        {"id": "exit_tube", "region": {"surface": "r_max", "z_min_m": 0.020, "z_max_m": 0.030}}
+      ]
+    },
+    "boundaries": [
+      {"target": "z_min", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "z_max", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "entrance_tube", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "gap_0", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "center_lens", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "gap_1", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "exit_tube", "type": "dirichlet", "potential_V": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/rotational_einzel_lens_fd.h5",
+        "grid": {
+          "x_min_m": -0.004,
+          "x_max_m": 0.004,
+          "nx": 31,
+          "y_min_m": -0.004,
+          "y_max_m": 0.004,
+          "ny": 31,
+          "z_min_m": 0.0,
+          "z_max_m": 0.030,
+          "nz": 121
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "tmp/fieldsolver_examples/rotational_einzel_lens_fd_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-6,
+      "max_iterations": 20000,
+      "relaxation": 1.7,
+      "grid": {"r_nodes": 61, "z_nodes": 181}
+    }
+  }
+}

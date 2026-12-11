@@ -1,5 +1,10 @@
 # Poisson Solver Validation Bench
 
+> Historical proposal, not executed validation evidence. Supported scope is
+> described in the [release notes](../../../docs/releases/RELEASE_NOTES_v1.2.0.md).
+> Expected results and commands below are not proof of
+> implemented or passing benchmarks.
+
 **Purpose:** High-accuracy validation for publication-quality results  
 **Runtime:** 30-60 minutes (not for CI, only for major validation)  
 **Target:** <10% error vs analytical solutions

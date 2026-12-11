@@ -158,6 +158,9 @@ public:
     }
     
 private:
+    // Test access without redefining access specifiers (which changes MSVC
+    // symbol names for private methods and violates the class definition).
+    friend struct SimulationEngineTestAccess;
     static constexpr int kOmpChunk = 128;
 
     // Configuration (SSOT)
@@ -166,6 +169,7 @@ private:
     // Physics modules (dependency injection)
     std::vector<std::shared_ptr<physics::ForceRegistry>> force_registries_;  // One per domain
     std::shared_ptr<IIntegrationStrategy> integrator_;
+    std::vector<uint8_t> localized_absorption_;
     std::shared_ptr<physics::ICollisionHandler> collision_handler_;
     std::shared_ptr<physics::IReactionHandler> reaction_handler_;
     

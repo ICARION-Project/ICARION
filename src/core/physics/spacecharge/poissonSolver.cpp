@@ -15,7 +15,15 @@ PoissonSolver::PoissonSolver(Grid3D& grid)
 }
 
 void PoissonSolver::setBoundaryConditions(const BoundaryConditions& bc) {
+    if (bc.type != BoundaryConditions::Type::Dirichlet || !std::isfinite(bc.value))
+        throw std::invalid_argument("CPU space-charge Poisson supports Dirichlet boundaries only");
     m_bc = bc;
+    for (int k = 0; k < m_grid.Nz; ++k)
+        for (int j = 0; j < m_grid.Ny; ++j)
+            for (int i = 0; i < m_grid.Nx; ++i)
+                if (i == 0 || j == 0 || k == 0 || i == m_grid.Nx - 1 || j == m_grid.Ny - 1 ||
+                    k == m_grid.Nz - 1)
+                    m_grid.phi[m_grid.index(i, j, k)] = bc.value;
 }
 
 /**
@@ -41,7 +49,7 @@ void PoissonSolver::reset() {
 }
 
 /**
- * @brief Solve the Poisson equation using Gauss-Seidel iteration.
+ * @brief Solve the reduced Dirichlet Poisson system with verified PCG convergence.
  * @details
  * Iteratively updates the potential φ until convergence or max iterations.
  * @param eps0 Permittivity of free space
@@ -50,22 +58,84 @@ void PoissonSolver::reset() {
  *
  */
 void PoissonSolver::solve(double eps0, double tol, int max_iter) {
-    size_t grid_size = m_grid.Nx * m_grid.Ny * m_grid.Nz;
-    
-    // Choose optimal solver based on problem size
-    if (grid_size > 500000) {
-        // Very large grids: Multigrid (most efficient)
-        solveMultiGrid(eps0, tol, max_iter);
-    } else if (grid_size > 100000) {
-        // Large grids: Conjugate Gradient (faster convergence)
-        solveConjugateGradient(eps0, tol, max_iter);
-    } else if (grid_size > 20000) {
-        // Medium grids: Red-Black (parallelizable)
-        solveRedBlack(eps0, tol, max_iter);
-    } else {
-        // Small grids: Standard Gauss-Seidel
-        solveGaussSeidel(eps0, tol, max_iter);
+    if (!std::isfinite(eps0) || eps0 <= 0 || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
+        throw std::invalid_argument("Invalid Poisson solve controls");
+    if (m_grid.Nx < 3 || m_grid.Ny < 3 || m_grid.Nz < 3 || !std::isfinite(m_grid.dx) ||
+        m_grid.dx <= 0 || !std::isfinite(m_grid.dy) || m_grid.dy <= 0 ||
+        !std::isfinite(m_grid.dz) || m_grid.dz <= 0)
+        throw std::invalid_argument("Invalid Poisson grid");
+    const auto n = m_grid.size();
+    if ((!m_dirichlet_mask.empty() && m_dirichlet_mask.size() != n) ||
+        (!m_dirichlet_values.empty() && m_dirichlet_values.size() != n) ||
+        (!m_dirichlet_mask.empty() && m_dirichlet_values.empty()))
+        throw std::invalid_argument("Invalid Poisson Dirichlet arrays");
+    const double wx = 1 / (m_grid.dx * m_grid.dx), wy = 1 / (m_grid.dy * m_grid.dy),
+                 wz = 1 / (m_grid.dz * m_grid.dz);
+    const double diagonal = 2 * (wx + wy + wz);
+    auto fixed = [&](int i, int j, int k) {
+        return i == 0 || j == 0 || k == 0 || i == m_grid.Nx - 1 || j == m_grid.Ny - 1 ||
+               k == m_grid.Nz - 1 ||
+               (!m_dirichlet_mask.empty() && m_dirichlet_mask[m_grid.index(i, j, k)]);
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!std::isfinite(m_rho[i]) || !std::isfinite(m_grid.phi[i]) ||
+            (!m_dirichlet_values.empty() && !std::isfinite(m_dirichlet_values[i])))
+            throw std::invalid_argument("Non-finite Poisson input");
+        if (!m_dirichlet_mask.empty() && m_dirichlet_mask[i])
+            m_grid.phi[i] = m_dirichlet_values[i];
     }
+    // Norm of the reduced Dirichlet system RHS, including boundary contributions.
+    double rhs_sq = 0;
+    for (int k = 1; k < m_grid.Nz - 1; ++k)
+        for (int j = 1; j < m_grid.Ny - 1; ++j)
+            for (int i = 1; i < m_grid.Nx - 1; ++i) {
+                if (fixed(i, j, k))
+                    continue;
+                double b = m_rho[m_grid.index(i, j, k)] / eps0;
+                for (int sign : {-1, 1}) {
+                    if (fixed(i + sign, j, k))
+                        b += wx * m_grid.phi[m_grid.index(i + sign, j, k)];
+                    if (fixed(i, j + sign, k))
+                        b += wy * m_grid.phi[m_grid.index(i, j + sign, k)];
+                    if (fixed(i, j, k + sign))
+                        b += wz * m_grid.phi[m_grid.index(i, j, k + sign)];
+                }
+                rhs_sq += b * b;
+            }
+    if (!std::isfinite(rhs_sq))
+        throw std::runtime_error("Poisson RHS norm overflow");
+    if (rhs_sq == 0) {
+        for (int k = 1; k < m_grid.Nz - 1; ++k)
+            for (int j = 1; j < m_grid.Ny - 1; ++j)
+                for (int i = 1; i < m_grid.Nx - 1; ++i)
+                    if (!fixed(i, j, k))
+                        m_grid.phi[m_grid.index(i, j, k)] = 0;
+        m_lastResidual = 0;
+        return;
+    }
+    // One numerical contract at every resolution. Jacobi PCG internally measures
+    // sqrt(r^T M^-1 r); convert the public relative L2 tolerance to that norm.
+    solveConjugateGradient(eps0, tol * std::sqrt(rhs_sq / diagonal), max_iter);
+    double residual_sq = 0;
+    for (int k = 1; k < m_grid.Nz - 1; ++k)
+        for (int j = 1; j < m_grid.Ny - 1; ++j)
+            for (int i = 1; i < m_grid.Nx - 1; ++i) {
+                if (fixed(i, j, k))
+                    continue;
+                const auto idx = m_grid.index(i, j, k);
+                const double residual = m_rho[idx] / eps0 - diagonal * m_grid.phi[idx] +
+                                        wx * (m_grid.phi[m_grid.index(i - 1, j, k)] +
+                                              m_grid.phi[m_grid.index(i + 1, j, k)]) +
+                                        wy * (m_grid.phi[m_grid.index(i, j - 1, k)] +
+                                              m_grid.phi[m_grid.index(i, j + 1, k)]) +
+                                        wz * (m_grid.phi[m_grid.index(i, j, k - 1)] +
+                                              m_grid.phi[m_grid.index(i, j, k + 1)]);
+                residual_sq += residual * residual;
+            }
+    m_lastResidual = std::sqrt(residual_sq / rhs_sq);
+    if (!std::isfinite(m_lastResidual) || m_lastResidual > tol * 1.01)
+        throw std::runtime_error("Space-charge Poisson solve did not converge: relative residual=" +
+                                 std::to_string(m_lastResidual));
 }
 
 // Helper: initialize phi at Dirichlet nodes if mask/values provided
@@ -77,159 +147,6 @@ static inline void initialize_dirichlet(std::vector<double>& phi, const std::vec
     for (size_t i = 0; i < N; ++i) {
         if (mask[i]) phi[i] = values[i];
     }
-}
-
-/**
- * @brief Adaptive tolerance solver - looser tolerance early in simulation
- * @param time_step Current simulation time step (0 = first step)
- */
-void PoissonSolver::solveAdaptive(double eps0, double final_tol, int max_iter, int time_step) {
-    // Start with looser tolerance, tighten over time
-    double adaptive_tol;
-    if (time_step < 10) {
-        adaptive_tol = std::max(final_tol * 100.0, 1e-4);  // 100x looser initially
-    } else if (time_step < 50) {
-        adaptive_tol = std::max(final_tol * 10.0, 1e-5);   // 10x looser
-    } else {
-        adaptive_tol = final_tol;  // Full precision after 50 steps
-    }
-    
-    // Reduce max iterations for early steps
-    int adaptive_max_iter = (time_step < 10) ? max_iter / 4 : max_iter;
-    
-    solve(eps0, adaptive_tol, adaptive_max_iter);
-}
-
-void PoissonSolver::solveGaussSeidel(double eps0, double tol, int max_iter) {
-    const int Nx = m_grid.Nx, Ny = m_grid.Ny, Nz = m_grid.Nz;
-    const double dx2 = m_grid.dx * m_grid.dx;
-    const double dy2 = m_grid.dy * m_grid.dy;
-    const double dz2 = m_grid.dz * m_grid.dz;
-    const double denom = 2.0 * (1.0/dx2 + 1.0/dy2 + 1.0/dz2);
-    
-    // SOR relaxation parameter - optimal for 3D Poisson: ω ≈ 1.7-1.9
-    const double omega = 1.8;
-
-    // initialize Dirichlet nodes if present
-    initialize_dirichlet(m_grid.phi, m_dirichlet_mask, m_dirichlet_values);
-
-    double res = 1e9;
-    int iter = 0;
-
-    do {
-        double res_sum = 0.0;
-
-        for (int k = 1; k < Nz - 1; ++k)
-            for (int j = 1; j < Ny - 1; ++j)
-                for (int i = 1; i < Nx - 1; ++i) {
-                        int idx = m_grid.index(i,j,k);
-                        // skip fixed Dirichlet nodes
-                        if (!m_dirichlet_mask.empty() && m_dirichlet_mask[idx]) continue;
-                    double phi_old = m_grid.phi[idx];
-                    double phi_gauss_seidel =
-                        ((m_grid.phi[m_grid.index(i+1,j,k)] + m_grid.phi[m_grid.index(i-1,j,k)]) / dx2 +
-                        (m_grid.phi[m_grid.index(i,j+1,k)] + m_grid.phi[m_grid.index(i,j-1,k)]) / dy2 +
-                        (m_grid.phi[m_grid.index(i,j,k+1)] + m_grid.phi[m_grid.index(i,j,k-1)]) / dz2
-                        + m_rho[idx] / eps0) / denom;  // Poisson: ∇²φ = -ρ/ε₀ → discretized: φ[i] involves +ρ/ε₀
-                    
-                    // SOR update: φ_new = φ_old + ω(φ_GS - φ_old)
-                    double phi_new = phi_old + omega * (phi_gauss_seidel - phi_old);
-
-                    res_sum += std::fabs(phi_new - phi_old);
-                    m_grid.phi[idx] = phi_new;
-                }
-
-        res = res_sum / (Nx * Ny * Nz);
-        ++iter;
-
-    } while (res > tol && iter < max_iter);
-
-    m_lastResidual = res;
-    ICARION::log::debug_log(std::string("[PoissonSolver] Converged in ") + std::to_string(iter) + " iterations, residual " + std::to_string(res));
-    if (iter % 100 == 0)
-        ICARION::log::debug_log(std::string("[iter ") + std::to_string(iter) + "] mean(phi)=" + std::to_string(
-            std::accumulate(m_grid.phi.begin(), m_grid.phi.end(), 0.0) / m_grid.phi.size()) + ", residual=" + std::to_string(res));
-
-    if (iter == max_iter)
-        std::cerr << "[PoissonSolver] Warning: reached max iterations (" << max_iter << ")\n";
-}
-
-/**
- * @brief Red-Black Gauss-Seidel solver - better for parallelization
- * @details
- * Separates grid points into red and black checkerboard pattern.
- * All red points can be updated simultaneously, then all black points.
- */
-void PoissonSolver::solveRedBlack(double eps0, double tol, int max_iter) {
-    const int Nx = m_grid.Nx, Ny = m_grid.Ny, Nz = m_grid.Nz;
-    const double dx2 = m_grid.dx * m_grid.dx;
-    const double dy2 = m_grid.dy * m_grid.dy;
-    const double dz2 = m_grid.dz * m_grid.dz;
-    const double denom = 2.0 * (1.0/dx2 + 1.0/dy2 + 1.0/dz2);
-    const double omega = 1.8; // SOR parameter
-
-    double res = 1e9;
-    int iter = 0;
-
-    do {
-        double res_sum = 0.0;
-
-    // Red points: (i+j+k) is even
-        #pragma omp parallel for reduction(+:res_sum) collapse(3)
-        for (int k = 1; k < Nz - 1; ++k) {
-            for (int j = 1; j < Ny - 1; ++j) {
-                for (int i = 1; i < Nx - 1; ++i) {
-                    if ((i + j + k) % 2 == 0) {
-                        int idx = m_grid.index(i,j,k);
-                        if (!m_dirichlet_mask.empty() && m_dirichlet_mask[idx]) continue;
-                        double phi_old = m_grid.phi[idx];
-                        double phi_gs = ((m_grid.phi[m_grid.index(i+1,j,k)] + m_grid.phi[m_grid.index(i-1,j,k)]) / dx2 +
-                                        (m_grid.phi[m_grid.index(i,j+1,k)] + m_grid.phi[m_grid.index(i,j-1,k)]) / dy2 +
-                                        (m_grid.phi[m_grid.index(i,j,k+1)] + m_grid.phi[m_grid.index(i,j,k-1)]) / dz2
-                                        + m_rho[idx] / eps0) / denom;  // Poisson: ∇²φ = -ρ/ε₀ → +ρ/ε₀ in discretized form
-                        double phi_new = phi_old + omega * (phi_gs - phi_old);
-                        res_sum += std::fabs(phi_new - phi_old);
-                        m_grid.phi[idx] = phi_new;
-                    }
-                }
-            }
-        }
-
-        // Black points: (i+j+k) is odd
-        #pragma omp parallel for reduction(+:res_sum) collapse(3)
-        for (int k = 1; k < Nz - 1; ++k) {
-            for (int j = 1; j < Ny - 1; ++j) {
-                for (int i = 1; i < Nx - 1; ++i) {
-                    if ((i + j + k) % 2 == 1) {
-                        int idx = m_grid.index(i,j,k);
-                        if (!m_dirichlet_mask.empty() && m_dirichlet_mask[idx]) continue;
-                        double phi_old = m_grid.phi[idx];
-                        double phi_gs = ((m_grid.phi[m_grid.index(i+1,j,k)] + m_grid.phi[m_grid.index(i-1,j,k)]) / dx2 +
-                                        (m_grid.phi[m_grid.index(i,j+1,k)] + m_grid.phi[m_grid.index(i,j-1,k)]) / dy2 +
-                                        (m_grid.phi[m_grid.index(i,j,k+1)] + m_grid.phi[m_grid.index(i,j,k-1)]) / dz2
-                                        + m_rho[idx] / eps0) / denom;  // Poisson: ∇²φ = -ρ/ε₀ → +ρ/ε₀ in discretized form
-                        double phi_new = phi_old + omega * (phi_gs - phi_old);
-                        res_sum += std::fabs(phi_new - phi_old);
-                        m_grid.phi[idx] = phi_new;
-                    }
-                }
-            }
-        }
-
-        res = res_sum / (Nx * Ny * Nz);
-        ++iter;
-
-        if (iter % 100 == 0) {
-            ICARION::log::debug_log(std::string("[Red-Black iter ") + std::to_string(iter) + "] residual=" + std::to_string(res));
-        }
-
-    } while (res > tol && iter < max_iter);
-
-    m_lastResidual = res;
-    ICARION::log::debug_log(std::string("[PoissonSolver Red-Black] Converged in ") + std::to_string(iter) + " iterations, residual " + std::to_string(res));
-
-    if (iter == max_iter)
-        std::cerr << "[PoissonSolver] Warning: reached max iterations (" << max_iter << ")\n";
 }
 
 /**
@@ -307,7 +224,9 @@ void PoissonSolver::solveConjugateGradient(double eps0, double tol, int max_iter
         for (size_t i = 0; i < N; ++i) {
             pAp += p[i] * Ap[i];
         }
-        
+
+        if (!std::isfinite(pAp) || pAp <= 0.0)
+            throw std::runtime_error("Poisson PCG breakdown");
         double alpha = rsold / pAp;
         
         // Update solution and residual
@@ -342,22 +261,9 @@ void PoissonSolver::solveConjugateGradient(double eps0, double tol, int max_iter
     
     m_lastResidual = res;
     ICARION::log::debug_log(std::string("[PoissonSolver CG] Converged in ") + std::to_string(iter) + " iterations, residual " + std::to_string(res));
-              
-    if (iter == max_iter)
-        std::cerr << "[PoissonSolver CG] Warning: reached max iterations (" << max_iter << ")\n";
-}
 
-/**
- * @brief Simple Multigrid V-Cycle solver - fastest for very large grids
- * @details
- * Uses geometric multigrid with restriction/prolongation operators.
- * Most efficient solver for large 3D Poisson problems.
- */
-void PoissonSolver::solveMultiGrid(double eps0, double tol, int max_iter) {
-    // For simplicity, fall back to CG for now
-    // Full multigrid implementation requires significant infrastructure
-    ICARION::log::debug_log("[Multigrid] Using CG fallback for now...");
-    solveConjugateGradient(eps0, tol, max_iter);
+    if (iter == max_iter && res > tol)
+        std::cerr << "[PoissonSolver CG] Warning: reached max iterations (" << max_iter << ")\n";
 }
 
 /**

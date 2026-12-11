@@ -111,7 +111,7 @@ public:
    * 7. Use FSAL: store k7 for next step's k1
    *
    * **Error Handling:**
-   * - If error > 1: reject step, reduce dt, retry (up to 10 attempts)
+   * - If error > 1: reject step, reduce dt, retry (up to 32 attempts)
    * - If error < 0.1: increase dt for next step
    * - If dt < dt_min: accept step with warning
    *

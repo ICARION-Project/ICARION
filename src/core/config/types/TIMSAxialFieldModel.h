@@ -142,7 +142,7 @@ private:
         }
 
         const double omega = 2.0 * M_PI * rf_freq;
-        const double u_eff = dc_quad + rf_voltage * std::cos(omega * t);
+        const double u_eff = dc_quad + rf_voltage * std::cos(omega * t + rf.phase_rad);
         e_local.x += -2.0 * pos_local.x * u_eff / r0_sq;
         e_local.y += 2.0 * pos_local.y * u_eff / r0_sq;
     }

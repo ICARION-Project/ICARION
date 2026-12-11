@@ -1,3 +1,6 @@
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 site_name: ICARION
 site_description: Ion Collision And Reaction IntegratiON
 site_author: Christoph Schaefer
@@ -34,29 +37,67 @@ markdown_extensions:
 extra_javascript:
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
+hooks:
+  - scripts/mkdocs_hooks.py
+
 nav:
   - Home: index.md
   - Getting started:
-      - Installation: installation.md
-      - Release packages and launcher: release-packages.md
-      - First simulation: first-simulation.md
-      - CLI reference: cli-reference.md
+      - Installation: rtd/installation.md
+      - Release packages and launcher: rtd/release-packages.md
+      - First simulation: rtd/first-simulation.md
+      - CLI reference: rtd/cli-reference.md
   - User guide:
-      - Configuration: configuration.md
-      - Species database: species-database.md
-      - Fields and waveforms: fields-waveforms.md
-      - Boundary conditions: boundary-conditions.md
-      - Output files: output-files.md
-      - Analysis workflow: analysis.md
-      - Examples: examples.md
-      - Troubleshooting: troubleshooting.md
+      - Configuration: rtd/configuration.md
+      - Species database: rtd/species-database.md
+      - Fields and waveforms: rtd/fields-waveforms.md
+      - Waveform time integration: rtd/waveform-time-integration.md
+      - Standalone FieldSolver: rtd/fieldsolver.md
+      - P2 tetrahedral FieldSolver: rtd/fieldsolver-p2.md
+      - Space charge: rtd/space-charge.md
+      - Boundary conditions: rtd/boundary-conditions.md
+      - Output files: rtd/output-files.md
+      - Analysis workflow: rtd/analysis.md
+      - Examples: rtd/examples.md
+      - Troubleshooting: rtd/troubleshooting.md
   - Physics:
-      - Collision models: collision-models.md
-      - IPM precomputation and provenance: ipm-precomputation.md
-      - Related and complementary software: related-software.md
-      - Reactions: reactions.md
-      - Multi-domain simulations: multi-domain.md
-  - Validation: validation.md
+      - Collision models: rtd/collision-models.md
+      - IPM precomputation and provenance: rtd/ipm-precomputation.md
+      - Related software: rtd/related-software.md
+      - Reactions: rtd/reactions.md
+      - Multi-domain simulations: rtd/multi-domain.md
+  - Technical reference:
+      - Configuration: docs/CONFIG_GUIDE.md
+      - CLI: docs/CLI_USAGE.md
+      - FieldArray format: docs/FIELD_ARRAY_FORMAT.md
+      - Native FEM artifacts: docs/NATIVE_FEM_ARTIFACT.md
+      - Collisions: docs/COLLISION_MODELS.md
+      - HDF5 output: docs/HDF5_OUTPUT_STRUCTURE.md
+      - Packaging: docs/PACKAGING.md
+      - JSON logging: docs/JSON_LOGGING.md
+      - Technical troubleshooting: docs/TROUBLESHOOTING.md
+      - Standalone tools: tools/README.md
+      - Schemas: schema/README.md
+      - Analysis: analysis/README.md
+  - Example reference:
+      - Inventory: examples/README.md
+      - FieldSolver: examples/fieldsolver/README.md
+      - End-to-end: examples/fieldsolver/end_to_end/README.md
+      - Einzel lens: examples/fieldsolver/einzel_lens/README.md
+      - FEM response: examples/fieldsolver/fem_reaction/README.md
+      - Native tetrahedra: examples/fieldsolver/native_tet/README.md
+  - Validation:
+      - Overview: rtd/validation.md
+      - Validation suite: validation/README.md
+      - Validation scripts: validation/scripts/README.md
+      - Tests: tests/README.md
   - Development:
-      - Architecture: architecture.md
-      - Contributing: contributing.md
+      - Architecture: rtd/architecture.md
+      - Contributing: rtd/contributing.md
+      - Technical architecture: docs/ARCHITECTURE.md
+      - Developer guide: docs/DEVELOPERS_GUIDE.md
+      - Experimental CUDA: docs/GPU_ARCHITECTURE.md
+  - Release information:
+      - Project README: project.md
+      - Changelog: CHANGELOG.md
+      - v1.2.0 notes: docs/releases/RELEASE_NOTES_v1.2.0.md

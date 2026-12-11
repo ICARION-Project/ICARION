@@ -63,6 +63,7 @@ void FullConfig::load_databases(const std::filesystem::path& base_path) {
         
         std::cout << "[DatabaseLoader] Loading species from: " << species_path << "\n";
         species_db = SpeciesLoader::load(species_path);
+        species_database_path = std::filesystem::absolute(species_path).lexically_normal().string();
     } else {
         // Try global fallback by searching up the directory tree
         std::filesystem::path fallback_species = find_global_database(base_path, global_species_db);
@@ -70,6 +71,7 @@ void FullConfig::load_databases(const std::filesystem::path& base_path) {
             std::cout << "[DatabaseLoader] ℹ No species database specified, using global fallback: " 
                       << fallback_species.filename() << "\n";
             species_db = SpeciesLoader::load(fallback_species);
+        species_database_path = std::filesystem::absolute(fallback_species).lexically_normal().string();
         } else {
             std::cout << "[DatabaseLoader] No species database specified (optional)\n";
         }
@@ -89,6 +91,7 @@ void FullConfig::load_databases(const std::filesystem::path& base_path) {
         // Pass species DB for validation if available
         const SpeciesDatabase* species_ptr = (species_db.size() > 0) ? &species_db : nullptr;
         reaction_db = ReactionLoader::load(reaction_path, species_ptr);
+        reaction_database_path = std::filesystem::absolute(reaction_path).lexically_normal().string();
     } else if (!physics.enable_reactions) {
         std::cout << "[DatabaseLoader] Reactions disabled; no reaction database loaded\n";
     } else {
@@ -99,6 +102,7 @@ void FullConfig::load_databases(const std::filesystem::path& base_path) {
                 std::cout << "[DatabaseLoader] ℹ No reaction database specified, using global fallback: " 
                           << fallback_reactions.filename() << "\n";
                 reaction_db = ReactionLoader::load(fallback_reactions, &species_db);
+        reaction_database_path = std::filesystem::absolute(fallback_reactions).lexically_normal().string();
             } else {
                 std::cout << "[DatabaseLoader] No reaction database specified (optional)\n";
             }

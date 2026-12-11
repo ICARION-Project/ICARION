@@ -29,12 +29,14 @@ void SpaceChargeDirectModel::update_fields(const core::IonEnsemble& ions, double
     const auto* pos_z = ions.pos_z_data();
     const auto* charge = ions.charge_data();
     const auto* active = ions.active_data();
+    const auto* born = ions.born_data();
 
     const double epsilon_sq = softening_m_ * softening_m_;
-    const double min_distance_sq = std::max(softening_m_ * softening_m_ * 1e-4, 1e-30);
+    const double min_distance_sq = space_charge_defaults::direct_exclusion_distance_squared(softening_m_);
 
     for (size_t i = 0; i < n; ++i) {
-        if (active[i] == 0) continue;
+        if (active[i] == 0 || born[i] == 0)
+            continue;
 
         double ex = 0.0, ey = 0.0, ez = 0.0;
         const double xi = pos_x[i];
@@ -42,7 +44,8 @@ void SpaceChargeDirectModel::update_fields(const core::IonEnsemble& ions, double
         const double zi = pos_z[i];
 
         for (size_t j = 0; j < n; ++j) {
-            if (j == i || active[j] == 0) continue;
+            if (j == i || active[j] == 0 || born[j] == 0)
+                continue;
 
             const double dx = xi - pos_x[j];
             const double dy = yi - pos_y[j];

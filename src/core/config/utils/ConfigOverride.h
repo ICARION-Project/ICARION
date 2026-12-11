@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <cstdint>
+#include <json/json.h>
 
 namespace ICARION::config {
 
@@ -29,8 +30,14 @@ public:
      * 
      * @param config FullConfig to modify
      * @param overrides Map of key=value pairs from --set
+     * @param snapshot Optional input snapshot, updated by the same typed assignments
      */
-    static void apply(FullConfig& config, const std::map<std::string, std::string>& overrides);
+    static void apply(FullConfig& config, const std::map<std::string, std::string>& overrides,
+                      Json::Value* snapshot = nullptr);
+
+    // Select database inputs before ConfigLoader loads dependent physical data.
+    static void apply_database_selection(Json::Value& root,
+        const std::map<std::string, std::string>& overrides);
     
 private:
     // Helper: Parse double value

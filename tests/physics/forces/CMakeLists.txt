@@ -180,3 +180,17 @@ add_test(NAME GasFlowTransport COMMAND test_gas_flow_transport)
 set_tests_properties(GasFlowTransport PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
+
+# Bounded analytical/configuration/concurrent-first-use release-audit regressions.
+add_executable(test_release_audit_regressions test_release_audit_regressions.cpp)
+target_link_libraries(test_release_audit_regressions PRIVATE icarion_core Catch2::Catch2WithMain)
+target_include_directories(test_release_audit_regressions PRIVATE ${PROJECT_SOURCE_DIR}/src)
+add_test(NAME ReleaseAuditRegressions COMMAND test_release_audit_regressions)
+set_tests_properties(ReleaseAuditRegressions PROPERTIES LABELS "unit;physics;regression" TIMEOUT 60)
+
+target_compile_definitions(test_release_audit_regressions PRIVATE ICARION_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+add_executable(test_documentation_corrections test_documentation_corrections.cpp)
+target_link_libraries(test_documentation_corrections PRIVATE icarion_core Catch2::Catch2WithMain)
+target_include_directories(test_documentation_corrections PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME DocumentationCorrections COMMAND test_documentation_corrections)

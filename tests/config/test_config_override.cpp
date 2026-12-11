@@ -9,6 +9,16 @@
 
 using namespace ICARION::config;
 
+TEST_CASE("ConfigOverride handles opt-in SC energy output", "[config][override][output]") {
+    FullConfig cfg;
+    CHECK_FALSE(cfg.output.space_charge_energy);
+    ConfigOverride::apply(cfg, {{"output.space_charge_energy", "true"}});
+    CHECK(cfg.output.space_charge_energy);
+    ConfigOverride::apply(cfg, {{"output.space_charge_energy", "false"}});
+    CHECK_FALSE(cfg.output.space_charge_energy);
+    REQUIRE_THROWS(ConfigOverride::apply(cfg, {{"output.space_charge_energy", "invalid"}}));
+}
+
 TEST_CASE("ConfigOverride applies collision subcycle and IPM controls", "[config][override][physics]") {
     FullConfig cfg;
 

@@ -1,7 +1,9 @@
 #!/bin/bash
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # Unified entrypoint for ICARION instrument validation suites.
-# Dispatches to instrument-specific runners when available, otherwise runs
-# a generic batch executor over the curated configs under validation/configs.
+# Runs isolated per-case executions and the existing instrument analyzers.
 
 set -euo pipefail
 
@@ -13,16 +15,16 @@ Options:
   -j, --jobs <N>          Number of concurrent simulations (default: 2)
   -t, --threads <N>       Threads passed to icarion_main (default: 4)
   -b, --binary <path>     Path to icarion_main (default: ../build/src/icarion_main)
-  -c, --config-dir <dir>  Override config directory (generic mode only)
-  -o, --output-root <dir> Override log/output root for this run (generic mode only)
+  -c, --config-dir <dir>  Override config directory
+  -o, --output-root <dir> Override log/output root for this run (must be new)
   -h, --help              Show this help message
 
 Examples:
   ./scripts/run_instrument_tests.sh ims
   ./scripts/run_instrument_tests.sh -j 4 quadrupole
 
-When an instrument has a dedicated runner (e.g., IMS or Quadrupole), this
-wrapper will delegate to that script so existing workflows keep working.
+The IMS and Quadrupole compatibility wrappers use this same execution path.
+Analysis success is distinct from quantitative physical acceptance.
 EOF
 }
 
@@ -77,9 +79,9 @@ to_abs_path() {
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VALIDATION_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$VALIDATION_DIR/.." && pwd)"
-DEFAULT_BINARY="$REPO_ROOT/build/src/icarion_main"
+DEFAULT_BINARY="${ICARION_BIN:-$REPO_ROOT/build/src/icarion_main}"
 DEFAULT_CONFIG_ROOT="$VALIDATION_DIR/configs/instruments"
-DEFAULT_OUTPUT_ROOT="$VALIDATION_DIR/results/v1.0.0_test/instruments"
+DEFAULT_OUTPUT_ROOT="$VALIDATION_DIR/runs/instruments-$(date +%Y%m%d-%H%M%S-%N)"
 
 JOBS=2
 THREADS=4
@@ -152,41 +154,6 @@ INSTRUMENT="$(normalize_instrument "$RAW_INSTRUMENT")"
 require_positive_integer "$JOBS" "jobs"
 require_positive_integer "$THREADS" "threads"
 
-DELEGATE=""
-case "$INSTRUMENT" in
-  ims)
-    DELEGATE="$SCRIPT_DIR/instrumentation/ims/run_ims_tests.sh"
-    ;;
-  quadrupole)
-    DELEGATE="$SCRIPT_DIR/instrumentation/quadrupole/run_quad_tests.sh"
-    ;;
-  *)
-    DELEGATE=""
-    ;;
-esac
-
-if [[ -n "$DELEGATE" && -x "$DELEGATE" ]]; then
-  echo "Delegating to instrument-specific runner: $DELEGATE"
-
-  # Forward common settings via environment so instrument-specific runners can
-  # write into the same output tree as the generic runner.
-  if [[ -n "$BINARY_OVERRIDE" ]]; then
-    export ICARION_BIN_OVERRIDE="$(to_abs_path "$BINARY_OVERRIDE")"
-  fi
-  if [[ -n "$CONFIG_OVERRIDE" ]]; then
-    export INSTRUMENT_CONFIG_DIR_OVERRIDE="$(to_abs_path "$CONFIG_OVERRIDE")"
-  fi
-  if [[ -n "$OUTPUT_OVERRIDE" ]]; then
-    export INSTRUMENT_OUTPUT_ROOT_OVERRIDE="$(to_abs_path "$OUTPUT_OVERRIDE")"
-  fi
-
-  # Standardized concurrency knobs
-  export INSTRUMENT_JOBS="$JOBS"
-  export INSTRUMENT_THREADS="$THREADS"
-
-  exec "$DELEGATE" "${INSTRUMENT_ARGS[@]}"
-fi
-
 if [[ ${#INSTRUMENT_ARGS[@]} -gt 0 ]]; then
   echo "ERROR: Extra arguments '${INSTRUMENT_ARGS[*]}' are not supported in generic mode." >&2
   exit 1
@@ -213,13 +180,15 @@ if [[ ! -d "$CONFIG_DIR" ]]; then
   exit 1
 fi
 CONFIG_DIR="$(cd "$CONFIG_DIR" && pwd)"
+python3 "$SCRIPT_DIR/check_required_configs.py" "$CONFIG_DIR"
 
 if [[ -n "$OUTPUT_OVERRIDE" ]]; then
   OUTPUT_ROOT="$(to_abs_path "$OUTPUT_OVERRIDE")"
 else
   OUTPUT_ROOT="$DEFAULT_OUTPUT_ROOT/$INSTRUMENT"
 fi
-mkdir -p "$OUTPUT_ROOT"
+mkdir -p "$(dirname "$OUTPUT_ROOT")"
+mkdir "$OUTPUT_ROOT"
 OUTPUT_ROOT="$(cd "$OUTPUT_ROOT" && pwd)"
 SESSION_STAMP="$(date +%Y%m%d_%H%M%S)"
 SESSION_LOG_DIR="$OUTPUT_ROOT/run_logs/$SESSION_STAMP"
@@ -267,6 +236,8 @@ run_config() {
   local name
   name="$(basename "$config" .json)"
   local effective_config="$config"
+  local case_output="$OUTPUT_ROOT/$name"
+  mkdir "$case_output" || return 1
   local stdout_log="$SESSION_LOG_DIR/${name}_stdout.log"
   local stderr_log="$SESSION_LOG_DIR/${name}_stderr.log"
 
@@ -275,9 +246,12 @@ run_config() {
   if command -v python3 >/dev/null 2>&1; then
     local snapshot_cfg="$SESSION_LOG_DIR/${name}.run_config.json"
     REPO_ROOT="$REPO_ROOT" \
-    OUT_DIR="$OUTPUT_ROOT" \
-    python3 - "$config" "$snapshot_cfg" <<'PY'
+    CASE_THREADS="$THREADS" \
+    CASE_BINARY="$ICARION_BIN" \
+    OUT_DIR="$case_output" \
+    python3 - "$config" "$snapshot_cfg" <<'PY' || return 1
 import json
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -289,8 +263,14 @@ out_dir = Path(os.environ["OUT_DIR"]).resolve()
 
 with src.open("r", encoding="utf-8") as handle:
     cfg = json.load(handle)
+sys.path.insert(0, str(repo_root / "validation/scripts/instrumentation"))
+from prepare_config import migrate
+cfg = migrate(cfg, src, int(os.environ["CASE_THREADS"]))
 
 output = cfg.get("output") or {}
+trajectory = Path(output.get("trajectory_file", "trajectory.h5"))
+if trajectory.is_absolute() or ".." in trajectory.parts:
+    raise ValueError("Trajectory output must remain within the new case directory")
 output["folder"] = str(out_dir)
 cfg["output"] = output
 
@@ -298,21 +278,34 @@ for key in ("species_database_path", "species_database", "reaction_database", "r
     if key in cfg and isinstance(cfg[key], str):
         p = Path(cfg[key])
         if not p.is_absolute():
-            cfg[key] = str((repo_root / p).resolve())
+            cfg[key] = str((src.resolve().parent / p).resolve())
 
 dst.parent.mkdir(parents=True, exist_ok=True)
 with dst.open("w", encoding="utf-8") as handle:
     json.dump(cfg, handle, indent=2)
     handle.write("\n")
+binary = Path(os.environ['CASE_BINARY']).resolve()
+with (out_dir / 'manifest.json').open('x') as handle:
+    json.dump(dict(binary=str(binary), binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                   source_config_sha256=hashlib.sha256(src.read_bytes()).hexdigest(),
+                   effective_config_sha256=hashlib.sha256(dst.read_bytes()).hexdigest(),
+                   threads=int(os.environ['CASE_THREADS'])), handle, indent=2)
 PY
     effective_config="$snapshot_cfg"
+    python3 "$REPO_ROOT/schema/validator.py" "$effective_config" >"$SESSION_LOG_DIR/${name}.schema.log" 2>&1 || return 1
   fi
+
+  [[ "$effective_config" != "$config" ]] || return 1
 
   printf '[%s] [%d/%d] Starting %s\n' "$(date '+%H:%M:%S')" "$ordinal" "$total" "$name"
   if (cd "$REPO_ROOT" && "$ICARION_BIN" "$effective_config" --threads "$THREADS" >"$stdout_log" 2>"$stderr_log"); then
     printf '[%s] [%d/%d] ✅ %s\n' "$(date '+%H:%M:%S')" "$ordinal" "$total" "$name"
-    return 0
+    echo 0 >"$SESSION_LOG_DIR/$name.exitcode"
+    python3 "$SCRIPT_DIR/instrumentation/analyze_case.py" "$INSTRUMENT" "$effective_config" \
+      "$SESSION_LOG_DIR/$name.analysis.json" >"$SESSION_LOG_DIR/$name.analysis.stdout" 2>"$SESSION_LOG_DIR/$name.analysis.stderr"
+    return $?
   else
+    echo "$?" >"$SESSION_LOG_DIR/$name.exitcode"
     printf '[%s] [%d/%d] ❌ %s\n' "$(date '+%H:%M:%S')" "$ordinal" "$total" "$name"
     tail -n 20 "$stderr_log" >&2 || true
     return 1
@@ -323,8 +316,7 @@ for idx in "${!CONFIG_FILES[@]}"; do
   config="${CONFIG_FILES[$idx]}"
   ordinal=$((idx + 1))
   (
-    run_config "$config" "$ordinal" "$CONFIG_TOTAL"
-    status=$?
+    if run_config "$config" "$ordinal" "$CONFIG_TOTAL"; then status=0; else status=$?; fi
     printf '%s\t%d\t%s\n' "$$" "$status" "$config" >>"$STATUS_LOG"
     exit "$status"
   ) &
@@ -355,7 +347,7 @@ while IFS=$'\t' read -r pid status config; do
   fi
 done <"$STATUS_LOG" || true
 
-rm -f "$STATUS_LOG"
+# Retain all process and analysis records.
 
 SUCCESS_RATE=$(awk -v p="$PASSED" -v t="$CONFIG_TOTAL" 'BEGIN { if (t == 0) { print "0.0" } else { printf "%.1f", (p/t)*100 } }')
 
@@ -370,7 +362,7 @@ printf 'Logs captured : %s\n' "$SESSION_LOG_DIR"
 printf 'Finished      : %s\n' "$(date)"
 printf '==============================================\n'
 
-if [[ $FAILED -gt 0 ]]; then
+if [[ $FAILED -gt 0 || $PASSED -ne $CONFIG_TOTAL ]]; then
   printf '\nFailed configurations:\n'
   for cfg in "${FAILED_CONFIGS[@]}"; do
     printf '  - %s\n' "$(basename "$cfg")"
@@ -379,13 +371,35 @@ if [[ $FAILED -gt 0 ]]; then
 fi
 
 printf "\nNote: Simulation outputs follow each config's 'output.folder'.\n"
-if [[ $FAILED -eq 0 ]]; then
+if [[ $FAILED -eq 0 && $PASSED -eq $CONFIG_TOTAL ]]; then
   STATUS="OK"
 else
   STATUS="FAIL"
 fi
 printf 'Generic runner exit status: %s\n' "$STATUS"
 
-if [[ $FAILED -gt 0 ]]; then
+python3 - "$SESSION_LOG_DIR" "$OUTPUT_ROOT" "$CONFIG_TOTAL" "$PASSED" "$ICARION_BIN" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+logs, output = map(Path, sys.argv[1:3])
+expected, passed = map(int, sys.argv[3:5])
+codes = [int(p.read_text()) for p in logs.glob("*.exitcode")]
+analyses = [json.loads(p.read_text()) for p in logs.glob("*.analysis.json")]
+report = dict(expected=expected, attempted=len(codes), executed=codes.count(0),
+              valid_output=sum(r["valid_output"] for r in analyses),
+              analyzed=sum(r["analyzed"] for r in analyses),
+              physically_validated=sum(r["physical_status"] == "PHYSICAL_VALIDATION_PASS" for r in analyses),
+              failed=expected-passed, skipped=0,
+              binary=str(Path(sys.argv[5]).resolve()),
+              binary_sha256=hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest(),
+              complete=expected > 0 and passed == expected,
+              analysis=analyses)
+with (output / "summary.json").open("x") as handle:
+    json.dump(report, handle, indent=2, allow_nan=False)
+PY
+
+if [[ $FAILED -gt 0 || $PASSED -ne $CONFIG_TOTAL ]]; then
   exit 1
 fi

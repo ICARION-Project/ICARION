@@ -1,0 +1,19 @@
+{
+  "fieldsolver": {
+    "path_base": "config",
+    "backend": "fem_tet",
+    "element_order": 2,
+    "geometry": {"source": "file", "path": "results/geometry.json"},
+    "boundaries": [
+      {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+      {"target": "side_walls", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+    ],
+    "outputs": [{
+      "id": "unit_dc", "kind": "cartesian_field_array", "path": "results/field.h5",
+      "grid": {"x_m": [0.25, 0.5, 0.75], "y_m": [0.25, 0.5, 0.75], "z_m": [0.25, 0.5, 0.75]}
+    }],
+    "numerics": {"tolerance": 1e-10, "max_iterations": 10000,
+      "maximum_dofs": 10000, "maximum_matrix_bytes": 100000000}
+  }
+}

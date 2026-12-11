@@ -1,0 +1,88 @@
+{
+  "fieldsolver_geometry_build_version": "1.0.0",
+  "name": "quadrupole_rods_occ",
+  "mesh": {
+    "size_m": 0.0008,
+    "minimum_circle_points": 48,
+    "selector_tolerance_m": 1e-8
+  },
+  "objects": [
+    {
+      "id": "vacuum_box",
+      "type": "box",
+      "min_m": [-0.008, -0.008, 0.0],
+      "max_m": [0.008, 0.008, 0.030]
+    },
+    {
+      "id": "rod_x_pos",
+      "type": "cylinder",
+      "center_m": [0.005, 0.0, 0.0],
+      "z_min_m": -0.001,
+      "z_max_m": 0.031,
+      "radius_m": 0.0015
+    },
+    {
+      "id": "rod_x_neg",
+      "type": "cylinder",
+      "center_m": [-0.005, 0.0, 0.0],
+      "z_min_m": -0.001,
+      "z_max_m": 0.031,
+      "radius_m": 0.0015
+    },
+    {
+      "id": "rod_y_pos",
+      "type": "cylinder",
+      "center_m": [0.0, 0.005, 0.0],
+      "z_min_m": -0.001,
+      "z_max_m": 0.031,
+      "radius_m": 0.0015
+    },
+    {
+      "id": "rod_y_neg",
+      "type": "cylinder",
+      "center_m": [0.0, -0.005, 0.0],
+      "z_min_m": -0.001,
+      "z_max_m": 0.031,
+      "radius_m": 0.0015
+    }
+  ],
+  "operations": [
+    {
+      "id": "vacuum",
+      "type": "difference",
+      "base": "vacuum_box",
+      "tools": ["rod_x_pos", "rod_x_neg", "rod_y_pos", "rod_y_neg"]
+    }
+  ],
+  "physical_groups": [
+    {"id": "rod_x_pos_surface", "object": "vacuum", "bbox_m": [0.0033, -0.0018, -0.0001, 0.0067, 0.0018, 0.0301]},
+    {"id": "rod_x_neg_surface", "object": "vacuum", "bbox_m": [-0.0067, -0.0018, -0.0001, -0.0033, 0.0018, 0.0301]},
+    {"id": "rod_y_pos_surface", "object": "vacuum", "bbox_m": [-0.0018, 0.0033, -0.0001, 0.0018, 0.0067, 0.0301]},
+    {"id": "rod_y_neg_surface", "object": "vacuum", "bbox_m": [-0.0018, -0.0067, -0.0001, 0.0018, -0.0033, 0.0301]},
+    {"id": "box_z_min_surface", "object": "vacuum", "surface": "z_min"},
+    {"id": "box_z_max_surface", "object": "vacuum", "surface": "z_max"},
+    {"id": "box_x_min_surface", "object": "vacuum", "surface": "x_min"},
+    {"id": "box_x_max_surface", "object": "vacuum", "surface": "x_max"},
+    {"id": "box_y_min_surface", "object": "vacuum", "surface": "y_min"},
+    {"id": "box_y_max_surface", "object": "vacuum", "surface": "y_max"},
+    {"id": "vacuum_volume", "dimension": 3, "object": "vacuum"}
+  ],
+  "electrodes": [
+    {"id": "x_rod_positive", "physical_group": "rod_x_pos_surface"},
+    {"id": "x_rod_negative", "physical_group": "rod_x_neg_surface"},
+    {"id": "y_rod_positive", "physical_group": "rod_y_pos_surface"},
+    {"id": "y_rod_negative", "physical_group": "rod_y_neg_surface"},
+    {"id": "box_z_min", "physical_group": "box_z_min_surface"},
+    {"id": "box_z_max", "physical_group": "box_z_max_surface"},
+    {"id": "box_x_min", "physical_group": "box_x_min_surface"},
+    {"id": "box_x_max", "physical_group": "box_x_max_surface"},
+    {"id": "box_y_min", "physical_group": "box_y_min_surface"},
+    {"id": "box_y_max", "physical_group": "box_y_max_surface"}
+  ],
+  "boundary_groups": [
+    {
+      "id": "box_walls",
+      "members": ["box_z_min", "box_z_max", "box_x_min", "box_x_max", "box_y_min", "box_y_max"]
+    }
+  ]
+}

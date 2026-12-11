@@ -59,12 +59,12 @@ namespace ICARION::physics {
  * the collision model specified in PhysicsConfig.
  * 
  * **Returns nullptr for:**
- * - NoCollisions (no collision handling needed)
- * - Friction, Langevin, HSD (use DampingForce instead)
+ * - NoCollisions without OU (no collision handling needed)
+ * - Friction without OU (use DampingForce instead)
  * 
  * **Validation:**
  * - GR-HSS requires geometry_map (throws if nullptr)
- * - gamma_for_ou must be >= 0
+ * - Production OU requires Friction and a zero fixed-rate override
  */
 class CollisionHandlerFactory {
 public:
@@ -73,13 +73,13 @@ public:
      * 
      * @param config Physics configuration (SSOT reference)
      * @param geometry_map Molecular geometry map (required for GR-HSS, optional otherwise)
-    * @param gamma_for_ou Fixed damping coefficient for OU thermalization.
+    * @param gamma_for_ou Legacy fixed-rate argument; production Friction OU requires zero and resolves a local rate.
      * @param enable_logging Enable collision logging (default: false)
      * 
      * @return Unique pointer to handler, or nullptr for deterministic/no-collision models
      * 
      * @throws std::invalid_argument if GR-HSS requested but geometry_map is nullptr
-    * @throws std::invalid_argument if gamma_for_ou < 0
+    * @throws std::invalid_argument if a fixed-rate override or unsupported OU combination is requested
      */
     static std::unique_ptr<ICollisionHandler> create(
         const config::PhysicsConfig& config,

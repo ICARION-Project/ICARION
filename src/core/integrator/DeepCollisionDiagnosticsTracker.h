@@ -80,6 +80,9 @@ private:
     std::vector<double> event_v_rel_before_ms_;
     std::vector<double> event_sigma_event_m2_;
     std::vector<double> event_sigma_mt_m2_;
+    std::vector<double> event_x_m_;
+    std::vector<double> event_y_m_;
+    std::vector<double> event_z_m_;
     std::vector<double> event_radius_m_;
     std::vector<double> event_vr_before_ms_;
     std::vector<uint8_t> event_ejected_flag_;

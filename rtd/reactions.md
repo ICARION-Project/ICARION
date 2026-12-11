@@ -227,6 +227,68 @@ equilibrium.
 
 ---
 
+
+## Rate laws and units
+
+For bath temperature T, the supported coefficients are
+
+```text
+Constant:           k(T) = A
+Arrhenius:          k(T) = A exp(-Ea/(kB*T))
+ModifiedArrhenius:  k(T) = A (T/Tref)^b exp(-Ea/(kB*T)).
+```
+
+`rate_constant` supplies A, `temperature_exponent` supplies b and
+`reference_temperature_K` supplies Tref (default 300 K). The default rate model
+is `Constant`; activation energy defaults to zero and is supplied in eV.
+The implemented Arrhenius exponential is set to zero below an exponent of -50.
+These rates use gas temperature, not instantaneous ion kinetic energy or a
+collision-by-collision reaction cross section.
+
+Concentration terms give
+`k_eff = k(T) * product_j n_j^a_j` in s⁻¹. Each exponent is 0, 1 or 2. If their
+sum is a, the coefficient has units m^(3a)/s: s⁻¹ with no concentration terms,
+m³/s with one factor of density, and m⁶/s with two. Concentrations use m⁻³.
+An explicit nonnegative concentration takes precedence; zero disables that
+contribution. The sentinel -1 (also the omitted default) requests the configured
+bath concentration. Named partners use reaction-active mixture components or the
+matching pure gas; an unavailable named concentration is zero. `M` and `neutral`
+use total domain number density. Other negative concentrations are rejected.
+
+## Numerical event timing and particle state
+
+For competing channels with effective rates k_i, ICARION calculates
+`k_total = sum_i k_i`, accepts an event with `1-exp(-k_total*h)`, then selects
+channel i with weight `k_i/k_total`. It permits at most one reaction per ion per
+accepted trajectory interval h. This is a finite-step bath-kinetics model;
+it does not locate a reaction time within the interval. Nonfinite or negative
+computed channel rates are warned about and clamped to zero.
+
+The CPU sequence is deterministic propagation, collision updates, reaction
+update, then finalization of domain membership and time. The reaction uses the
+step's selected domain bath and the ion's accepted elapsed interval. Collision
+subcycles do not subcycle reactions. Consecutive reactions and return conversions
+can occur in later trajectory steps; they are not resolved as multiple events
+within one update. Reduce the timestep and check population and trajectory
+observables, especially for fast competing channels or domain interfaces.
+
+An event replaces the ion species and reads the product mass, charge, generic
+CCS and mobility from the species database. Position and velocity are retained.
+Kinetic energy can therefore change with product mass without an explicit
+enthalpy or recoil calculation. The model does not resolve reaction potential
+surfaces, neutral depletion, neutral-product trajectories, multiple charged
+fragments or energy partitioning. Product IDs must exist in the database and
+in the prepared species pool.
+
+Reactions may be combined with the configured gas model, or used with
+`NoCollisions` for a population-kinetics example. Absorbing FieldArray and native
+localized-contact modes exclude reactions. Discontinuous square-wave schedules
+also have restrictions; see [Waveform time integration](waveform-time-integration.md).
+The CPU stochastic handler defines the behavior described here. GPU builds
+include a separate optional batch reaction implementation and CPU fallback;
+hardware parity and equilibrium-linked behavior must not be inferred from
+CPU tests. See [GPU builds](installation.md#optional-gpu-build).
+
 ## Temperature-dependent rates
 
 The reaction database supports constant, Arrhenius, and modified Arrhenius forms.
@@ -338,6 +400,21 @@ chemical population ratios only; they do not implement microscopic detailed
 balance in full phase space, reaction enthalpy release, neutral recoil, or
 product energy partitioning.
 
+For the supported association convention, with explicit neutral partners X_j,
+
+```text
+Kp(T) = exp[-(delta_r_H-T*delta_r_S)/(R*T)],
+p_j = n_j*kB*T,                 p0 = 1e5 Pa,
+k_reverse_eff = k_forward_eff / [Kp * product_j (p_j/p0)^a_j].
+```
+
+The third-body placeholder `M` is omitted from the pressure product. The loader
+rejects generic `neutral` for equilibrium linkage. Use named partners when they
+enter the thermodynamic balance. Invalid equilibrium ratios disable the reverse
+rate with a warning; zero or absent partner concentrations need special care.
+The linkage enforces the stated population convention, not a general chemical
+mechanism with arbitrary neutral stoichiometry.
+
 The SI fields above are the preferred form. Legacy `delta_r_H_kcalmol` and
 `delta_r_S_cal_molK` keys are still accepted and converted by the loader, but
 new reaction databases should use SI units.
@@ -375,7 +452,7 @@ For the example above, channel A should occur about twice as often as channel B,
 
 ---
 
-## Validation checklist for reaction configs
+## Checking reaction configurations
 
 Before running a large reaction simulation:
 
@@ -398,3 +475,47 @@ Before running a large reaction simulation:
 | Reaction too fast | `rate_constant` entered in wrong units, or concentration too high. |
 | Reaction too slow | Missing concentration term or wrong order. |
 | Product has wrong transport behavior | Product species lacks CCS/mobility values. |
+
+
+## Collision-inactive reaction reservoirs
+
+Use a mixture component with both flags explicitly set:
+`participates_in_collisions=false`, `participates_in_reactions=true`.
+Its mole fraction and the configured **total** pressure (including reservoir
+partial pressures) define `n_i = x_i*P_total/(k_B*T)`. Fractions in reservoir mixtures
+must sum to one within floating-point roundoff. The reservoir must be a known
+neutral species used by the loaded concentration-dependent mechanism; a second
+explicit concentration in that reaction term is rejected. An enabled reaction
+mechanism is required. No collision mass, radius or helium substitute is assigned.
+
+The existing `examples/reactions/reaction_demo.json` uses 199.8 Pa of collision-active
+He and 0.2 Pa of Pentanal at 300 K. The Pentanal concentration enters chemistry, while
+only He enters ion-neutral sampling and the Friction/OU collision-bath density.
+Chemical `M`/`neutral` placeholders still use total number density. Reservoirs are
+prescribed baths, not dynamically depleted neutral ensembles. The full contract
+and HDF5 fields are described in [the configuration guide](../docs/CONFIG_GUIDE.md), “Pure reaction reservoirs
+and pressure accounting”.
+
+
+## Output and reaction statistics
+
+Trajectory output stores sampled species indices and the species pool, so saved
+states can be used to estimate conversion and population histories. The saved
+interval can miss a conversion and subsequent return between samples. Initial
+ion metadata alone do not describe the evolving composition.
+`/metadata/reactions` contains the retained reaction definitions; embedded input
+files and hashes support reproducibility. These records are not a complete list
+of reaction events or their individual times. See [Output files](output-files.md)
+and [Analysis](analysis.md).
+
+CPU reaction and failed-lookup counters accumulate correctly in serial and
+OpenMP execution. The correction preserves reaction probabilities, random-number
+consumption and particle-state updates. Reaction counters include reactions processed by the CPU handler, including CPU
+fallback calls, but do not include reactions processed by the CUDA batch
+implementation. GPU hardware qualification and CPU/GPU equivalence are not implied. Sampled species populations remain subject
+to the output interval and stochastic sampling error; aggregate counters do not
+supply a complete history of individual reaction events.
+
+Rate-law and loader tests verify specified algorithms and input contracts.
+Application-specific chemical rates, transport coupling and numerical convergence
+still require validation. Full acceptance of the corrected v1.2 source is pending.

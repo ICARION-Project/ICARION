@@ -1,0 +1,21 @@
+{
+  "fieldsolver_geometry_build_version": "1.0.0",
+  "name": "spherical_capacitor",
+  "mesh": {"size_m": 0.004, "selector_tolerance_m": 1e-8},
+  "objects": [
+    {"id": "outer", "type": "sphere", "center_m": [0, 0, 0], "radius_m": 0.02},
+    {"id": "inner", "type": "sphere", "center_m": [0, 0, 0], "radius_m": 0.01}
+  ],
+  "operations": [
+    {"id": "vacuum", "type": "difference", "base": "outer", "tools": ["inner"]}
+  ],
+  "physical_groups": [
+    {"id": "inner_surface", "object": "vacuum", "surface": "r_min", "physical_tag": 1},
+    {"id": "outer_surface", "object": "vacuum", "surface": "r_max", "physical_tag": 2},
+    {"id": "vacuum_volume", "dimension": 3, "object": "vacuum", "physical_tag": 1}
+  ],
+  "electrodes": [
+    {"id": "inner", "physical_group": "inner_surface"},
+    {"id": "outer", "physical_group": "outer_surface"}
+  ]
+}

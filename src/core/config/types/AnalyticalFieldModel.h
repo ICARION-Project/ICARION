@@ -10,7 +10,7 @@
 namespace ICARION::config {
 
 /**
- * @brief Analytical electric field model mirroring ElectricFieldForce formulas.
+ * @brief Analytical electric field model used by ElectricFieldForce.
  *
  * Evaluates instrument-specific analytical fields based on DomainConfig
  * (IMS, LQIT, TOF, FTICR, Orbitrap, QuadrupoleRF).
@@ -26,8 +26,8 @@ private:
 
     Vec3 compute_lqit_field(const Vec3& pos, double t) const;
     Vec3 compute_ims_field(const Vec3& pos, double t) const;
-    Vec3 compute_tof_field(const Vec3& pos) const;
-    Vec3 compute_fticr_field(const Vec3& pos) const;
+    Vec3 compute_tof_field(const Vec3& pos, double t) const;
+    Vec3 compute_fticr_field(const Vec3& pos, double t) const;
     Vec3 compute_orbitrap_field(const Vec3& pos, double t) const;
     Vec3 compute_quadrupole_rf_field(const Vec3& pos, double t) const;
 };

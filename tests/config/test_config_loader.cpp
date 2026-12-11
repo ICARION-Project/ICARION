@@ -403,6 +403,69 @@ TEST_CASE("ConfigLoader parses TIMS instrument, field program, and axial flow", 
     std::filesystem::remove(path);
 }
 
+TEST_CASE("ConfigLoader parses TWIMS instrument and field-array terms", "[config][loader][twims]") {
+    std::string config = R"({
+        "simulation": {
+            "dt_s": 1e-8,
+            "total_time_s": 1e-6,
+            "integrator": "RK4",
+            "write_interval": 10
+        },
+        "physics": {
+            "collision_model": "HSS"
+        },
+        "output": {
+            "folder": "./output",
+            "trajectory_file": "twims_loader_test.h5"
+        },
+        "ions": {
+            "species": [{
+                "id": "H3O+",
+                "count": 1,
+                "position": {"type": "point", "center": [0.0, 0.0, 0.01]},
+                "velocity": {"type": "thermal", "temperature_K": 300.0}
+            }]
+        },
+        "domains": [{
+            "name": "twims_domain",
+            "instrument": "TWIMS",
+            "geometry": {
+                "origin_m": [0.0, 0.0, 0.0],
+                "length_m": 0.02,
+                "radius_m": 0.005
+            },
+            "environment": {
+                "pressure_Pa": 310.0,
+                "temperature_K": 300.0,
+                "gas_species": "N2"
+            },
+            "fields": {
+                "field_array_terms": [{
+                    "file": "twims_unit.h5",
+                    "scale_type": "TWIMS",
+                    "twims_amplitude_V": 25.0,
+                    "twims_frequency_Hz": 30000.0,
+                    "twims_wavelength_m": 0.01
+                }]
+            }
+        }]
+    })";
+
+    std::string path = create_temp_config(config, "_twims_loader");
+    auto cfg = ConfigLoader::load(path);
+
+    REQUIRE(cfg.domains.size() == 1);
+    const auto& domain = cfg.domains[0];
+    REQUIRE(domain.instrument == Instrument::TWIMS);
+    REQUIRE(domain.fields.field_array_terms.size() == 1);
+    CHECK(domain.fields.field_array_terms[0].kind == FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS);
+    CHECK(domain.fields.field_array_terms[0].twims_amplitude_V == Approx(25.0));
+    CHECK(domain.fields.field_array_terms[0].twims_frequency_Hz == Approx(30000.0));
+    CHECK(domain.fields.field_array_terms[0].twims_wavelength_m == Approx(0.01));
+
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("ConfigLoader loads LQIT two-axis dipolar AC excitation", "[config][loader][lqit][ac]") {
     std::string config = make_lqit_config_with_fields(R"({
         "RF": {
@@ -775,13 +838,15 @@ TEST_CASE("ConfigLoader handles file not found", "[config][loader]") {
 }
 
 TEST_CASE("ConfigLoader requires dt_s and total_time_s", "[config][loader][validation]") {
+    // Use a supported model so an unrelated model rejection cannot hide a
+    // regression in the required simulation-time checks.
     // Missing dt_s
     std::string config_no_dt = R"({
         "simulation": {
             "total_time_s": 1e-3
         },
         "physics": {
-            "collision_model": "HSD"
+            "collision_model": "NoCollisions"
         },
         "output": {
             "folder": "./output",
@@ -806,7 +871,7 @@ TEST_CASE("ConfigLoader requires dt_s and total_time_s", "[config][loader][valid
             "dt_s": 1e-9
         },
         "physics": {
-            "collision_model": "HSD"
+            "collision_model": "NoCollisions"
         },
         "output": {
             "folder": "./output",

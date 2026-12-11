@@ -29,7 +29,7 @@ struct CLIOptions {
     
     // === Logging options ===
     std::string log_level{"INFO"};        ///< Log level: DEBUG, INFO, WARN, ERROR
-    std::optional<std::string> log_file;  ///< Log to file instead of console
+    std::optional<std::string> log_file;  ///< Add rotating file logging alongside console
     std::string log_format{"text"};       ///< Log format: text or json
     bool verbose{false};                  ///< Verbose mode (alias for --log-level DEBUG)
     

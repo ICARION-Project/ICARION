@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "study": "independent scikit-fem P1/P2 tetrahedral feasibility",
+  "limits": {
+    "affine_phi_max_abs_error_V": 1e-10,
+    "affine_field_max_abs_error_V_per_m": 1e-9,
+    "minimum_E_rel_L2_improvement_fraction": 0.40,
+    "minimum_improved_azimuthal_metric_count": 2,
+    "maximum_degradation_ratio": 1.10,
+    "asymmetry_retention_ratio_min": 0.90,
+    "asymmetry_retention_ratio_max": 1.10,
+    "path_work_max_abs_V": 1e-8,
+    "closed_loop_max_abs_V": 1e-8,
+    "practical_P2_dof_limit": 300000,
+    "target_phi_nLinf": 0.005,
+    "target_E_rel_L2": 0.015
+  }
+}

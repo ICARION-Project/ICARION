@@ -1,0 +1,99 @@
+{
+  "title": "Einzel lens: reference",
+  "path_base": "config",
+  "fieldsolver_preprocessing": {
+    "solves": [
+      {
+        "config": "fieldsolver_reference.json"
+      }
+    ]
+  },
+  "simulation": {
+    "total_time_s": 0.000001,
+    "dt_s": 1e-9,
+    "write_interval": 2,
+    "integrator": "RK4",
+    "enable_gpu": false,
+    "enable_openmp": false,
+    "rng_seed": 42
+  },
+  "physics": {
+    "collision_model": "NoCollisions",
+    "enable_reactions": false,
+    "enable_space_charge": false
+  },
+  "output": {
+    "folder": "results/reference",
+    "trajectory_file": "trajectories.h5",
+    "trajectory_mode": "full",
+    "print_progress": false
+  },
+  "species_database": "../../../data/species_database_v1.json",
+  "ions": {
+    "species": [
+      {
+        "id": "H3O+",
+        "count": 256,
+        "position": {
+          "type": "uniform_cylinder",
+          "center": [
+            0,
+            0,
+            0.002
+          ],
+          "radius": 0.00075,
+          "length": 0.00002
+        },
+        "velocity": {
+          "type": "kinetic",
+          "energy_eV": 150,
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "spread_angle_deg": 0.25
+        }
+      }
+    ]
+  },
+  "domains": [
+    {
+      "name": "beam_transport",
+      "instrument": "IMS",
+      "geometry": {
+        "origin_m": [
+          0,
+          0,
+          0.001
+        ],
+        "length_m": 0.028,
+        "radius_m": 0.003
+      },
+      "boundary": {
+        "type": "Absorption"
+      },
+      "env": {
+        "temperature_K": 300,
+        "pressure_Pa": 1,
+        "gas_species": "N2",
+        "gas_velocity_m_s": [
+          0,
+          0,
+          0
+        ]
+      },
+      "fields": {
+        "field_array_terms": [
+          {
+            "file": "results/reference/field.h5",
+            "scale_type": "Constant",
+            "constant_V": 1,
+            "field_evaluation_method": "stored_field",
+            "outside_grid_policy": "error"
+          }
+        ]
+      }
+    }
+  ]
+}

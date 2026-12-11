@@ -469,8 +469,9 @@ bool GrHssCollisionHandler::handle_collision(
                 break;
             }
         }
-        if (idx >= env.gas_mixture.size()) {
-            idx = env.gas_mixture.size() - 1;
+        if (idx >= env.gas_mixture.size() || k_values[idx] <= 0.0 ||
+            !env.gas_mixture[idx].participates_in_collisions) {
+            throw std::runtime_error("Mixture collision selection has no active component; refusing reservoir fallback");
         }
 
         const auto& comp = env.gas_mixture[idx];

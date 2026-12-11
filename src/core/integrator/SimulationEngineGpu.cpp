@@ -26,8 +26,8 @@ void SimulationEngine::initialize_gpu(bool enable_gpu) {
     }
 
     output_manager_->log_progress(
-        std::string("GPU: Disabled for v") + ICARION_VERSION +
-        " (experimental path remains built but not used). Running CPU-only.");
+        "GPU: Legacy engine-owned initialization is disabled; independently selected "
+        "GPU wrappers retain their own dispatch and CPU fallback rules.");
     return;
 
     output_manager_->log_progress("GPU: Experimental path (E/B-only). Space-charge, damping, magnetic forces, and multi-domain batches are NOT supported; falling back to CPU in those cases.");

@@ -24,7 +24,8 @@
 #include "core/utils/Profiler.h"
 #include "utils/cli_parser.h"
 #include "main/setup/PhysicsSetup.h"
-#include <nlohmann/json.hpp>
+#include "main/setup/FieldSolverPreprocessor.h"
+#include <json/json.h>
 
 /**
  * @file main.cpp
@@ -48,121 +49,11 @@
 // ------------------------------------------------------------------------
 // Helpers
 // ------------------------------------------------------------------------
-static bool parse_bool_cli(const std::string& value) {
-    std::string lower = value;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-    return (lower == "true" || lower == "1" || lower == "yes" || lower == "on");
-}
-
-static void apply_override_to_json(nlohmann::json& j, const std::string& key, const std::string& value) {
-    try {
-        if (key == "simulation.dt_s" || key == "simulation.timestep") {
-            j["simulation"]["dt_s"] = std::stod(value);
-        } else if (key == "simulation.total_time_s" || key == "simulation.total_time") {
-            j["simulation"]["total_time_s"] = std::stod(value);
-        } else if (key == "simulation.write_interval") {
-            j["simulation"]["write_interval"] = std::stoi(value);
-        } else if (key == "simulation.rng_seed" || key == "simulation.seed") {
-            j["simulation"]["rng_seed"] = std::stoul(value);
-        } else if (key == "simulation.integrator") {
-            j["simulation"]["integrator"] = value;
-        } else if (key == "simulation.enable_gpu") {
-            j["simulation"]["enable_gpu"] = parse_bool_cli(value);
-        } else if (key == "simulation.enable_openmp") {
-            j["simulation"]["enable_openmp"] = parse_bool_cli(value);
-        }
-        else if (key == "physics.collision_model") {
-            j["physics"]["collision_model"] = value;
-        } else if (key == "physics.enable_reactions") {
-            j["physics"]["enable_reactions"] = parse_bool_cli(value);
-        } else if (key == "physics.enable_space_charge") {
-            j["physics"]["enable_space_charge"] = parse_bool_cli(value);
-        } else if (key == "physics.enable_space_charge_gpu") {
-            j["physics"]["enable_space_charge_gpu"] = parse_bool_cli(value);
-        } else if (key == "physics.space_charge_model") {
-            j["physics"]["space_charge_model"] = value;
-        } else if (key == "physics.enable_ou_thermalization") {
-            j["physics"]["enable_ou_thermalization"] = parse_bool_cli(value);
-        } else if (key == "physics.collision_multi_event_mode") {
-            j["physics"]["collision_multi_event_mode"] = parse_bool_cli(value);
-        } else if (key == "physics.collision_max_events_per_step") {
-            j["physics"]["collision_max_events_per_step"] = std::stoi(value);
-        } else if (key == "physics.collision_subcycles_per_step") {
-            j["physics"]["collision_subcycles_per_step"] = std::stoi(value);
-        } else if (key == "physics.ipm_orientation_mode") {
-            j["physics"]["ipm_orientation_mode"] = value;
-        } else if (key == "physics.ipm_fixed_orientation_index") {
-            j["physics"]["ipm_fixed_orientation_index"] = std::stoi(value);
-        } else if (key == "physics.ipm_vrel_log_prefix") {
-            j["physics"]["ipm_vrel_log_prefix"] = value;
-        } else if (key == "physics.ipm_momentum_log_prefix") {
-            j["physics"]["ipm_momentum_log_prefix"] = value;
-        }
-        else if (key == "output.folder") {
-            j["output"]["folder"] = value;
-        } else if (key == "output.trajectory_file" || key == "output.file") {
-            j["output"]["trajectory_file"] = value;
-        } else if (key == "output.trajectory_mode") {
-            j["output"]["trajectory_mode"] = value;
-        } else if (key == "output.print_progress") {
-            j["output"]["print_progress"] = parse_bool_cli(value);
-        } else if (key == "output.buffer_byte_cap") {
-            j["output"]["buffer_byte_cap"] = std::stoull(value);
-        }
-        else if (key == "species_database" || key == "database.species") {
-            j["species_database"] = value;
-        } else if (key == "reaction_database" || key == "database.reactions") {
-            j["reaction_database"] = value;
-        } else {
-            // Unknown override key -> ignore for snapshot
-        }
-    } catch (const std::exception& e) {
-        ICARION::log::Logger::main()->warn("Config snapshot override skipped for {}: {}", key, e.what());
-    }
-}
-
 static std::string write_config_snapshot(
-    const std::string& config_path,
-    const ICARION::config::FullConfig& config,
-    const ICARION::cli::CLIOptions& opts
+    const Json::Value& snapshot,
+    const ICARION::config::FullConfig& config
 ) {
-    // Snapshot is based on the original JSON plus CLI overrides (no derived/finalized fields).
-    // Read original JSON
-    nlohmann::json j;
-    try {
-        std::ifstream in(config_path);
-        if (!in) {
-            ICARION::log::Logger::main()->warn("Config snapshot skipped: cannot read {}", config_path);
-            return {};
-        }
-        in >> j;
-    } catch (const std::exception& e) {
-        ICARION::log::Logger::main()->warn("Config snapshot skipped: failed to parse {} ({})", config_path, e.what());
-        return {};
-    }
-    
-    // Apply CLI overrides (same keys as ConfigOverride)
-    for (const auto& [key, value] : opts.overrides) {
-        apply_override_to_json(j, key, value);
-    }
-    
-    // Apply direct CLI flags (not in overrides map)
-    if (opts.output_file.has_value()) {
-        j["output"]["trajectory_file"] = opts.output_file.value();
-    }
-    if (opts.output_dir.has_value()) {
-        j["output"]["folder"] = opts.output_dir.value();
-    }
-    if (opts.buffer_byte_cap.has_value()) {
-        j["output"]["buffer_byte_cap"] = opts.buffer_byte_cap.value();
-    }
-    if (opts.seed.has_value()) {
-        j["simulation"]["rng_seed"] = opts.seed.value();
-    }
-    if (opts.no_reactions) {
-        j["physics"]["enable_reactions"] = false;
-    }
-    
+    // Original input plus applied selections/overrides; not a full runtime serialization.
     // Snapshot path: same folder as output, base of trajectory file + ".config.json"
     std::filesystem::path out_dir = config.output.folder;
     std::filesystem::path traj_file = config.output.trajectory_file;
@@ -174,7 +65,9 @@ static std::string write_config_snapshot(
     std::filesystem::path snapshot_path = out_dir / (base + ".config.json");
     
     try {
-        std::string content = j.dump(2);
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "  ";
+        std::string content = Json::writeString(builder, snapshot);
         std::ofstream out(snapshot_path);
         out << content;
         out.close();
@@ -287,7 +180,7 @@ int main(int argc, char* argv[]) {
             log::Logger::main()->info("Config file: {}", opts.config_file);
             
             try {
-                auto config = config::ConfigLoader::load(opts.config_file);
+                auto config = config::ConfigLoader::load(opts.config_file, opts.overrides);
                 auto validation = config.validate();
                 
                 log::Logger::main()->info("--- Validation Results ---");
@@ -328,31 +221,40 @@ int main(int argc, char* argv[]) {
         log::Logger::main()->info("Loading configuration: {}", opts.config_file);
         
         config::FullConfig config;
+        Json::Value config_snapshot;
         {
             PROFILE_SCOPE("Config Loading");
-            config = config::ConfigLoader::load(opts.config_file);
+            config = config::ConfigLoader::load(opts.config_file, opts.overrides, &config_snapshot);
         }
         
         // === Apply CLI overrides ===
         if (!opts.overrides.empty()) {
             log::Logger::main()->info("Applying {} CLI overrides", opts.overrides.size());
-            config::ConfigOverride::apply(config, opts.overrides);
+            config::ConfigOverride::apply(config, opts.overrides, &config_snapshot);
             config.finalize_all();
         }
         
         if (opts.output_file.has_value()) {
             log::Logger::main()->info("Output file override: {}", opts.output_file.value());
             config.output.trajectory_file = opts.output_file.value();
+            config_snapshot["output"]["trajectory_file"] = config.output.trajectory_file;
         }
         
         if (opts.output_dir.has_value()) {
             log::Logger::main()->info("Output directory override: {}", opts.output_dir.value());
             config.output.folder = opts.output_dir.value();
+            config_snapshot["output"]["folder"] = config.output.folder;
         }
         
+        if (opts.buffer_byte_cap.has_value()) {
+            config.output.buffer_byte_cap = static_cast<size_t>(*opts.buffer_byte_cap);
+            config_snapshot["output"]["buffer_byte_cap"] = Json::UInt64(config.output.buffer_byte_cap);
+        }
+
         if (opts.seed.has_value()) {
             log::Logger::main()->info("RNG seed override: {}", opts.seed.value());
             config.simulation.rng_seed = opts.seed.value();
+            config_snapshot["simulation"]["rng_seed"] = config.simulation.rng_seed;
         }
         if (opts.note.has_value() || opts.note_file.has_value()) {
             if (config.user_annotation.present) {
@@ -366,6 +268,7 @@ int main(int argc, char* argv[]) {
         if (opts.no_reactions) {
             log::Logger::main()->info("Disabling reactions (--no-reactions)");
             config.physics.enable_reactions = false;
+            config_snapshot["physics"]["enable_reactions"] = config.physics.enable_reactions;
         }
         
         // === Validate configuration ===
@@ -404,9 +307,15 @@ int main(int argc, char* argv[]) {
             log::Logger::main()->info("Dry-run mode: Configuration valid. Exiting.");
             return 0;
         }
+
+        // Optional pre-solve stage writes normal FieldArray files consumed below.
+        {
+            PROFILE_SCOPE("FieldSolver Preprocessing");
+            setup::FieldSolverPreprocessor::run(config.fieldsolver_preprocessing);
+        }
         
         // === Persist effective config snapshot (after overrides) ===
-        config.resolved_config_json = write_config_snapshot(opts.config_file, config, opts);
+        config.resolved_config_json = write_config_snapshot(config_snapshot, config);
         
         // === 4. Initialize ions ===
         size_t total_ion_count = 0;
@@ -487,6 +396,15 @@ int main(int argc, char* argv[]) {
         log::Logger::main()->info("Active ions:  {}/{}", active_count, final_ensemble.size());
         log::Logger::main()->info("Output file:  {}", config.output.trajectory_file);
         log::Logger::main()->info("===========================");
+
+        // Machine-readable diagnostics use the engine's actual runtime counters,
+        // independently of progress logging. Do not infer events from configuration.
+        std::cout << "ICARION_RESULT collision_events=" << engine.collision_events_total()
+                  << " collision_substeps=" << engine.collision_substep_attempts_total()
+                  << " collision_multi_event_mode="
+                  << (config.physics.collision_multi_event_mode ? "true" : "false")
+                  << " collision_monitor_complete="
+                  << (engine.collision_monitor_complete() ? "true" : "false") << '\n';
         
         // Print profiling summary if enabled
         if (opts.benchmark || opts.profile) {

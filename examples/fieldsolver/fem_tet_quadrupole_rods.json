@@ -1,0 +1,38 @@
+{
+  "fieldsolver": {
+    "backend": "fem_tet",
+    "geometry": {
+      "source": "file",
+      "path": "../../tmp/fieldsolver_geometry_build/quadrupole_rods.geometry.json"
+    },
+    "boundaries": [
+      {"target": "x_rod_positive", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "x_rod_negative", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "y_rod_positive", "type": "dirichlet", "potential_V": -100.0},
+      {"target": "y_rod_negative", "type": "dirichlet", "potential_V": -100.0},
+      {"target": "box_walls", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/fem_tet_quadrupole_rods.h5",
+        "grid": {
+          "x_min_m": -0.003,
+          "x_max_m": 0.003,
+          "nx": 25,
+          "y_min_m": -0.003,
+          "y_max_m": 0.003,
+          "ny": 25,
+          "z_min_m": 0.003,
+          "z_max_m": 0.027,
+          "nz": 25
+        }
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-9,
+      "max_iterations": 20000
+    }
+  }
+}

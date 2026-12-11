@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Analyze FT-ICR cyclotron frequencies
 
@@ -8,13 +11,13 @@ Validates:
 Measures cyclotron frequency from XY trajectory using FFT.
 """
 
-import h5py
-import numpy as np
-import matplotlib.pyplot as plt
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
 from scipy import fft
-from scipy.signal import find_peaks
 
 # Allow importing shared helpers (species IDs, embedded inputs)
 COMMON_DIR = Path(__file__).resolve().parents[2] / "common"
@@ -176,11 +179,13 @@ def measure_cyclotron_frequency(trajectory_file, species_id=None, expected_freq=
         
         return f_c, r_mean, T_c, freqs_pos, psd_pos
 
-def analyze_fticr_results(results_dir, b_field_T):
+def analyze_fticr_results(results_dir, b_field_T, output_dir):
     """
     Analyze FT-ICR results: measure cyclotron frequencies and validate scaling.
     """
     results_dir = Path(results_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
     
     print("\n" + "="*80)
     print("FT-ICR Cyclotron Frequency Analysis")
@@ -369,7 +374,7 @@ def analyze_fticr_results(results_dir, b_field_T):
     plt.tight_layout()
     
     # Save plot
-    plot_file = results_dir / f'fticr_validation_B{b_field_T:.1f}T.png'
+    plot_file = output_dir / f'fticr_validation_B{b_field_T:.1f}T.png'
     plt.savefig(plot_file, dpi=150, bbox_inches='tight')
     print(f"📊 Saved plot: {plot_file}")
     
@@ -399,14 +404,14 @@ def analyze_fticr_results(results_dir, b_field_T):
     print("="*80 + "\n")
 
 if __name__ == "__main__":
-    import sys
-    
-    if len(sys.argv) > 1:
-        results_dir = Path(sys.argv[1])
-    else:
-        results_dir = Path("../results/v1.0.0_test/instruments/fticr")
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('results_dir', type=Path)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    args = parser.parse_args()
+    results_dir = args.results_dir
     
     # Magnetic field from configs
     b_field_T = 7.0
     
-    analyze_fticr_results(results_dir, b_field_T)
+    analyze_fticr_results(results_dir, b_field_T, args.output_dir)

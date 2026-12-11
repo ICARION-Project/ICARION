@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "core/integrator/SimulationEngine.h"
 #include "core/integrator/strategies/RK45Strategy.h"
+#include "core/integrator/strategies/RK4Strategy.h"
 #include "core/physics/forces/ForceRegistry.h"
 #include "core/physics/reactions/NoReactionHandler.h"
 #include "core/physics/spacecharge/ISpaceChargeModel.h"
@@ -21,16 +22,24 @@ using Catch::Matchers::WithinRel;
 namespace {
 
 struct EnvGuard {
+    static void set(const char* key, const char* value) {
+#ifdef _WIN32
+        _putenv_s(key, value ? value : "");
+#else
+        if (value) setenv(key, value, 1);
+        else unsetenv(key);
+#endif
+    }
     explicit EnvGuard(const char* key, const char* value) : key_(key) {
         const char* existing = std::getenv(key);
         if (existing) prev_ = existing;
-        setenv(key, value, 1);
+        set(key, value);
     }
     ~EnvGuard() {
         if (prev_) {
-            setenv(key_, prev_->c_str(), 1);
+            set(key_, prev_->c_str());
         } else {
-            unsetenv(key_);
+            set(key_, nullptr);
         }
     }
     const char* key_;
@@ -101,7 +110,7 @@ core::IonState make_ion() {
 } // namespace
 
 TEST_CASE("SimulationEngine adaptive SC: enabled path executes", "[simulation][adaptive_sc]") {
-    unsetenv("ICARION_ADAPTIVE_SC");
+    EnvGuard adaptive_sc_env("ICARION_ADAPTIVE_SC", nullptr);
     auto cfg = make_config();
 
     auto sc_model = std::make_shared<DummySpaceChargeModel>();
@@ -121,6 +130,54 @@ TEST_CASE("SimulationEngine adaptive SC: enabled path executes", "[simulation][a
     REQUIRE(out.size() == 1);
     REQUIRE(out[0].pos.z > ions[0].pos.z);
     REQUIRE(sc_model->updates() > 0); // staged SC rebuilds occurred
+}
+
+TEST_CASE("Space charge permits an initially empty active set before delayed birth", "[simulation][adaptive_sc]") {
+    auto cfg = make_config();
+    cfg.simulation.integrator = "RK4";
+    auto model = std::make_shared<DummySpaceChargeModel>();
+    auto registry = std::make_shared<ForceRegistry>(cfg.domains[0]);
+    registry->set_space_charge_model(model);
+    auto strategy = std::make_shared<RK4Strategy>();
+    auto reactions = std::make_shared<NoReactionHandler>();
+    SimulationEngine engine(cfg, {registry}, strategy, nullptr, reactions);
+    auto ion = make_ion();
+    ion.born = false; ion.active = false; ion.birth_time_s = 1e-9;
+    auto ensemble = core::IonEnsemble::from_legacy({ion});
+    auto result = engine.run(ensemble);
+    CHECK(result.born_data()[0] != 0);
+    CHECK(result.pos_z_data()[0] > ion.pos.z);
+    CHECK(model->updates() > 1);
+}
+
+TEST_CASE("Synchronized SC lands on off-grid births without advancing unborn particles", "[simulation][adaptive_sc]") {
+    for (const auto& method : {std::string("RK4"), std::string("RK45")}) {
+      for (double birth : {0.75e-9, 1e-14}) {
+        auto cfg = make_config();
+        cfg.simulation.integrator = method;
+        auto model = std::make_shared<DummySpaceChargeModel>();
+        auto registry = std::make_shared<ForceRegistry>(cfg.domains[0]);
+        registry->set_space_charge_model(model);
+        std::shared_ptr<IIntegrationStrategy> strategy;
+        if (method == "RK4") strategy = std::make_shared<RK4Strategy>();
+        else strategy = std::make_shared<RK45Strategy>();
+        SimulationEngine engine(cfg, {registry}, strategy, nullptr, std::make_shared<NoReactionHandler>());
+        auto present = make_ion();
+        auto delayed = present;
+        delayed.birth_time_s = birth;
+        delayed.born = false;
+        delayed.active = false;
+        auto ensemble = core::IonEnsemble::from_legacy({present, delayed});
+        const auto result = engine.run(ensemble);
+        CHECK(result.born_data()[1]);
+        CHECK_THAT(result.time(1), WithinRel(cfg.simulation.total_time_s, 1e-12));
+        CHECK_THAT(result.pos_z_data()[1]-delayed.pos.z,
+                   WithinRel(delayed.vel.z*(cfg.simulation.total_time_s-delayed.birth_time_s), 1e-8));
+        CHECK_THAT(result.pos_z_data()[0]-present.pos.z,
+                   WithinRel(present.vel.z*cfg.simulation.total_time_s, 1e-8));
+        CHECK(model->updates() < 200);
+      }
+    }
 }
 
 TEST_CASE("SimulationEngine adaptive SC: env guard disables path", "[simulation][adaptive_sc]") {
@@ -143,7 +200,7 @@ TEST_CASE("SimulationEngine adaptive SC: env guard disables path", "[simulation]
 }
 
 TEST_CASE("SimulationEngine adaptive SC: constant SC field influences trajectory", "[simulation][adaptive_sc]") {
-    unsetenv("ICARION_ADAPTIVE_SC");
+    EnvGuard adaptive_sc_env("ICARION_ADAPTIVE_SC", nullptr);
 
     config::FullConfig cfg;
     cfg.simulation.total_time_s = 1e-6;
@@ -197,7 +254,7 @@ TEST_CASE("SimulationEngine adaptive SC: constant SC field influences trajectory
 }
 
 TEST_CASE("SimulationEngine adaptive SC: reject when accept_at_dt_min disabled", "[simulation][adaptive_sc]") {
-    unsetenv("ICARION_ADAPTIVE_SC");
+    EnvGuard adaptive_sc_env("ICARION_ADAPTIVE_SC", nullptr);
 
     config::FullConfig cfg;
     cfg.simulation.total_time_s = 1e-6;

@@ -4,11 +4,13 @@
 #ifndef ICARION_CONFIG_PHYSICS_CONFIG_H
 #define ICARION_CONFIG_PHYSICS_CONFIG_H
 
+#include "../validation/ValidationResult.h"
 #include "PhysicsEnums.h"
 #include "core/physics/collisions/GrHssVdwParameterSet.h"
-#include "../validation/ValidationResult.h"
-#include <string>
+#include "core/physics/spacecharge/SpaceChargeDefaults.h"
+#include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace ICARION::config {
 
@@ -30,6 +32,10 @@ struct PhysicsConfig {
     bool enable_space_charge_gpu = false;
     SpaceChargeModel space_charge_model_type = SpaceChargeModel::Auto; ///< Canonical. Parsed from JSON "space_charge_model".
     std::string space_charge_model = "auto"; ///< Compatibility mirror — do not dispatch on this.
+    int space_charge_grid_nodes = physics::space_charge_defaults::grid_nodes;
+    double space_charge_relative_tolerance = physics::space_charge_defaults::relative_tolerance;
+    int space_charge_max_iterations = physics::space_charge_defaults::max_iterations;
+    std::string space_charge_fieldsolver_config;
 
     // === Stochastic collision event handling ===
     bool collision_multi_event_mode = false;   ///< If true, enable multi-collision approximation via micro-subcycling inside each dt.
@@ -55,21 +61,54 @@ struct PhysicsConfig {
     /**
      * @brief Validate physics configuration
      */
+    ValidationResult validate_space_charge() const {
+        ValidationResult result;
+        if (space_charge_grid_nodes < 8)
+            result.add_error("space_charge_grid_nodes must be >= 8");
+        if (!std::isfinite(space_charge_relative_tolerance) ||
+            space_charge_relative_tolerance <= 0 || space_charge_relative_tolerance >= 1)
+            result.add_error("space_charge_relative_tolerance must be in (0,1)");
+        if (space_charge_max_iterations < 1)
+            result.add_error("space_charge_max_iterations must be >= 1");
+        if (enable_space_charge && space_charge_model_type == SpaceChargeModel::FemReaction &&
+            space_charge_fieldsolver_config.empty())
+            result.add_error("fem_reaction requires space_charge_fieldsolver_config");
+        if (!space_charge_fieldsolver_config.empty() &&
+            space_charge_model_type != SpaceChargeModel::FemReaction)
+            result.add_error("space_charge_fieldsolver_config requires fem_reaction");
+        if (enable_space_charge &&
+            (enable_space_charge_gpu || space_charge_model_type == SpaceChargeModel::GPU))
+            result.add_error("GPU space charge is experimental and unavailable in the validated "
+                             "Runtime; select a CPU model");
+        return result;
+    }
+
     ValidationResult validate() const {
         ValidationResult result;
-        
+        result.merge(validate_space_charge());
+        if (collision_model == CollisionModel::HSD || collision_model == CollisionModel::Langevin) {
+            result.add_error("HSD/Langevin relaxation law and production damping are not established; "
+                             "these collision models are unsupported, with or without OU.");
+        }
+
         // OU thermalization with stochastic models is incompatible
         if (enable_ou_thermalization && 
             (collision_model == CollisionModel::HSS || 
-             collision_model == CollisionModel::GRHSS)) {
-            result.add_error("enable_ou_thermalization cannot be true when using stochastic collision models (HSS or GR-HSS). "
-                           "OU is only compatible with deterministic damping models (Friction, Langevin, HardSphere).");
+             collision_model == CollisionModel::GRHSS || collision_model == CollisionModel::InteractionPotentialModel)) {
+            result.add_error("enable_ou_thermalization cannot be true when using stochastic collision models (HSS, GR-HSS or InteractionPotentialModel). "
+                           "Production OU is supported only with mobility-based Friction.");
+        }
+        if (enable_ou_thermalization && collision_model != CollisionModel::Friction &&
+            collision_model != CollisionModel::HSS && collision_model != CollisionModel::GRHSS &&
+            collision_model != CollisionModel::InteractionPotentialModel) {
+            result.add_error("OU requires Friction; HSD/Langevin relaxation laws are unestablished "
+                             "and NoCollisions does not define OU thermalization.");
         }
         
         if (force_ou_for_stochastic && 
             (collision_model == CollisionModel::HSS || 
-             collision_model == CollisionModel::GRHSS)) {
-            result.add_error("force_ou_for_stochastic cannot be true when using stochastic collision models (HSS or GR-HSS)");
+             collision_model == CollisionModel::GRHSS || collision_model == CollisionModel::InteractionPotentialModel)) {
+            result.add_error("force_ou_for_stochastic cannot be true when using stochastic collision models (HSS, GR-HSS or InteractionPotentialModel)");
         }
 
         if (collision_model == CollisionModel::InteractionPotentialModel) {

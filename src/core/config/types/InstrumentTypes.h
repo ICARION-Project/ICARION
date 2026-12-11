@@ -15,8 +15,8 @@ namespace instrument {
  * Canonical enumeration used across config/physics/integrator and mirrored
  * by GPU enums (see param/InstrumentEnums.h).
  * Note: SIFDT_MS has been consolidated into IMS (Ion Mobility Spectrometry).
- * TIMS is kept as a distinct instrument type because its field program and
- * gas-flow semantics differ from a simple drift-tube IMS setup.
+ * TIMS and TWIMS are kept as distinct instrument types because their field
+ * programs and validation/defaults differ from a simple drift-tube IMS setup.
  */
 enum class InstrumentType {
     LQIT = 0,              ///< Linear Quadrupole Ion Trap
@@ -27,7 +27,8 @@ enum class InstrumentType {
     FTICR = 5,             ///< Fourier Transform Ion Cyclotron Resonance
     NoFixedInstrument = 6, ///< Generic/custom instrument
     TIMS = 7,              ///< Trapped Ion Mobility Spectrometry
-    UnknownInstrument = 8  ///< Unrecognized instrument type
+    TWIMS = 8,             ///< Traveling-Wave Ion Mobility Spectrometry
+    UnknownInstrument = 9  ///< Unrecognized instrument type
 };
 
 /**
@@ -36,6 +37,7 @@ enum class InstrumentType {
  * Accepts various naming conventions (case-insensitive):
  * - "IMS", "SIFDT-MS", "SIFDT_MS", "SIFDT" → InstrumentType::IMS
  * - "TIMS", "TIMS_TUNNEL" → InstrumentType::TIMS
+ * - "TWIMS", "TRAVELING_WAVE_IMS" → InstrumentType::TWIMS
  * - "LQIT" → InstrumentType::LQIT
  * - "Orbitrap" → InstrumentType::Orbitrap
  * - etc.

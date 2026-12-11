@@ -206,6 +206,7 @@ private:
     
     // GPU buffers
     Vec3* d_ion_positions_ = nullptr;     ///< Device: ion positions [N]
+    std::size_t ion_capacity_ = 0;
     double* d_ion_charges_ = nullptr;     ///< Device: ion charges [N]
     Vec3* d_ion_E_fields_ = nullptr;      ///< Device: output E-fields [N]
     

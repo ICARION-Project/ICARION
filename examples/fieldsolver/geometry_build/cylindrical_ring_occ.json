@@ -1,0 +1,45 @@
+{
+  "fieldsolver_geometry_build_version": "1.0.0",
+  "name": "cylindrical_ring_occ",
+  "mesh": {
+    "size_m": 0.0025,
+    "selector_tolerance_m": 1e-8
+  },
+  "objects": [
+    {
+      "id": "outer",
+      "type": "cylinder",
+      "center_m": [0.0, 0.0, 0.0],
+      "z_min_m": 0.0,
+      "z_max_m": 0.02,
+      "radius_m": 0.01
+    },
+    {
+      "id": "bore",
+      "type": "cylinder",
+      "center_m": [0.0, 0.0, 0.0],
+      "z_min_m": -0.001,
+      "z_max_m": 0.021,
+      "radius_m": 0.004
+    }
+  ],
+  "operations": [
+    {
+      "id": "ring",
+      "type": "difference",
+      "base": "outer",
+      "tools": ["bore"]
+    }
+  ],
+  "physical_groups": [
+    {"id": "ring_z_min", "object": "ring", "surface": "z_min"},
+    {"id": "ring_z_max", "object": "ring", "surface": "z_max"},
+    {"id": "ring_side", "object": "ring", "surface": "side"},
+    {"id": "ring_volume", "dimension": 3, "object": "ring"}
+  ],
+  "electrodes": [
+    {"id": "lower_face", "physical_group": "ring_z_min"},
+    {"id": "upper_face", "physical_group": "ring_z_max"},
+    {"id": "side_faces", "physical_group": "ring_side"}
+  ]
+}

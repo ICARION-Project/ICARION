@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "RK4Strategy.h"
+#include "core/config/types/IFieldModel.h"
 #include "core/physics/forces/ForceContext.h"
 #include "core/types/IonEnsemble.h"
 #include <algorithm>
+#include <atomic>
+#include <exception>
+#include <optional>
 #include <vector>
 
 #ifdef _OPENMP
@@ -83,6 +87,19 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
                        double t,
                        double dt,
                        const physics::ForceRegistry& force_registry) {
+    step_checked(ensemble, ion_idx, t, dt, force_registry, {});
+}
+
+bool RK4Strategy::step_checked(
+    core::IonEnsemble& ensemble, size_t ion_idx, double t, double dt,
+    const physics::ForceRegistry& force_registry, const std::function<bool(const Vec3&)>& supported,
+    const std::function<bool(const Vec3&, const Vec3&)>& segment_supported,
+    std::optional<double> exact_interval_end,
+    const std::function<void(const Vec3&)>& validate_endpoint) {
+    if(!exact_interval_end && force_registry.field_model()) {
+        auto end=force_registry.field_model()->integration_interval_end();
+        if(end && *end==t+dt)exact_interval_end=end;
+    }
     // Get direct array pointers (cache-friendly)
     auto* pos_x = ensemble.pos_x_data();
     auto* pos_y = ensemble.pos_y_data();
@@ -110,15 +127,21 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     ctx.field_model = force_registry.field_model();
     ctx.ion_ensemble = &scratch;
     ctx.ion_index = 0;
+    ctx.trajectory_index = ion_idx;
 
-    auto eval_acc = [&](const Vec3& pos, const Vec3& vel, double t_eval) {
+    const Vec3 accepted_start = ensemble.get_pos(i);
+    auto eval_acc = [&](const Vec3& pos, const Vec3& vel, double t_eval) -> std::optional<Vec3> {
+        if ((supported && !supported(pos)) ||
+            (segment_supported && !segment_supported(accepted_start, pos))) {
+            return std::nullopt;
+        }
         state.pos = pos;
         state.vel = vel;
         write_state_to_scratch(state, temp, gas_density, neutral_mass, scratch);
         Vec3 F = force_registry.compute_total_force(scratch, 0, t_eval, ctx);
         return F * inv_mass;
     };
-    
+
     // =========================================================================
     // STAGE 1: k1 = f(t, y)
     // =========================================================================
@@ -126,7 +149,9 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     Vec3 vel0{vel_x[i], vel_y[i], vel_z[i]};
 
     Vec3 k1_vel = vel0;
-    Vec3 k1_acc = eval_acc(pos0, vel0, t);
+    const auto k1_acc_trial = eval_acc(pos0, vel0, t);
+    if (!k1_acc_trial) return false;
+    const Vec3 k1_acc = *k1_acc_trial;
     
     // =========================================================================
     // STAGE 2: k2 = f(t + dt/2, y + k1*dt/2)
@@ -134,7 +159,9 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     Vec3 pos_stage2 = pos0 + k1_vel * (dt * 0.5);
     Vec3 vel_stage2 = vel0 + k1_acc * (dt * 0.5);
     Vec3 k2_vel = vel_stage2;
-    Vec3 k2_acc = eval_acc(pos_stage2, vel_stage2, t + dt * 0.5);
+    const auto k2_acc_trial = eval_acc(pos_stage2, vel_stage2, t + dt * 0.5);
+    if (!k2_acc_trial) return false;
+    const Vec3 k2_acc = *k2_acc_trial;
     
     // =========================================================================
     // STAGE 3: k3 = f(t + dt/2, y + k2*dt/2)
@@ -142,7 +169,9 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     Vec3 pos_stage3 = pos0 + k2_vel * (dt * 0.5);
     Vec3 vel_stage3 = vel0 + k2_acc * (dt * 0.5);
     Vec3 k3_vel = vel_stage3;
-    Vec3 k3_acc = eval_acc(pos_stage3, vel_stage3, t + dt * 0.5);
+    const auto k3_acc_trial = eval_acc(pos_stage3, vel_stage3, t + dt * 0.5);
+    if (!k3_acc_trial) return false;
+    const Vec3 k3_acc = *k3_acc_trial;
     
     // =========================================================================
     // STAGE 4: k4 = f(t + dt, y + k3*dt)
@@ -150,7 +179,9 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     Vec3 pos_stage4 = pos0 + k3_vel * dt;
     Vec3 vel_stage4 = vel0 + k3_acc * dt;
     Vec3 k4_vel = vel_stage4;
-    Vec3 k4_acc = eval_acc(pos_stage4, vel_stage4, t + dt);
+    const auto k4_acc_trial = eval_acc(pos_stage4, vel_stage4, exact_interval_end.value_or(t + dt));
+    if (!k4_acc_trial) return false;
+    const Vec3 k4_acc = *k4_acc_trial;
     
     // =========================================================================
     // FINAL UPDATE: Direct array write (cache-friendly!)
@@ -159,7 +190,12 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
                    (k1_vel + k2_vel * 2.0 + k3_vel * 2.0 + k4_vel) * (dt / 6.0);
     Vec3 vel_new = Vec3(vel_x[i], vel_y[i], vel_z[i]) + 
                    (k1_acc + k2_acc * 2.0 + k3_acc * 2.0 + k4_acc) * (dt / 6.0);
-    
+
+    if ((supported && !supported(pos_new)) ||
+        (segment_supported && !segment_supported(accepted_start, pos_new)))
+        return false;
+    if (validate_endpoint) validate_endpoint(pos_new);
+
     // Write back to SoA arrays
     pos_x[i] = pos_new.x;
     pos_y[i] = pos_new.y;
@@ -167,6 +203,7 @@ void RK4Strategy::step(core::IonEnsemble& ensemble,
     vel_x[i] = vel_new.x;
     vel_y[i] = vel_new.y;
     vel_z[i] = vel_new.z;
+    return true;
 }
 
 bool RK4Strategy::step_batch(
@@ -223,6 +260,26 @@ bool RK4Strategy::step_batch_with_stage_refresh(
     const int reg_count = static_cast<int>(registries.size());
     const double half_dt = dt * 0.5;
 
+    std::atomic<bool> failed{false};
+    std::exception_ptr failure;
+    auto capture_failure = [&]() {
+        #pragma omp critical(rk4_batch_failure)
+        {
+            if (!failure) {
+                failure = std::current_exception();
+                failed.store(true, std::memory_order_relaxed);
+            }
+        }
+    };
+    auto refresh = [&](double time) {
+        if (!stage_refresh || failed.load(std::memory_order_relaxed)) return;
+        try {
+            stage_refresh(time);
+        } catch (...) {
+            capture_failure();
+        }
+    };
+
     auto compute_accel = [&](int i, double t_stage, std::vector<Vec3>& acc_out) {
         const size_t idx = static_cast<size_t>(i);
         if (domain_indices[idx] < 0 || !active[idx]) {
@@ -241,21 +298,27 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         ctx.field_model = reg->field_model();
         ctx.ion_ensemble = &ensemble;
         ctx.ion_index = idx;
-        Vec3 F = reg->compute_total_force(ensemble, idx, t_stage, ctx);
-        acc_out[idx] = F * (1.0 / mass[idx]);
+        if (failed.load(std::memory_order_relaxed)) return;
+        try {
+            Vec3 F = reg->compute_total_force(ensemble, idx, t_stage, ctx);
+            acc_out[idx] = F * (1.0 / mass[idx]);
+        } catch (...) {
+            // OpenMP workers must not propagate exceptions across the region.
+            capture_failure();
+        }
     };
 
     #pragma omp parallel if(use_omp)
     {
         if (stage_refresh) {
             #pragma omp single
-            stage_refresh(t);
+            refresh(t);
         }
 
         #pragma omp for schedule(static)
         for (int i = 0; i < n_int; ++i) {
             const size_t idx = static_cast<size_t>(i);
-            if (domain_indices[idx] < 0 || !active[idx]) {
+            if (failed.load(std::memory_order_relaxed) || domain_indices[idx] < 0 || !active[idx]) {
                 continue;
             }
             k1_v_[idx] = Vec3{base_vx_[i], base_vy_[i], base_vz_[i]};
@@ -265,7 +328,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         #pragma omp for schedule(static)
         for (int i = 0; i < n_int; ++i) {
             const size_t idx = static_cast<size_t>(i);
-            if (domain_indices[idx] < 0 || !active[idx]) {
+            if (failed.load(std::memory_order_relaxed) || domain_indices[idx] < 0 || !active[idx]) {
                 continue;
             }
             pos_x[i] = base_px_[i] + k1_v_[idx].x * half_dt;
@@ -279,7 +342,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
 
         if (stage_refresh) {
             #pragma omp single
-            stage_refresh(t + half_dt);
+            refresh(t + half_dt);
         }
 
         #pragma omp for schedule(static)
@@ -290,7 +353,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         #pragma omp for schedule(static)
         for (int i = 0; i < n_int; ++i) {
             const size_t idx = static_cast<size_t>(i);
-            if (domain_indices[idx] < 0 || !active[idx]) {
+            if (failed.load(std::memory_order_relaxed) || domain_indices[idx] < 0 || !active[idx]) {
                 continue;
             }
             pos_x[i] = base_px_[i] + k2_v_[idx].x * half_dt;
@@ -304,7 +367,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
 
         if (stage_refresh) {
             #pragma omp single
-            stage_refresh(t + half_dt);
+            refresh(t + half_dt);
         }
 
         #pragma omp for schedule(static)
@@ -315,7 +378,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         #pragma omp for schedule(static)
         for (int i = 0; i < n_int; ++i) {
             const size_t idx = static_cast<size_t>(i);
-            if (domain_indices[idx] < 0 || !active[idx]) {
+            if (failed.load(std::memory_order_relaxed) || domain_indices[idx] < 0 || !active[idx]) {
                 continue;
             }
             pos_x[i] = base_px_[i] + k3_v_[idx].x * dt;
@@ -329,7 +392,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
 
         if (stage_refresh) {
             #pragma omp single
-            stage_refresh(t + dt);
+            refresh(t + dt);
         }
 
         #pragma omp for schedule(static)
@@ -340,7 +403,7 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         #pragma omp for schedule(static)
         for (int i = 0; i < n_int; ++i) {
             const size_t idx = static_cast<size_t>(i);
-            if (domain_indices[idx] < 0 || !active[idx]) {
+            if (failed.load(std::memory_order_relaxed) || domain_indices[idx] < 0 || !active[idx]) {
                 continue;
             }
             Vec3 pos_new = Vec3{base_px_[i], base_py_[i], base_pz_[i]} +
@@ -357,6 +420,16 @@ bool RK4Strategy::step_batch_with_stage_refresh(
         }
     }
 
+    if (failure) {
+        // A rejected step must not expose intermediate RK positions/velocities.
+        std::copy(base_px_.begin(), base_px_.end(), pos_x);
+        std::copy(base_py_.begin(), base_py_.end(), pos_y);
+        std::copy(base_pz_.begin(), base_pz_.end(), pos_z);
+        std::copy(base_vx_.begin(), base_vx_.end(), vel_x);
+        std::copy(base_vy_.begin(), base_vy_.end(), vel_y);
+        std::copy(base_vz_.begin(), base_vz_.end(), vel_z);
+        std::rethrow_exception(failure);
+    }
     return true;
 }
 

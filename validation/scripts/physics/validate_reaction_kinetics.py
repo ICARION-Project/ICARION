@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Reaction kinetics validation harness.
 
 Runs the agreed scenarios for reaction physics validation:
@@ -10,22 +13,28 @@ Runs the agreed scenarios for reaction physics validation:
 6. Temperature-dependent Arrhenius sweep
 
 Each scenario points to a dedicated config in validation/configs/physics/reactions.
-The script only orchestrates executions and logs analytic expectations; post-run
-analysis still happens via analyze_reactions.py once time-resolved outputs land
-in the HDF5 files.
+The script invokes analyze_reactions.py's existing analyzers after all required
+outputs are available. Diagnostic analysis does not establish quantitative
+physical acceptance.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import os
 import subprocess
-from dataclasses import dataclass, field
+import sys
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List
-import os
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from analyze_reactions import ANALYZERS, load_species_counts  # noqa: E402
 
 # Physical constants
 K_B = 1.380649e-23  # Boltzmann constant [J/K]
@@ -34,11 +43,11 @@ E_CHARGE = 1.602176634e-19  # Elementary charge [C]
 # Paths
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CONFIG_DIR = PROJECT_ROOT / "validation" / "configs" / "physics" / "reactions"
-ICARION_BIN_DEFAULT = PROJECT_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN_DEFAULT = Path(os.environ.get("ICARION_BIN", PROJECT_ROOT / "build" / "src" / "icarion_main"))
 
 RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
-DEFAULT_RESULTS_ROOT = PROJECT_ROOT / "validation" / "results" / "physics" / "reactions"
-DEFAULT_LOG_DIR = PROJECT_ROOT / "validation" / "logs"
+DEFAULT_RESULTS_ROOT = PROJECT_ROOT / "validation/runs" / ("reactions-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+DEFAULT_LOG_DIR = None
 if RUN_DIR:
     RUN_DIR = Path(RUN_DIR)
     DEFAULT_RESULTS_ROOT = RUN_DIR / "results" / "physics" / "reactions"
@@ -170,6 +179,16 @@ def prepare_config_for_run(config_path: Path, output_folder: Path, snapshot_path
     with open(config_path, "r", encoding="utf-8") as handle:
         cfg = json.load(handle)
 
+    # EnumMapper treats None/none/NoCollisions identically; domain indices are
+    # assigned from list order by the loader. Preserve originals on disk.
+    if cfg["physics"]["collision_model"] == "None":
+        cfg["physics"]["collision_model"] = "NoCollisions"
+    for index, domain in enumerate(cfg["domains"]):
+        if "domain_index" in domain:
+            if domain["domain_index"] != index:
+                raise ValueError("Legacy domain index differs from runtime list order")
+            del domain["domain_index"]
+
     # Many configs use paths relative to the *config file* location.
     # Once we snapshot the config into the run directory, those relative paths
     # would break unless we rewrite them.
@@ -205,6 +224,13 @@ def run_simulation(config_path: Path, icarion_bin: Path, dry_run: bool, logf) ->
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+    config_path.with_suffix(".stdout").write_text(result.stdout)
+    config_path.with_suffix(".stderr").write_text(result.stderr)
+    config_path.with_suffix(".process.json").write_text(json.dumps({
+        "command": cmd, "returncode": result.returncode,
+        "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),
+        "binary_sha256": hashlib.sha256(icarion_bin.read_bytes()).hexdigest(),
+    }, indent=2) + "\n")
     if result.returncode != 0:
         log("  ✗ Simulation failed", logf)
 
@@ -347,12 +373,15 @@ def main() -> int:
     icarion_bin = args.icarion_bin
     if not icarion_bin.is_absolute():
         icarion_bin = (PROJECT_ROOT / icarion_bin).resolve()
+    if not icarion_bin.is_file() or not os.access(icarion_bin, os.X_OK):
+        raise SystemExit(f"ICARION executable unavailable: {icarion_bin}")
 
     output_root = args.output_root
     if not output_root.is_absolute():
         output_root = (PROJECT_ROOT / output_root).resolve()
+    output_root.mkdir(parents=True, exist_ok=False)
 
-    log_dir = args.log_dir
+    log_dir = args.log_dir or output_root / "logs"
     if not log_dir.is_absolute():
         log_dir = (PROJECT_ROOT / log_dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -364,13 +393,15 @@ def main() -> int:
         unknown = [s for s in requested if s not in SCENARIOS]
         if unknown:
             raise SystemExit(f"Unknown scenario(s): {', '.join(unknown)}")
+        if len(requested) != len(set(requested)):
+            raise SystemExit("Duplicate reaction scenario selection")
         scenarios: Iterable[Scenario] = [SCENARIOS[s] for s in requested]
     else:
         scenarios = SCENARIOS.values()
 
     start = datetime.now().isoformat(timespec="microseconds")
 
-    with open(log_file, "w", encoding="utf-8") as logf:
+    with open(log_file, "x", encoding="utf-8") as logf:
         log("=" * 80, logf)
         log("REACTION KINETICS VALIDATION", logf)
         log("=" * 80, logf)
@@ -383,6 +414,8 @@ def main() -> int:
         log("", logf)
 
         all_ok = True
+        rows = []
+        analysis_reports = []
         for scenario in scenarios:
             log(f"--- Scenario: {scenario.key} ---", logf)
             log(scenario.description, logf)
@@ -391,23 +424,63 @@ def main() -> int:
                 log(f"  - {line}", logf)
 
             for run in scenario.runs:
-                ensure_config_exists(run)
+                row = {"scenario": scenario.key, "case": run.label, "attempted": False,
+                       "executed": False, "valid_output": False, "analyzed": False}
+                rows.append(row)
 
                 # Write per-run config snapshot into the output tree so configs and outputs stay together.
                 scenario_out = output_root / scenario.key
                 cfg_snapshot = scenario_out / f"{run.config_path.stem}.run_config.json"
-                cfg_to_run = prepare_config_for_run(run.config_path, scenario_out, cfg_snapshot)
-
-                log(f"\n  → Running {run.config_path}", logf)
-                ok = run_simulation(cfg_to_run, icarion_bin, args.dry_run, logf)
-                if not ok:
+                try:
+                    ensure_config_exists(run)
+                    cfg_to_run = prepare_config_for_run(run.config_path, scenario_out, cfg_snapshot)
+                    log(f"\n  → Running {run.config_path}", logf)
+                    row["attempted"] = not args.dry_run
+                    ok = run_simulation(cfg_to_run, icarion_bin, args.dry_run, logf)
+                    row["executed"] = ok and not args.dry_run
+                    if not ok:
+                        raise RuntimeError("Simulation failed; see retained process logs")
+                    if not args.dry_run:
+                        config = json.loads(cfg_to_run.read_text())
+                        load_species_counts(scenario_out / config["output"]["trajectory_file"])
+                        row["valid_output"] = True
+                except Exception as exc:
+                    row["error"] = str(exc)
+                    log(f"EXECUTION_FAIL: {exc}", logf)
                     all_ok = False
             log("", logf)
 
+        # Analysis uses the same selected scenario inventory as execution.
+        if all_ok and rows and not args.dry_run:
+            for scenario in scenarios:
+                try:
+                    analysis_reports.append({"scenario": scenario.key,
+                                             **asdict(ANALYZERS[scenario.key](output_root))})
+                    for row in rows:
+                        if row["scenario"] == scenario.key:
+                            row["analyzed"] = True
+                except Exception as exc:
+                    all_ok = False
+                    analysis_reports.append({"scenario": scenario.key, "error": str(exc)})
+                    log(f"ANALYSIS_FAIL: {scenario.key}: {exc}", logf)
+
         end = datetime.now().isoformat(timespec="microseconds")
+        status = "EXECUTION_NOT_RUN" if args.dry_run else "EXECUTION_PASS" if all_ok else "EXECUTION_FAIL"
+        execution_ok = bool(rows) and all(row["executed"] and row["valid_output"] for row in rows)
+        status = "EXECUTION_NOT_RUN" if args.dry_run else "EXECUTION_PASS" if execution_ok else "EXECUTION_FAIL"
+        analysis_status = ("ANALYSIS_PASS" if rows and all(row["analyzed"] for row in rows)
+                           else "ANALYSIS_FAIL" if analysis_reports else "ANALYSIS_NOT_RUN")
+        report = {"execution_status": status, "analysis_status": analysis_status,
+                  "physical_status": "PHYSICAL_VALIDATION_NOT_ESTABLISHED",
+                  "expected": sum(len(s.runs) for s in scenarios),
+                  **{key: sum(row[key] for row in rows) for key in ("attempted", "executed", "valid_output", "analyzed")},
+                  "physically_validated": 0, "failed": sum(not row["analyzed"] for row in rows) if not args.dry_run else 0,
+                  "skipped": len(rows) if args.dry_run else 0, "cases": rows, "analysis": analysis_reports}
+        (output_root / "execution_summary.json").write_text(json.dumps(report, indent=2) + "\n")
+        log(f"{status}; {analysis_status}; PHYSICAL_VALIDATION_NOT_ESTABLISHED", logf)
         if all_ok:
             log("All requested scenarios finished.", logf)
-            log("Next step: use analyze_reactions.py for quantitative fits once time-resolved species data is available.", logf)
+            log("Analysis is diagnostic; no new physical tolerance is imposed.", logf)
         else:
             log("One or more scenarios failed.", logf)
         log(f"End: {end}", logf)

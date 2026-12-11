@@ -4,6 +4,7 @@
 # Config system tests
 add_executable(test_config_loader
     test_config_loader.cpp
+    test_configuration_corrections.cpp
 )
 
 target_link_libraries(test_config_loader
@@ -35,6 +36,7 @@ endif()
 
 add_executable(test_config_override
     test_config_override.cpp
+    test_cli_snapshot.cpp
 )
 
 target_link_libraries(test_config_override
@@ -96,6 +98,7 @@ add_executable(test_species_loader_smoke
 target_link_libraries(test_species_loader_smoke
     PRIVATE
     icarion_core
+    icarion_test_data
 )
 
 target_include_directories(test_species_loader_smoke
@@ -237,16 +240,40 @@ target_include_directories(test_field_array_e2e
     ${CMAKE_SOURCE_DIR}/include
 )
 
-target_compile_definitions(test_field_array_e2e PRIVATE
-    ICARION_TEST_FIELD_DIR="${CMAKE_CURRENT_BINARY_DIR}/field_arrays"
-)
-if(NOT Python3_EXECUTABLE)
-    message(FATAL_ERROR "FieldArrayE2E fixtures require Python3")
-endif()
-add_test(NAME FieldArrayE2EFixtures
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generate_field_array_fixture.py
-            ${CMAKE_SOURCE_DIR}/examples/field_arrays/create_example_field_array.py
-            ${CMAKE_CURRENT_BINARY_DIR}/field_arrays)
-set_tests_properties(FieldArrayE2EFixtures PROPERTIES FIXTURES_SETUP field_array_e2e)
 add_test(NAME FieldArrayE2E COMMAND test_field_array_e2e)
-set_tests_properties(FieldArrayE2E PROPERTIES FIXTURES_REQUIRED field_array_e2e)
+if(NOT Python3_EXECUTABLE)
+    message(FATAL_ERROR "FieldArrayE2E requires Python for its analytical fixture")
+endif()
+add_test(NAME FieldArrayE2EFixture
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/prepare_field_array_fixture.py
+        --generator ${CMAKE_SOURCE_DIR}/examples/field_arrays/create_example_field_array.py
+        --contract ${CMAKE_CURRENT_SOURCE_DIR}/field_array_fixture_contract.json
+        --output-dir examples/field_arrays)
+set_tests_properties(FieldArrayE2EFixture PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    FIXTURES_SETUP FieldArrayE2EData)
+set_tests_properties(FieldArrayE2E PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    FIXTURES_REQUIRED FieldArrayE2EData
+)
+
+if(NOT ICARION_BUILD_CORE_ONLY)
+    add_executable(test_fieldsolver_config_loader
+        test_fieldsolver_config_loader.cpp
+        test_fieldsolver_hardening.cpp
+    )
+
+    target_link_libraries(test_fieldsolver_config_loader
+        PRIVATE
+        icarion_core
+        Catch2::Catch2WithMain
+    )
+
+    target_include_directories(test_fieldsolver_config_loader
+        PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/include
+    )
+
+    add_test(NAME FieldSolverConfigLoader COMMAND test_fieldsolver_config_loader)
+endif()

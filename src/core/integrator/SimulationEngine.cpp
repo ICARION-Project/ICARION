@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "SimulationEngine.h"
+#include "core/config/types/FieldIntervalModel.h"
+#include "core/integrator/strategies/RK4Strategy.h"
 #include "core/utils/safety/numericalSafetyLogger.h"
 #include "core/utils/Profiler.h"
 #include "core/utils/RngUtils.h"
@@ -113,6 +115,21 @@ SimulationEngine::SimulationEngine(
         output_manager_->set_buffer_byte_cap(config_.output.buffer_byte_cap);
         output_manager_->log_progress("Output buffer byte cap set to " + std::to_string(config_.output.buffer_byte_cap) + " bytes");
     }
+    if (config_.output.space_charge_energy) {
+        if (!config_.physics.enable_space_charge ||
+            config_.physics.space_charge_model_type != config::SpaceChargeModel::FemReaction ||
+            force_registries_.size() != 1 || !force_registries_[0] ||
+            !force_registries_[0]->space_charge_model() ||
+            !force_registries_[0]->space_charge_model()->supports_energy_diagnostics())
+            throw std::invalid_argument("SC energy output requires one supported space-charge model");
+        auto registry = force_registries_[0];
+        output_manager_->set_energy_provider([registry](const core::IonEnsemble& ions) {
+            auto* model = registry->space_charge_model();
+            if (!model || !model->supports_energy_diagnostics())
+                throw std::runtime_error("SC energy model became unavailable");
+            return model->evaluate_energy(ions);
+        });
+    }
 
     if (!parallel_enabled_ && integrator_ && integrator_->is_adaptive()) {
         output_manager_->log_progress("OpenMP disabled for adaptive integrator to avoid shared state races (RK45 not thread-safe)");
@@ -138,6 +155,30 @@ SimulationEngine::SimulationEngine(
 
 
 void SimulationEngine::initialize(const core::IonEnsemble& ensemble) {
+    // Apply the same boundary validation to direct engine callers as JSON runs.
+    for (const auto& domain : config_.domains) {
+        const auto boundary_validation = domain.boundary.validate();
+        if (!boundary_validation.valid) {
+            throw std::invalid_argument(boundary_validation.errors.front());
+        }
+    }
+    // Recognized discontinuities must never silently fall back to stage sampling.
+    // Reject unsupported scheduling before output initialization or GPU setup.
+    const bool has_switches = std::any_of(force_registries_.begin(), force_registries_.end(),
+        [](const auto& registry) {
+            const auto* model = registry->field_model();
+            return model && model->next_discontinuity(0.).has_value();
+        });
+    if (has_switches &&
+        (config_.domains.size() != 1 || config_.simulation.enable_gpu ||
+         config_.physics.enable_space_charge || has_space_charge_model() ||
+         config_.physics.enable_reactions || !dynamic_cast<RK4Strategy*>(integrator_.get()) ||
+         !std::all_of(ensemble.birth_time_data(), ensemble.birth_time_data() + ensemble.size(),
+                      [](double t) { return t == 0.; }))) {
+        throw std::invalid_argument(
+            "Discontinuous field waveforms require single-domain fixed CPU RK4, "
+            "zero birth times, no space charge and no reactions");
+    }
     // Initialize output system without per-step AoS conversions
     output_manager_->initialize(config_, ensemble, collision_handler_.get());
     
@@ -268,6 +309,13 @@ core::IonEnsemble SimulationEngine::run(core::IonEnsemble& ensemble) {
     while (should_continue()) {
         // Process one timestep using SoA
         double new_time = process_timestep(ensemble);
+        // SC uses one synchronized population. Apply endpoint births before
+        // diagnostics/output so the saved state agrees with birth timestamps.
+        // process_timestep clips SC steps at the next scheduled birth.
+        current_time_ = new_time;
+        if (has_space_charge_model()) {
+            prepare_ions_for_integration(ensemble);
+        }
         
         // OutputManager owns the time-based sampling schedule. Combining this
         // with a separate step-modulo trigger produces adjacent duplicate
@@ -277,8 +325,7 @@ core::IonEnsemble SimulationEngine::run(core::IonEnsemble& ensemble) {
             output_manager_->log_step(new_time, ensemble);
         }
         
-        // Update time and step counter
-        current_time_ = new_time;
+        // Time was advanced before endpoint diagnostics; now count the step.
         current_step_++;
         
         // Progress logging (every 10%)
@@ -384,6 +431,37 @@ double SimulationEngine::process_timestep(core::IonEnsemble& ensemble) {
         throw std::runtime_error("Space charge with adaptive integrator (RK45) disabled via ICARION_ADAPTIVE_SC=0.");
     }
 
+    // All strategies must integrate only up to the requested horizon. Clip the
+    // physical step, not merely the timestamp written after integration.
+    double remaining = config_.simulation.total_time_s - current_time_;
+    if (has_space_charge_model()) {
+        // Event clipping is local to one step; do not permanently shrink a
+        // fixed-step simulation to a tiny birth-time remainder.
+        if (!integrator_->is_adaptive()) {
+            std::fill(dt_per_ion_.begin(), dt_per_ion_.end(), config_.simulation.dt_s);
+        }
+        for (size_t i = 0; i < n_ions; ++i) {
+            if (!ensemble.born_data()[i] && ensemble.birth_time(i) > current_time_) {
+                remaining = std::min(remaining, ensemble.birth_time(i) - current_time_);
+            }
+        }
+    }
+    // Supported timing scope: single-domain CPU RK4 without shared SC,
+    // reactions or asynchronous birth ownership. Other paths remain unchanged.
+    const config::IFieldModel* timed_field=nullptr;
+    if(n_ions>0 && config_.domains.size()==1 && !config_.simulation.enable_gpu &&
+       !has_space_charge_model() && !config_.physics.enable_reactions &&
+       dynamic_cast<RK4Strategy*>(integrator_.get()) && force_registries_[0]) {
+        const auto* candidate=force_registries_[0]->field_model();
+        if(candidate && std::all_of(ensemble.birth_time_data(),ensemble.birth_time_data()+n_ions,[](double t){return t==0.;}))if(auto next=candidate->next_discontinuity(current_time_)) {
+            // Clipping is local; never permanently reduce the fixed step.
+            std::fill(dt_per_ion_.begin(),dt_per_ion_.end(),config_.simulation.dt_s);
+            if(!(*next>current_time_))throw std::runtime_error("Nonadvancing field discontinuity");
+            remaining=std::min(remaining,*next-current_time_);
+            timed_field=candidate;
+        }
+    }
+    for (auto& dt : dt_per_ion_) dt = std::min(dt, remaining);
     std::vector<double> dt_used_per_ion = dt_per_ion_;
     std::vector<double> dt_next_per_ion = dt_per_ion_;
 
@@ -393,12 +471,22 @@ double SimulationEngine::process_timestep(core::IonEnsemble& ensemble) {
             rng_by_ion_, rng_fingerprints_, ensemble, config_.simulation.rng_seed);
     }
 
+    const std::vector<int> integration_domains = prepare_ions_for_integration(ensemble);
     update_space_charge_models(ensemble);
 
-    const std::vector<int> integration_domains = prepare_ions_for_integration(ensemble);
-
+    std::unique_ptr<config::FieldIntervalModel> interval_field;
+    if(timed_field)interval_field=std::make_unique<config::FieldIntervalModel>(
+        *timed_field,current_time_,current_time_+dt_per_ion_.front());
+    // Restore the original model on both acceptance and exception/rollback.
+    struct ModelScope {
+        physics::ForceRegistry* registry; const config::IFieldModel* saved;
+        ModelScope(physics::ForceRegistry* r,const config::IFieldModel* replacement)
+            :registry(r),saved(r?r->field_model():nullptr){if(r && replacement)r->set_field_model(replacement);}
+        ~ModelScope(){if(registry)registry->set_field_model(saved);}
+    };
     double max_dt_used = 0.0;
     {
+        ModelScope field_scope(interval_field?force_registries_[0].get():nullptr,interval_field.get());
         PROFILE_SCOPE_IF_ENABLED("Integrator (Total)");
         max_dt_used = perform_integration(
             ensemble,

@@ -2,22 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "ConfigLoader.h"
+#include "../utils/ConfigOverride.h"
 #include "SimulationConfigLoader.h"
 #include "PhysicsConfigLoader.h"
 #include "OutputConfigLoader.h"
 #include "DomainConfigLoader.h"
 #include "WaveformLoader.h"
+#include "FieldSolverPreprocessingConfigLoader.h"
 #include <iostream>
 
 namespace ICARION::config {
 
-FullConfig ConfigLoader::load(const std::filesystem::path& config_path) {
+FullConfig ConfigLoader::load(const std::filesystem::path& config_path,
+                              const std::map<std::string, std::string>& overrides,
+                              Json::Value* snapshot) {
     if (!std::filesystem::exists(config_path)) {
         throw std::runtime_error("Config file not found: " + config_path.string());
     }
     
     // Parse JSON
     Json::Value root = parse_json_file(config_path);
+    ConfigOverride::apply_database_selection(root, overrides);
+    if (snapshot) *snapshot = root;
     
     // Base path for resolving relative paths
     auto base_path = config_path.parent_path();
@@ -32,6 +38,9 @@ FullConfig ConfigLoader::load(const std::filesystem::path& config_path) {
 FullConfig ConfigLoader::load_from_json(const Json::Value& root, 
                                         const std::filesystem::path& base_path) {
     FullConfig config;
+    if (root.isMember("fieldsolver_preprocessing")) {
+        config.fieldsolver_preprocessing = load_fieldsolver_preprocessing(root["fieldsolver_preprocessing"], base_path);
+    }
     
     // Load core sections
     if (root.isMember("simulation")) {
@@ -70,6 +79,24 @@ FullConfig ConfigLoader::load_from_json(const Json::Value& root,
         throw std::runtime_error("Missing or invalid 'domains' array in config");
     }
     
+    // Opt-in portable project paths; old configurations retain their cwd semantics.
+    if (root.isMember("path_base")) {
+        if (!root["path_base"].isString()
+            || (root["path_base"].asString() != "config" && root["path_base"].asString() != "working_directory"))
+            throw std::runtime_error("path_base must be config or working_directory");
+        if (root["path_base"].asString() == "config") {
+            auto project_path = [&](const std::string& value) {
+                return std::filesystem::absolute(base_path / std::filesystem::u8path(value)).lexically_normal().string();
+            };
+            config.output.folder = project_path(config.output.folder);
+            for (auto& domain : config.domains) {
+                for (auto& term : domain.fields.field_array_terms) term.file = project_path(term.file);
+                if (!domain.fields.legacy_field_array_file.empty())
+                    domain.fields.legacy_field_array_file = project_path(domain.fields.legacy_field_array_file);
+            }
+        }
+    }
+
     // Load database paths
     if (root.isMember("species_database")) {
         config.species_database_path = resolve_path(

@@ -111,8 +111,9 @@ void SimulationEngine::handle_collisions_cpu(core::IonEnsemble& ensemble,
             if (!active[ion_idx] || !born[ion_idx]) {
                 continue;
             }
-            macro_attempts_local += 1;
             const double dt_total = dt_used_per_ion[ion_idx];
+            if (dt_total == 0.) continue; // An immediate absorbing event has no collision interval.
+            macro_attempts_local += 1;
             double elapsed = 0.0;
             const double collision_dt = dt_total / static_cast<double>(collision_substeps);
             for (int substep = 0; substep < collision_substeps; ++substep) {

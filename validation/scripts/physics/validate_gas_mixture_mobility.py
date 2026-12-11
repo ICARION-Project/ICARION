@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 ICARION Physics Validation: Gas Mixture Mobility (Blanc's Law)
 
@@ -11,19 +14,22 @@ Where:
 - K_i: Mobility in pure gas i
 
 Test Species: H3O+ in He/N2 mixtures
-Conditions: P=1000 Pa, T=300 K, E=1000 V/m (E/N ~41 Td, well within linear regime)
+Conditions: P=1000 Pa, T=300 K, E=1000 V/m (E/N ~4.1 Td, within linear regime)
 """
 
-import subprocess
+import argparse
+import hashlib
 import json
-import h5py
-import numpy as np
-from pathlib import Path
-from datetime import datetime
-import matplotlib.pyplot as plt
-from scipy import stats
-import sys
 import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy import stats
 
 # Shared HDF5 helpers (species IDs)
 COMMON_DIR = Path(__file__).resolve().parents[1] / "common"
@@ -69,7 +75,7 @@ P_ref = 101325.0  # Pa
 
 # Paths
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-ICARION_BIN = PROJECT_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN = Path(os.environ.get("ICARION_BIN", PROJECT_ROOT / "build" / "src" / "icarion_main"))
 RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
 if RUN_DIR:
     RUN_DIR = Path(RUN_DIR)
@@ -80,10 +86,6 @@ else:
     RESULTS_DIR = PROJECT_ROOT / "validation" / "results" / "gas_mixture_mobility"
     FIGURES_DIR = PROJECT_ROOT / "validation" / "figures" / "physics"
     LOGS_DIR = PROJECT_ROOT / "validation" / "logs"
-
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
 LOG_FILE = LOGS_DIR / "GAS_MIXTURE_MOBILITY_VALIDATION.txt"
 
@@ -193,6 +195,7 @@ def create_config(mixture_name, x_He, x_N2, output_file):
                 "env": {
                     "temperature_K": T_K,
                     "pressure_Pa": P_Pa,
+                    "gas_species": gas_mixture[0]["species"],
                     "gas_mixture": gas_mixture,
                     "gas_velocity_m_s": [0.0, 0.0, 0.0]
                 },
@@ -220,14 +223,19 @@ def analyze_drift_velocity(h5_file, mixture_name, logf):
         times = f['trajectory/time'][:]  # (n_frames,)
         species_ids = load_species_ids(f)  # (n_frames, n_ions) - string labels
         if species_ids.ndim == 1:
-            species_ids = species_ids[np.newaxis, :]
+            species_ids = np.broadcast_to(species_ids, positions.shape[:2])
+        if (positions.ndim != 3 or positions.shape[2] != 3 or len(times) < 3
+                or positions.shape[0] != len(times) or species_ids.shape != positions.shape[:2]
+                or not np.all(np.isfinite(times)) or not np.all(np.isfinite(positions))
+                or not np.all(np.diff(times) > 0)):
+            raise ValueError("invalid, incomplete or nonfinite trajectory")
         
         # Filter: only active ions (species_id != b'')
         n_frames, n_ions, _ = positions.shape
         z_positions = positions[:, :, 2]  # Axial (z) positions
         
         # Get active ions mask (last frame) - active = has non-empty species ID
-        active_mask = np.array([s != b'' for s in species_ids[-1, :]])
+        active_mask = np.array([s not in (b'', '') for s in species_ids[-1, :]])
         n_active = np.sum(active_mask)
         
         log(f"  Ions: {n_active}/{n_ions} active", logf)
@@ -239,11 +247,11 @@ def analyze_drift_velocity(h5_file, mixture_name, logf):
         # Calculate mean z-position vs time (only active ions)
         z_mean = np.zeros(n_frames)
         for i in range(n_frames):
-            active_now = np.array([s != b'' for s in species_ids[i, :]])
+            active_now = np.array([s not in (b'', '') for s in species_ids[i, :]])
             if np.sum(active_now) > 0:
                 z_mean[i] = np.mean(z_positions[i, active_now])
             else:
-                z_mean[i] = 0.0
+                raise ValueError("trajectory frame contains no active species samples")
         
         # Linear fit: z = v_drift * t + z0
         # Use last 80% of trajectory for steady-state drift
@@ -287,6 +295,13 @@ def run_simulation(config_file, logf):
         text=True,
         cwd=PROJECT_ROOT
     )
+    config_file.with_suffix(".stdout.log").write_text(result.stdout)
+    config_file.with_suffix(".stderr.log").write_text(result.stderr)
+    config_file.with_suffix(".process.json").write_text(json.dumps({
+        "command": cmd, "returncode": result.returncode,
+        "config_sha256": hashlib.sha256(config_file.read_bytes()).hexdigest(),
+        "executable_sha256": hashlib.sha256(ICARION_BIN.read_bytes()).hexdigest(),
+    }, indent=2))
     
     if result.returncode != 0:
         log(f"  ❌ Simulation failed!", logf)
@@ -382,129 +397,116 @@ def create_validation_plot(results, output_file):
 # MAIN VALIDATION
 # ============================================================================
 
-def main():
-    start_time = datetime.now()
-    
-    with open(LOG_FILE, 'w') as logf:
-        log("="*80, logf)
-        log("GAS MIXTURE MOBILITY VALIDATION: Blanc's Law", logf)
-        log("="*80, logf)
-        log(f"Start time: {start_time.strftime('%Y-%m-%d %H:%M:%S')}", logf)
-        log("", logf)
-        log("Purpose: Validate HSS collision model for gas mixtures", logf)
-        log("Theory: Blanc's Law - 1/K_mix = Σ(x_i / K_i)", logf)
-        log("", logf)
-        log(f"Test Species: {ion_species}", logf)
-        log(f"Gas Mixture: He/N2 (5 ratios: 100/0, 75/25, 50/50, 25/75, 0/100)", logf)
-        log(f"Conditions: P={P_Pa} Pa, T={T_K} K, E={E_Vm} V/m", logf)
-        log(f"Reference Mobilities (K0 at 273K, 101325 Pa):", logf)
-        log(f"  - H3O+ in He: {K0_He*1e4:.3f} cm²/(V·s)", logf)
-        log(f"  - H3O+ in N2: {K0_N2*1e4:.3f} cm²/(V·s)", logf)
-        log("", logf)
-        
-        results = []
-        
+def evaluate_results(results):
+    """Require exactly the requested mixtures and the unchanged <10% drift gate."""
+    expected = {mixture["name"] for mixture in test_mixtures}
+    references = {mixture["name"]: blancs_law(
+        K0_He, K0_N2, mixture["He"], mixture["N2"], T_K, T_ref, P_Pa, P_ref
+    ) for mixture in test_mixtures}
+    names = [row.get("mixture_name") for row in results]
+    complete = bool(expected) and len(names) == len(expected) and set(names) == expected
+    metrics = ("K_expected", "K_measured", "v_expected", "v_measured", "error_pct", "n_active")
+    passing = []
+    for row in results:
+        valid = row.get("status") == "COMPLETED_ANALYZED"
+        valid = valid and all(isinstance(row.get(key), (int, float))
+                              and np.isfinite(row[key]) for key in metrics)
+        if valid:
+            reference = references.get(row.get("mixture_name"))
+            valid = (reference is not None and row["K_expected"] == reference
+                     and row["v_expected"] == reference * E_Vm and row["n_active"] > 0)
+        if valid:
+            path = Path(row.get("output_file", ""))
+            valid = path.is_file() and row["v_expected"] != 0
+            if valid:
+                try:
+                    with h5py.File(path, "r") as handle:
+                        valid = all(key in handle for key in ("trajectory/positions", "trajectory/time"))
+                        if valid:
+                            positions = handle["trajectory/positions"]
+                            times = handle["trajectory/time"][:]
+                            valid = (positions.ndim == 3 and positions.shape[-1] == 3
+                                     and positions.shape[1] > 0 and times.ndim == 1
+                                     and len(times) >= 3 and positions.shape[0] == len(times)
+                                     and np.isfinite(times).all() and (np.diff(times) > 0).all())
+                except OSError:
+                    valid = False
+        if valid:
+            error = (row["v_measured"] - row["v_expected"]) / row["v_expected"] * 100
+            valid = (row["error_pct"] == error and abs(error) < 10
+                     and row["K_measured"] == row["v_measured"] / E_Vm)
+        passing.append(bool(valid))
+    return {
+        "expected_cases": len(expected), "reported_cases": len(results),
+        "passed_cases": sum(passing), "complete": complete,
+        "physical_status": ("PHYSICAL_VALIDATION_PASS" if complete and all(passing)
+                            else "PHYSICAL_VALIDATION_FAIL"),
+        "results": results,
+    }
+
+
+def main(argv=None):
+    global ICARION_BIN, RESULTS_DIR, FIGURES_DIR, LOGS_DIR, LOG_FILE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--icarion-bin", type=Path, default=ICARION_BIN)
+    parser.add_argument("--output-dir", type=Path,
+                        help="new isolated run directory; existing directories are rejected")
+    args = parser.parse_args(argv)
+    ICARION_BIN = args.icarion_bin.resolve()
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
+        parser.error(f"ICARION binary is not executable: {ICARION_BIN}")
+    parent = Path(os.environ.get("ICARION_VALIDATION_RUN_DIR", PROJECT_ROOT / "validation/runs"))
+    output = args.output_dir or parent / ("mixture-mobility-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    RESULTS_DIR, FIGURES_DIR, LOGS_DIR = output / "results", output / "figures", output / "logs"
+    for directory in (RESULTS_DIR, FIGURES_DIR, LOGS_DIR):
+        directory.mkdir()
+    LOG_FILE = LOGS_DIR / "GAS_MIXTURE_MOBILITY_VALIDATION.txt"
+    results = []
+    with LOG_FILE.open("w") as logf:
+        log(f"Executable: {ICARION_BIN}", logf)
         for mixture in test_mixtures:
-            name = mixture['name']
-            x_He = mixture['He']
-            x_N2 = mixture['N2']
-            
-            log("─"*80, logf)
-            log(f"TEST: {name}", logf)
-            log("─"*80, logf)
-            log(f"Composition: He={x_He*100:.0f}%, N2={x_N2*100:.0f}%", logf)
-            log("", logf)
-            
-            # Calculate expected mobility using Blanc's Law
-            K_expected = blancs_law(K0_He, K0_N2, x_He, x_N2, T_K, T_ref, P_Pa, P_ref)
-            v_expected = K_expected * E_Vm
-            
-            log(f"Theory (Blanc's Law):", logf)
-            log(f"  K_mix:      {K_expected*1e4:.3f} cm²/(V·s)", logf)
-            log(f"  v_drift:    {v_expected:.1f} m/s", logf)
-            log("", logf)
-            
-            # Create config
-            config_file = RESULTS_DIR / f"config_{name}.json"
-            create_config(name, x_He, x_N2, config_file)
-            log(f"▶ Running simulation: {config_file.name}", logf)
-            log(f"  Config: {config_file}", logf)
-            
-            # Run simulation
-            if not run_simulation(config_file, logf):
-                log(f"  ❌ FAILED - skipping analysis", logf)
-                continue
-            
-            # Analyze results
+            name = mixture["name"]
             h5_file = RESULTS_DIR / f"drift_{name}.h5"
-            analysis = analyze_drift_velocity(h5_file, name, logf)
-            
-            if analysis is None:
-                log(f"  ❌ FAILED - analysis error", logf)
-                continue
-            
-            v_measured = analysis['v_drift_fit']
-            K_measured = v_measured / E_Vm
-            
-            error_pct = (v_measured - v_expected) / v_expected * 100
-            status = "✅" if abs(error_pct) < 10 else "⚠️" if abs(error_pct) < 20 else "❌"
-            
-            log(f"  Expected:   {v_expected:8.1f} m/s", logf)
-            log(f"  Error:      {error_pct:6.1f}%  {status}", logf)
-            log("", logf)
-            
-            results.append({
-                'mixture_name': name,
-                'x_He': x_He,
-                'x_N2': x_N2,
-                'K_expected': K_expected,
-                'K_measured': K_measured,
-                'v_expected': v_expected,
-                'v_measured': v_measured,
-                'error_pct': error_pct,
-                'status': status,
-                'n_active': analysis['n_active']
-            })
-        
-        # Summary
-        log("="*80, logf)
-        log("VALIDATION SUMMARY", logf)
-        log("="*80, logf)
-        
-        for r in results:
-            log(f"  {r['mixture_name']:15s}: {r['status']} {r['error_pct']:6.1f}% error", logf)
-        
-        log("", logf)
-        
-        n_pass = sum(1 for r in results if abs(r['error_pct']) < 10)
-        n_total = len(results)
-        
-        if n_pass == n_total:
-            log(f"✅ ALL VALIDATIONS PASSED ({n_pass}/{n_total})", logf)
-        elif n_pass >= 0.8 * n_total:
-            log(f"⚠️ MOST VALIDATIONS PASSED ({n_pass}/{n_total})", logf)
-        else:
-            log(f"❌ SOME VALIDATIONS FAILED ({n_pass}/{n_total})", logf)
-        
-        # Create plots
-        log("", logf)
-        log("📈 Creating validation plot...", logf)
-        plot_file = FIGURES_DIR / "gas_mixture_mobility_validation.png"
-        create_validation_plot(results, plot_file)
-        log(f"  ✓ Saved: {plot_file}", logf)
-        
-        end_time = datetime.now()
-        log("", logf)
-        log("="*80, logf)
-        log(f"End time: {end_time.strftime('%Y-%m-%d %H:%M:%S')}", logf)
-        log(f"Duration: {(end_time - start_time).total_seconds():.1f} seconds", logf)
-        log(f"Log file: {LOG_FILE}", logf)
-        log(f"Figures:  {plot_file}", logf)
-        log("="*80, logf)
-    
-    # Exit code
-    n_pass = sum(1 for r in results if abs(r['error_pct']) < 10)
-    return 0 if n_pass == len(results) else 1
+            row = {"mixture_name": name, "x_He": mixture["He"], "x_N2": mixture["N2"],
+                   "output_file": str(h5_file), "status": "SIMULATION_FAILED"}
+            results.append(row)  # Retain the requested case even if any subsequent step fails.
+            try:
+                config_file = RESULTS_DIR / f"config_{name}.json"
+                create_config(name, mixture["He"], mixture["N2"], config_file)
+                if not run_simulation(config_file, logf):
+                    continue
+                row["status"] = "MISSING_RESULT"
+                if not h5_file.is_file():
+                    continue
+                row["status"] = "ANALYSIS_FAILED"
+                analysis = analyze_drift_velocity(h5_file, name, logf)
+                if analysis is None:
+                    continue
+                required = ("v_drift_fit", "v_drift_instant", "v_drift_instant_std", "r_squared", "n_active")
+                if not all(np.isfinite(analysis[key]) for key in required):
+                    row["status"] = "INVALID_NUMERICAL_RESULT"
+                    continue
+                expected = blancs_law(K0_He, K0_N2, mixture["He"], mixture["N2"], T_K, T_ref, P_Pa, P_ref)
+                velocity = float(analysis["v_drift_fit"])
+                row.update(K_expected=expected, K_measured=velocity / E_Vm,
+                           v_expected=expected * E_Vm, v_measured=velocity,
+                           error_pct=(velocity - expected * E_Vm) / (expected * E_Vm) * 100,
+                           n_active=int(analysis["n_active"]), status="COMPLETED_ANALYZED")
+            except Exception as exc:
+                row["reason"] = str(exc)
+                log(f"{name}: {row['status']}: {exc}", logf)
+            finally:
+                (output / "summary.json").write_text(json.dumps(evaluate_results(results), indent=2, allow_nan=False) + "\n")
+        summary = evaluate_results(results)
+        log(f"{summary['physical_status']}: {summary['passed_cases']}/{summary['expected_cases']}", logf)
+        # Failure rows remain in the authoritative summary; plots show analyzed rows only.
+        analyzed = [row for row in results if row["status"] == "COMPLETED_ANALYZED"]
+        if analyzed:
+            create_validation_plot(analyzed, FIGURES_DIR / "gas_mixture_mobility_validation.png")
+    return 0 if summary["physical_status"] == "PHYSICAL_VALIDATION_PASS" else 1
+
 
 if __name__ == "__main__":
-    exit(main())
+    raise SystemExit(main())

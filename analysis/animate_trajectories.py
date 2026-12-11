@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Create a quick animation (GIF/MP4) of trajectory projections from an ICARION HDF5 file.
 Uses ion/time subsampling to stay light-weight on large runs.
@@ -38,6 +41,7 @@ if __package__ is None or __package__ == "":
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from analysis.trajectory import read_species_history, read_species_ids
 from analysis.common import (
     load_positions_subset,
     open_trajectory,
@@ -1074,23 +1078,9 @@ def _decode_species(val) -> str:
     return str(val)
 
 
-def _decode_species_array(values: np.ndarray) -> np.ndarray:
-    return np.asarray([_decode_species(v) for v in values], dtype=object)
-
-
-def _species_row_for_selection(species_ds, which: str) -> np.ndarray:
-    if species_ds.ndim == 1:
-        return _decode_species_array(np.asarray(species_ds[()]))
-    if which == "first":
-        return _decode_species_array(np.asarray(species_ds[0]))
-    return _decode_species_array(np.asarray(species_ds[-1]))
-
 
 def _load_species_for_selection(traj, which: str) -> np.ndarray:
-    if "species_ids" not in traj:
-        raise KeyError("trajectory/species_ids is required for species-aware selection.")
-    species_ds = traj["species_ids"]
-    return _species_row_for_selection(species_ds, which)
+    return read_species_ids(traj, frame_index=0 if which == "first" else -1)
 
 
 def _read_domain_z_range(h5, domain_index: int = 0) -> tuple[float, float] | None:
@@ -1208,22 +1198,12 @@ def _load_species_series(
     time_stride: int,
     max_frames: int | None,
 ) -> np.ndarray:
-    if "species_ids" not in traj:
-        # Fallback: unknown species -> empty strings.
-        n_time = int(traj["time"].shape[0])
-        time_idx = _time_indices(n_time, stride=time_stride, max_frames=max_frames)
-        return np.full((time_idx.size, int(len(ion_indices))), "", dtype=object)
-
-    species_ds = traj["species_ids"]
     n_time = int(traj["time"].shape[0])
     time_idx = _time_indices(n_time, stride=time_stride, max_frames=max_frames)
-
-    if species_ds.ndim == 1:
-        row = _decode_species_array(np.asarray(species_ds[()]))[ion_indices]
-        return np.tile(row[None, :], (time_idx.size, 1))
-
-    species_subset = np.asarray(species_ds[time_idx][:, ion_indices])
-    return _decode_species_array(species_subset.reshape(-1)).reshape(species_subset.shape)
+    species = read_species_history(traj, frame_index=time_idx)
+    if species.ndim == 1:
+        return np.tile(species[ion_indices][None, :], (time_idx.size, 1))
+    return species[:, ion_indices]
 
 
 def _colors_over_time(species_series: np.ndarray, color_map: dict[str, tuple[float, float, float, float]]) -> np.ndarray:

@@ -15,14 +15,19 @@ namespace ICARION::physics {
 
 class SpaceChargeGridModel : public ISpaceChargeModel {
 public:
-    SpaceChargeGridModel(const config::DomainConfig& domain,
-                         std::unique_ptr<config::IDomainGeometry> geometry,
-                         double padding = 0.0,
-                         int target_resolution = 64);
+  SpaceChargeGridModel(const config::DomainConfig& domain,
+                       std::unique_ptr<config::IDomainGeometry> geometry, double padding = 0.0,
+                       int target_resolution = space_charge_defaults::grid_nodes,
+                       double relative_tolerance = space_charge_defaults::relative_tolerance,
+                       int max_iterations = space_charge_defaults::max_iterations);
 
-    void update_fields(const core::IonEnsemble& ions, double time_s) override;
-    core::Vec3 sample_electric_field(std::size_t ion_idx) const override;
-    std::string name() const override { return "SpaceChargeGridModel"; }
+  void update_fields(const core::IonEnsemble& ions, double time_s) override;
+  core::Vec3 sample_electric_field(std::size_t ion_idx) const override;
+  std::string name() const override {
+      return "SpaceChargeGridModel"; }
+  const Grid3D& grid() const {
+      return solver_->grid();
+  }
 
 private:
     config::DomainConfig domain_;

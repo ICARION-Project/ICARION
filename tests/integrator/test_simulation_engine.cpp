@@ -20,6 +20,7 @@
 #include "core/integrator/SimulationEngine.h"
 #include "core/physics/forces/ForceRegistry.h"
 #include "core/integrator/strategies/RK4Strategy.h"
+#include "core/integrator/strategies/RK45Strategy.h"
 #include "core/physics/collisions/GrHssCollisionHandler.h"  // Use EHSS as no-op equivalent
 #include "core/physics/collisions/HSSCollisionHandler.h"
 #include "core/physics/reactions/NoReactionHandler.h"
@@ -27,6 +28,7 @@
 #include <H5Cpp.h>
 #include <filesystem>
 #include <memory>
+#include <chrono>
 
 using namespace ICARION;
 using namespace ICARION::integrator;
@@ -269,6 +271,35 @@ TEST_CASE("SimulationEngine: Construction and initialization", "[simulation][eng
 // Single-Domain Tests
 // ============================================================================
 
+TEST_CASE("SimulationEngine: non-SC integration respects the time horizon",
+          "[simulation][engine][horizon]") {
+    for (bool adaptive : {false, true}) {
+        // Integer ratio with accumulated roundoff, fractional final step, and
+        // a remainder smaller than the adaptive strategy's usual minimum dt.
+        for (double horizon : {1e-7, 2.5e-9, 1.00001e-9}) {
+            CAPTURE(adaptive, horizon);
+            auto cfg = create_test_config();
+            cfg.simulation.total_time_s = horizon;
+            cfg.simulation.integrator = adaptive ? "RK45" : "RK4";
+            cfg.simulation.enable_openmp = false;
+            cfg.simulation.compute_derived();
+            auto registry = std::make_shared<ForceRegistry>(cfg.domains[0]);
+            std::shared_ptr<IIntegrationStrategy> strategy;
+            if (adaptive) strategy = std::make_shared<RK45Strategy>();
+            else strategy = std::make_shared<RK4Strategy>();
+            SimulationEngine engine(cfg, {registry}, strategy);
+            auto ion = create_test_ion();
+            ion.vel = Vec3{0, 0, 1000.0};
+            auto result = run_engine_aos(engine, {ion});
+            REQUIRE(result.size() == 1);
+            REQUIRE(result[0].active);
+            REQUIRE_THAT(result[0].t, Catch::Matchers::WithinRel(horizon, 1e-12));
+            REQUIRE_THAT(result[0].pos.z - ion.pos.z,
+                         Catch::Matchers::WithinRel(ion.vel.z * horizon, 1e-10));
+        }
+    }
+}
+
 TEST_CASE("SimulationEngine: Single-domain free-flight trajectory", "[simulation][engine]") {
     auto cfg = create_test_config();
     cfg.simulation.total_time_s = 1e-6;  // 1 μs
@@ -303,7 +334,9 @@ TEST_CASE("SimulationEngine: Single-domain free-flight trajectory", "[simulation
     SECTION("Ion exits domain") {
         std::vector<IonState> ions = {create_test_ion()};
         ions[0].pos = Vec3{0, 0, 0.09};  // Near exit (z=90mm, length=100mm)
-        ions[0].vel = Vec3{0, 0, 10000.0};  // Fast enough to exit in 1μs
+        // Cross strictly before the horizon: exactly 10000 m/s only reaches
+        // the boundary and previously relied on the erroneous extra step.
+        ions[0].vel = Vec3{0, 0, 11000.0};
         
         auto result = run_engine_aos(engine, ions);
         
@@ -314,7 +347,8 @@ TEST_CASE("SimulationEngine: Single-domain free-flight trajectory", "[simulation
     SECTION("Ion hits radial wall") {
         std::vector<IonState> ions = {create_test_ion()};
         ions[0].pos = Vec3{0.009, 0, 0.05};  // r=9mm (near wall at r=10mm)
-        ions[0].vel = Vec3{1000.0, 0, 100.0};  // Radial velocity toward wall
+        // Cross the radial wall before 1 us, not exactly at the horizon.
+        ions[0].vel = Vec3{1100.0, 0, 100.0};
         
         auto result = run_engine_aos(engine, ions);
         
@@ -731,15 +765,28 @@ TEST_CASE("SimulationEngine writes deep collision diagnostics", "[simulation][en
     REQUIRE(H5Lexists(events.getId(), "v_rel_before_ms", H5P_DEFAULT) > 0);
     REQUIRE(H5Lexists(events.getId(), "sigma_event_m2", H5P_DEFAULT) > 0);
     REQUIRE(H5Lexists(events.getId(), "sigma_mt_m2", H5P_DEFAULT) > 0);
+    REQUIRE(H5Lexists(events.getId(), "x_m", H5P_DEFAULT) > 0);
+    REQUIRE(H5Lexists(events.getId(), "y_m", H5P_DEFAULT) > 0);
+    REQUIRE(H5Lexists(events.getId(), "z_m", H5P_DEFAULT) > 0);
 
     std::vector<double> sigma_event(2, 0.0);
     std::vector<double> sigma_mt(2, 0.0);
+    std::vector<double> event_x(2, 0.0);
+    std::vector<double> event_y(2, 0.0);
+    std::vector<double> event_z(2, 0.0);
     events.openDataSet("sigma_event_m2").read(
         sigma_event.data(), H5::PredType::NATIVE_DOUBLE);
     events.openDataSet("sigma_mt_m2").read(
         sigma_mt.data(), H5::PredType::NATIVE_DOUBLE);
+    events.openDataSet("x_m").read(event_x.data(), H5::PredType::NATIVE_DOUBLE);
+    events.openDataSet("y_m").read(event_y.data(), H5::PredType::NATIVE_DOUBLE);
+    events.openDataSet("z_m").read(event_z.data(), H5::PredType::NATIVE_DOUBLE);
     REQUIRE(sigma_event == std::vector<double>{5.5e-19, 5.5e-19});
     REQUIRE(sigma_mt == std::vector<double>{4.5e-19, 4.5e-19});
+    REQUIRE(event_x == std::vector<double>{0.0, 0.0});
+    REQUIRE(event_y == std::vector<double>{0.0, 0.0});
+    CHECK_THAT(event_z[0], Catch::Matchers::WithinAbs(0.0010001, 1e-15));
+    CHECK_THAT(event_z[1], Catch::Matchers::WithinAbs(0.00100021, 1e-15));
 }
 
 TEST_CASE("SimulationEngine surfaces collision exceptions with context", "[simulation][engine][collision]") {
@@ -1021,5 +1068,57 @@ TEST_CASE("SimulationEngine: RNG state persists across timesteps", "[simulation]
         // Test passes as long as system doesn't crash (RNG persistence fix)
         REQUIRE(std::isfinite(result1[0].pos.z));
         REQUIRE(std::isfinite(result2[0].pos.z));
+    }
+}
+
+TEST_CASE("SimulationEngine restores every ion after an event-path field error", "[simulation][engine][boundary][safety]") {
+    class FailSecondIon final:public IForce {
+    public:
+        mutable bool sampled_first_contact=false;
+        Vec3 evaluate(Vec3 p) const {
+            if(p.x==1.) sampled_first_contact=true;
+            if(p.z<.75) throw std::runtime_error("InvalidMask on second ion");
+            return {0.,0.,0.};
+        }
+        Vec3 compute(const core::IonEnsemble& e,size_t i,double,const ForceContext&) const override {return evaluate(e.get_pos(i));}
+        Vec3 compute_soa(const ForceState& s,double,const ForceContext&) const override {return evaluate(s.pos);}
+        std::string name() const override {return "FailSecondIon";}
+    };
+    auto cfg=create_test_config();
+    cfg.simulation.total_time_s=1.;cfg.simulation.dt_s=1.;cfg.simulation.enable_openmp=false;cfg.simulation.compute_derived();
+    auto& domain=cfg.domains[0];domain.instrument=Instrument::TWIMS;
+    domain.geometry.radius_m=1.;domain.geometry.length_m=2.;domain.boundary.type=BoundaryActionType::Absorption;domain.finalize();
+    const auto temporary=std::filesystem::temp_directory_path()/
+        ("icarion_event_rollback_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    cfg.output.folder=temporary.string();
+    std::filesystem::create_directories(temporary);
+    auto registry=std::make_shared<ForceRegistry>(domain);
+    auto force=std::make_unique<FailSecondIon>();auto* observed=force.get();registry->add_force(std::move(force));
+    SimulationEngine engine(cfg,{registry},std::make_shared<RK4Strategy>());
+    auto first=create_test_ion();first.pos={0.,0.,1.};first.vel={2.,0.,0.};
+    auto second=first;second.pos.z=.5;second.vel={0.,0.,1.};
+    const std::vector<IonState> initial{first,second};auto ensemble=core::IonEnsemble::from_legacy(initial);
+    REQUIRE_THROWS_WITH(engine.run(ensemble),"InvalidMask on second ion");
+    REQUIRE(observed->sampled_first_contact);
+    for(size_t i=0;i<initial.size();++i){
+        auto current=ensemble.ion_state(i);
+        REQUIRE(current.pos.x==initial[i].pos.x);REQUIRE(current.pos.y==initial[i].pos.y);REQUIRE(current.pos.z==initial[i].pos.z);
+        REQUIRE(current.vel.x==initial[i].vel.x);REQUIRE(current.vel.y==initial[i].vel.y);REQUIRE(current.vel.z==initial[i].vel.z);
+        REQUIRE(current.active==initial[i].active);REQUIRE(current.death_time_s==initial[i].death_time_s);REQUIRE(current.t==initial[i].t);
+    }
+    std::filesystem::remove_all(temporary);
+}
+
+TEST_CASE("SimulationEngine rejects unsupported reflections before initialization output", "[simulation][boundary][doc_correction]") {
+    for (const auto type : {BoundaryActionType::SpecularReflection,
+                            BoundaryActionType::DiffuseReflection,
+                            BoundaryActionType::ThermalReflection}) {
+        auto cfg = create_test_config();
+        cfg.domains[0].boundary.type = type;
+        auto registry = std::make_shared<ForceRegistry>(cfg.domains[0]);
+        SimulationEngine engine(cfg, {registry}, std::make_shared<RK4Strategy>());
+        auto ensemble = core::IonEnsemble::from_legacy({create_test_ion()});
+        CHECK_THROWS_WITH(engine.run(ensemble),
+                          "Production reflection boundaries are unsupported; use Absorption");
     }
 }

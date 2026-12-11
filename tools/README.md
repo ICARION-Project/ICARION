@@ -1,322 +1,149 @@
-# ICARION Tools
+# Standalone tools
 
-> **Legacy EHSS compatibility tools:** `ccs_precompute --model EHSS`,
-> `ehss_samples_precompute`, `ehss_samples_sanity`, and
-> `ehss_offline_precompute` reproduce earlier EHSS workflows. Their outputs are
-> not `icarion-gr-hss-offline-samples` version 2 files and are not consumed by
-> the strict v1.1.3 GR-HSS runtime. New GR-HSS runs use rigid-site geometry
-> online or a strictly compatible version 2 precompute.
+Tools prepare inputs or inspect existing artifacts; their successful execution does
+not establish absolute physical accuracy. Use a complete source checkout for helpers
+that are not installed. This page owns tool entry points and availability; the
+[collision reference](../docs/COLLISION_MODELS.md) and
+[IPM reference](../rtd/ipm-precomputation.md) own model and file semantics.
 
-## ccs_precompute (HSS and legacy EHSS maps)
+## Build and availability
 
-Derive gas-specific CCS maps from a reference CCS value and store them in a
-species database JSON.
-
-### Build
-
-Use the CMake target:
-```bash
-cmake --build build --target ccs_precompute
-```
-
-The binary is written to your build directory (for example `build/ccs_precompute`
-with single-config generators).
-
-### Usage
+Single-config build-tree executables are under `build/src/`, not `build/`.
+`ccs_precompute`, `ehss_samples_precompute`, `ehss_offline_precompute` and
+`interaction_potential_precompute` are declared in Full and Core builds.
+`fieldsolver` is Full-only. Installed executable names are unchanged and the
+trajectory program also has an installed `icarion` alias. Building only main does
+not build every precompute target.
 
 ```bash
-build/ccs_precompute \
-  --input species.json \
-  --output species_with_ccs.json \
-  --species H3O+,NH4+ \
-  --ref-gas He \
-  --ref-ccs-A2 110.0 \
-  [--model HSS|EHSS] \
-  [--override] \
-  [--n-orientations 300]
+cmake --build build --target interaction_potential_precompute --parallel 2
+build/src/interaction_potential_precompute --help
 ```
 
-### Options
+Some compatibility binaries print usage with nonzero status even for `--help`.
+Check the source/parser and output; do not classify a usage-only probe as a scientific
+run. Python help is available for the listed argparse helpers. System dependencies
+and source/private-install layout are in [packaging](../docs/PACKAGING.md).
 
-- `--input`: Species JSON containing a top-level `species` object.
-- `--output`: Output JSON path.
-- `--species`: Comma-separated species IDs to update.
-- `--ref-gas`: Reference gas for `--ref-ccs-A2`.
-- `--ref-ccs-A2`: Reference CCS in A^2.
-- `--model`: `HSS` (default) or `EHSS`.
-- `--override`: Overwrite existing `CCS_<model>` entries.
-- `--n-orientations`: Number of orientations for the EHSS OAPA projection
-  (default: 300).
+## Tool inventory
 
-### Supported gases
+| Entry point | Inputs and output | Availability / scope |
+| --- | --- | --- |
+| `ccs_precompute` | Species database and reference gas/CCS -> species JSON with gas-specific CCS maps. | Full/Core executable; HSS or legacy EHSS approximation. |
+| `ehss_samples_precompute` | Species geometry -> orientation/projected-area JSON. | Full/Core compatibility executable; not strict GR-HSS version2. |
+| `ehss_offline_precompute` | Species/gas geometry sampling -> legacy version1 JSON or HDF5 cross-section/scattering table. | Full/Core compatibility executable; not a current strict GR-HSS table. |
+| `interaction_potential_precompute` | Species/molecular/potential inputs and numerical sampling -> IPM HDF5 table/checkpoint; optional deflection CSV. | Full/Core executable; CPU/OpenMP precomputation, potentially expensive. |
+| `fieldsolver` | Public field config/geometry/mesh -> requested Cartesian/RZ/native field artifacts. | Full executable; see [FieldSolver](../rtd/fieldsolver.md). |
+| `fieldsolver_geometry_build.py` | Geometry recipe + `--mesh-output`, optional `--geometry-output` -> mesh/geometry/manifest. | Full-installed script and `icarion-fieldsolver-geometry-build` alias; Python/Gmsh required. |
+| `fieldsolver_replay.py` | Field HDF5 + new `--output-dir` -> verified embedded solve inputs/configuration. | Full-installed script. Expects supported `/fieldsolver_provenance`; not automatic native-artifact or trajectory replay. |
+| `convert_field_array_format.py` | Input HDF5, optional output, explicit `--overwrite` -> inspect or convert unversioned Cartesian data to v1. | Source-only Python helper; h5py/NumPy and source validation contract module. It cannot recover missing physical units/geometry. |
+| `ehss_samples_sanity.py` | Legacy samples, gas/bin/geometry/plot options -> summaries and optional PNGs. | Source-only Python compatibility helper, not a scientific acceptance gate. |
+| `generate_twims_ring_array_example.py` | Ring/phase/mesh/field/trajectory controls -> JSON recipe/configurations. | Source-only Python generator; field maps are produced later by Full preprocessing, not by JSON generation alone. |
+| `generate_ipm_example_samples.sh` | Environment-selected binary, species and numerical controls -> generated example tables. | Source-only shell workflow; can launch expensive precomputations. |
+| `run_fem_sc_scaling.py` | Benchmark and FieldSolver executables, optional main, new output directory -> repeated timings/fields/energy evidence. | Source-only diagnostic workflow; not a release gate or general scalable-SC validity claim. |
+| `benchmark_fem_reaction_compare.py` | Reference/candidate benchmark outputs, explicit tolerances -> field comparison. | Source-only h5py/NumPy diagnostic; defaults belong to that benchmark comparison. |
 
-`He`, `Ar`, `CO2`, `Ne`, `N2`, `O2`, `H2O`
+Strict GR-HSS version-2 serialization/loading is implemented by
+`src/core/physics/collisions/GrHssPrecompute.*`, with rigid-site/neutral/parameter
+provenance and compatibility checks. The current target graph supplies no dedicated
+standalone GR-HSS table generator. Do not rename a legacy EHSS artifact or IPM table
+to use it as `gr_hss_precompute_file`. Online rigid-site GR-HSS and its compatible
+table path have the scope described in [collision models](../docs/COLLISION_MODELS.md#gr-hss).
 
-### Output fields
+## CCS and legacy EHSS interfaces
 
-For each selected ion species (charge != 0), the tool writes:
+`ccs_precompute` requires `--input`, `--output`, `--ref-gas`, a positive
+`--ref-ccs-A2` and a nonempty `--species` list of comma-separated IDs.
+`--model` defaults to HSS and `--n-orientations` to 300. An unrecognized model
+name is reset to HSS by this compatibility parser; check the resulting map key.
+`--override` permits replacement of existing map entries. Supported built-in gas
+radii cover He, Ar, CO2, Ne, N2, O2 and H2O. CCS input/output uses Å²; internal
+areas use m². HSS derives an effective radius from the reference area, not an
+independent molecular transport calculation.
 
-- `CCS_reference_gas`: The reference gas name.
-- `CCS_model`: `HSS` or `EHSS`.
-- `CCS_HSS` or `CCS_EHSS`: Gas-to-CCS map in A^2.
+Legacy EHSS mode averages an enclosing projected disk from geometry, rather than
+computing the union of projected sites;
+missing/unloadable geometry can warn and retain HSS-derived entries under the
+legacy key. That behavior is not a strict GR-HSS geometry validation path.
+`ehss_samples_precompute` requires input/output/species and defaults to 300
+orientations, 8000 samples/orientation and seed12345. It writes quaternion/projected
+area samples for its built-in gas radii.
 
-When `--model EHSS` is selected, the tool attempts a geometry-based OAPA
-projection using `geometry_file` (resolved relative to the input JSON). If
-geometry is missing or fails to load, a warning is emitted and the HSS-derived
-map is kept under `CCS_EHSS`.
+`ehss_offline_precompute` requires input/output/species; defaults are gas He,
+1000 orientations, 10000 area samples, 2000 conditional scattering samples and
+seed12345. It centers geometry by default. Format can be JSON or HDF5, selected
+explicitly or from the output suffix. Its `ehss_offline_samples` version1 data include
+orientations, `sigma_eff_m2` and conditional cosine samples. These compatibility
+outputs do not satisfy the strict version2 GR-HSS contact/geometry contract.
 
-### References
+## Interaction-potential precomputation
 
-See `docs/CONFIG_GUIDE.md` for how the CCS maps are referenced in configurations.
+Required options are `--input`, `--species`, `--output`. The species database
+provides the selected molecular geometry/parameters. Relative geometry is resolved
+from that database; auxiliary gas/element files and default resource paths also
+need to be available. Run from a suitable source/resource directory or provide
+explicit files, especially from a custom installation prefix.
 
----
+| Setting | Actual defaults / units / limits |
+| --- | --- |
+| Gas/model | He, `mono`; built-in masses/parameters cover He, Ar, CO2, Ne, N2, O2, H2O where the selected model permits. Diatomic implementation is N2-specific. |
+| Potential/parameters | `lj1264`, `sigma_epsilon`, Lorentz–Berthelot `lb`, partial polarization. `exp6` and explicit MMFF/pair alternatives have compatibility rules; `mmff_reij` requires exp6. |
+| Velocity grid |32 natural-log relative-speed bins; explicit `--v-min`/`--v-max` are m/s. Default range derives from selected/reference temperature, with 300 K fallback. This is not a temperature-averaged mobility calculation. |
+| Orientations |50; `qmc` default, with `random`, `lebedev`, `rqmc` alternatives. Runtime orientation sampling uses the stored table contract; it does not generally consume Lebedev weights. |
+| Impact trials |20000 per orientation/velocity cell; uniform disk uses square-root radial sampling. `--impact-grid random|rqmc` defaults to random. Impact/cutoff lengths exposed with `-A` are Å. |
+| Correlated sampling |`--common-energy-samples` reuses normalized impact samples across velocity bins. RQMC orientation/impact and CRN require `--gas-model mono`; restrictions also apply to deflection scans. |
+| Seed/threads |Omitted seed derives from species/gas; explicit uint64 seed is recorded. Threads0 means runtime default when OpenMP is present. Equal seeds/sampling modes do not establish absolute physical accuracy. |
+| Integration controls |Deflection tolerance1e-4, initial b guess20 Å, b growth2, relative b tolerance1e-3, eta-dt0.02, max steps200000, allowed non-asymptotic fraction0.005. These are tool defaults, not universal scientific acceptance settings. |
+| Output |HDF5 runtime table by default, full conditional momentum CDF. `--compact-dp-stats` selects a lower-fidelity statistics path. Although help/parser mentions JSON, ordinary JSON table output is not implemented. |
 
-## ehss_samples_precompute (legacy v1.x)
+Orientation/impact RQMC uses randomized shifts; independent replicates and convergence
+remain needed for uncertainty. Common Random Numbers can reduce comparison noise,
+not model bias. Event-rate `sigma_event_m2`, diagnostic momentum-transfer
+`sigma_mt_m2` and projected geometric areas are different observables. Do not
+substitute one for another or infer mobility accuracy from repeatability.
 
-Precompute orientation-sampled projection areas for the legacy EHSS workflow and store them in a
-per-species JSON file that can be referenced from `EHSS_samples_file`.
-
-### Build
+A command template for generating a normal HDF5 table is:
 
 ```bash
-cmake --build build --target ehss_samples_precompute
+build/src/interaction_potential_precompute --input data/species_database_v1.json --species H3O+ --gas He --output /tmp/H3O_He_ipm.h5 --seed 12345
 ```
 
-### Usage
+This is an expensive generation command, not a bounded smoke check. Follow the
+[IPM reference](../rtd/ipm-precomputation.md) for completed-table checks, provenance,
+coverage, runtime use and unchanged scientific criteria. The example shell workflow
+sets stricter max-step/non-asymptotic controls than the ordinary CLI defaults; do
+not loosen those merely to pass validation.
 
-```bash
-build/ehss_samples_precompute \
-  --input species.json \
-  --output samples.json \
-  --species H3O+ \
-  [--n-orientations 300] \
-  [--n-samples 8000] \
-  [--seed 12345]
-```
+Compact output supports `--checkpoint-cells` and `--resume`; full CDF does not support
+periodic checkpoints. Resume checks resolved settings, seed, grids, used input hashes
+and annotation compatibility before reusing completed cells. Checkpoint completeness
+is distinct from a production success marker. `--stop-after-checkpoint` deliberately
+returns 2 after an incomplete checkpoint. JSON/help output, an existing HDF5 file or
+exit2 is not a completed production table.
 
-### Options
+`--note`/`--note-file` attach bounded UTF-8 annotation metadata; they are not physical
+parameters. Resume preserves the original annotation and requires any supplied
+content to match. See the [IPM metadata reference](../rtd/ipm-precomputation.md#checkpoint-and-resume-workflow)
+for exact provenance and resume semantics.
 
-- `--input`: Species JSON containing a top-level `species` object.
-- `--output`: Output samples JSON path.
-- `--species`: Target species ID (must include `geometry_file`).
-- `--n-orientations`: Number of random orientations to sample.
-- `--n-samples`: Monte Carlo samples per orientation.
-- `--seed`: RNG seed (default: 12345).
+## Geometry and field utilities
 
-### Notes
+Geometry Builder supports its specified primitives, STEP volume/RZ surface import
+and Boolean operations using Gmsh/OpenCASCADE. This is mesh preprocessing; arbitrary
+CAD contact geometry and curved FEM elements do not follow from a successful import.
+Use [the example inventory](../examples/fieldsolver/README.md) for recipe and solve
+prerequisites. Generated meshes and maps need their original units, boundary labels
+and scientific provenance.
 
-- Uses Monte Carlo estimation of the projected union area per orientation.
-- Samples are computed for each supported gas radius (same list as above).
-- Output fields include `orientations_quat` and `areas_by_gas_m2`.
+The TWIMS generator defaults to 40 rings/8 phases and writes configurations for later
+field preparation and a collisional trajectory. Help exposes dimensions, field and
+sampling controls. The finite-ring workflow is not calibrated quantitative TWIMS
+transport validation. Conversion/replay helpers likewise preserve stated formats;
+they do not convert incompatible native/coefficient/trajectory artifacts into an
+equivalent physical calculation.
 
----
-
-## ehss_samples_sanity (legacy v1.x)
-
-Sanity checks for EHSS samples: summary stats, optional OAPA comparison, and
-histogram plots (Agg backend).
-
-### Usage
-
-```bash
-tools/ehss_samples_sanity.py --input samples.json --gas N2 --bins 30
-tools/ehss_samples_sanity.py --input samples.json --geometry-file molecule.json --plot-dir /tmp/ehss_hists
-```
-
-### Options
-
-- `--input`: Samples JSON path.
-- `--gas`: Gas key to inspect (default: all).
-- `--bins`: Histogram bins (default: 20).
-- `--geometry-file`: Geometry JSON for OAPA mean comparison.
-- `--plot`: Output PNG for a single gas histogram (requires `--gas`).
-- `--plot-dir`: Output directory for per-gas histograms.
-
-### References
-
-This legacy field is not used by the strict v1.1.3 GR-HSS runtime; see
-`docs/CONFIG_GUIDE.md` for the current geometry and precompute fields.
-
----
-
-## ehss_offline_precompute (legacy v1.x)
-
-Precompute single-gas legacy EHSS collision samples for `EHSS_offline_samples_file`.
-The runtime uses these files instead of atom-sphere ray casting in single-gas
-legacy EHSS runs.
-
-### Build
-
-```bash
-cmake --build build --target ehss_offline_precompute
-```
-
-### Usage
-
-```bash
-build/src/ehss_offline_precompute \
-  --input species.json \
-  --output h3o_ehss_he.h5 \
-  --species H3O+ \
-  --gas He \
-  [--format hdf5|json] \
-  [--n-orientations 1000] \
-  [--n-sigma-samples 10000] \
-  [--n-mu-samples 2000]
-```
-
-### Runtime Format
-
-JSON and HDF5 use the same logical fields:
-
-- `format`: `ehss_offline_samples`
-- `version`: `1`
-- `species_id`: species key used to generate the file
-- `gas`: gas species for which the file is valid
-- `units`: `sigma_eff_m2,mu`
-- `orientations_quat`: shape `(N, 4)`, sampled molecular orientations
-- `sigma_eff_m2`: shape `(N)`, orientation-specific EHSS cross section
-- `mu_samples`: shape `(N, M)`, conditional samples of `cos(theta)` for accepted first-contact collisions
-
-The precompute step finds the first atom contact for each accepted projected ray
-and stores only the resulting scattering distribution. The runtime therefore
-does not need molecular geometry on the offline path.
-
----
-
-## interaction_potential_precompute
-
-Precompute interaction-potential collision lookup data for `ipm_samples_file`.
-The tool integrates classical trajectories for each orientation and relative
-velocity bin, then writes a runtime HDF5 lookup file.
-
-`--note TEXT` or `--note-file FILE` adds optional human context under `/metadata/annotations`. Notes are exact-byte UTF-8 strings up to 65,536 bytes; file provenance stores only the basename. Resume preserves the original annotation and rejects additions, removals, corruption, or changed content.
-
-### Build
-
-```bash
-cmake --build build --target interaction_potential_precompute
-```
-
-### Usage
-
-```bash
-build/src/interaction_potential_precompute \
-  --input species.json \
-  --species H3O+ \
-  --output h3o_ipm_he.h5 \
-  --gas He \
-  [--potential lj1264] \
-  [--n-orientations 50] \
-  [--n-trials 20000] \
-  [--v-bins 32] \
-  [--store-full-cdf] [--compact-dp-stats]
-```
-
-The default orientation grid is `qmc`. `lebedev` remains available for explicit
-experiments, but v1.1 runtime sampling treats stored orientations uniformly by
-index and does not consume Lebedev quadrature weights.
-
-`tools/generate_ipm_example_samples.sh` regenerates the bundled example HDF5
-tables with strict settings: `MAX_NON_ASYMPTOTIC_FRAC=0` and
-`MAX_STEPS=1000000` by default. Override these environment variables only when
-you intentionally want exploratory, non-release sample tables.
-
-### Runtime Format
-
-HDF5 attributes:
-
-- `format`: `ipm_offline_samples`
-- `version`: `1`
-- `species_id`, `gas`, `gas_model`
-- `mixing_rule`, `polarization`, `potential`, `param_model`
-- `units`: `logv, sigma_mt_m2, sigma_event_m2, b_max_m, dp_SI`
-- `n_orientations`, `v_bins`, `seed`
-- `max_non_asymptotic_fraction`, `max_steps`
-
-Required datasets:
-
-- `logv_bins`: shape `(K)`, natural-log relative-speed bins
-- `orientations_quat`: shape `(N, 4)`
-- `sigma_event_m2`: shape `(N, K)`, geometric event cross section used by the runtime event rate
-- `sigma_mt_m2`: shape `(N, K)`, momentum-transfer cross section retained for diagnostics/auditing
-- `b_max_m`: shape `(N, K)`, impact parameter integration cutoff
-- `attempted_trajectories`: shape `(N, K)`, sampled trajectories in each cell
-- `accepted_trajectories`: shape `(N, K)`, trajectories that reached the asymptotic quality gate
-- `rejected_non_asymptotic`: shape `(N, K)`, trajectories rejected by the asymptotic quality gate
-- `max_energy_step_error`: shape `(N, K)`, maximum accepted-step relative energy change seen in the cell
-- `max_energy_cumulative_error`: shape `(N, K)`, maximum relative energy deviation from the initial total energy seen in the cell
-
-Full-CDF datasets (default/recommended):
-
-- `cdf_offsets`: shape `(N, K)`
-- `cdf_counts`: shape `(N, K)`
-- `cdf_values`: shape `(S)`, cumulative weights for sampled momentum kicks
-- `dp_samples`: shape `(S, 3)`, sampled momentum kicks in SI units
-
-Fallback statistics:
-
-- `dp_stats`: shape `(N, K, 4)`, area-sampled mean parallel/perpendicular momentum kick and variances
-
-If the full CDF is absent, the runtime samples from `dp_stats`; if present, it
-uses `cdf_*` and `dp_samples` for the higher-fidelity momentum-kick distribution.
-Runtime event rates use `sigma_event_m2`; `sigma_mt_m2` is not applied a second
-time to the stored momentum kicks.
-
-### Reproducibility metadata
-
-IPM HDF5 files are self-describing. In addition to the backward-compatible
-root attributes and numerical datasets above, `/metadata` records the metadata
-schema and data format versions, ICARION/Git/compiler/build information,
-non-identifying system information, the RNG and per-cell seed scheme, resolved ion and neutral
-definitions, every resolved precompute option, and completion/checkpoint state.
-Neutral parameter source datasets use the exact values `built_in`,
-`parameter_file`, `cli_override`, `derived_isotropic_fallback`, and `not_used`.
-The species database entry and molecular geometry are stored with their filenames,
-SHA-256 hashes, and embedded text. Gas and element parameter files and a
-Lebedev grid (when used) are handled the same way; identical files are embedded
-only once and cross-referenced. Required input hashing failures abort the write
-instead of recording a misleading successful hash.
-Input bytes and hashes are captured before numerical work begins and reused for
-every checkpoint and the final file. Resume validates the numerical settings,
-grids, seed, models, and all used input hashes before accepting prior cells.
-Local usernames, hostnames, and absolute paths are intentionally omitted from
-IPM metadata.
-
-For checkpoint-workflow testing, `--stop-after-checkpoint` deliberately stops
-after the first checkpoint and returns exit status 2. It requires
-`--checkpoint-cells > 0` together with `--compact-dp-stats`; the resulting file
-is explicitly marked incomplete and is not reported as a successful final run.
-
-Inspect the hierarchy from a shell with:
-
-```bash
-h5dump -n h3o_ipm_he.h5
-h5dump -d /metadata/precompute/temperature_K h3o_ipm_he.h5
-```
-
-Or with Python/h5py:
-
-```python
-import h5py
-
-with h5py.File("h3o_ipm_he.h5", "r") as h5:
-    print(h5["metadata/software/icarion_version"][()].decode())
-    print(h5["metadata/inputs/hashes/molecular_geometry_sha256"][()].decode())
-    geometry = h5["metadata/inputs/blobs/molecular_geometry"][()].decode()
-```
-
-The optional `/metadata` hierarchy does not change IPM format version 1. Older
-readers continue to use the root attributes and numerical datasets and ignore
-the additional group.
-
-The CDF and `dp_stats` payloads contain only trajectories that passed the
-asymptotic quality gate. Keep `rejected_non_asymptotic` at zero for strict
-production tables. A nonzero reject fraction introduces an unresolved
-conditioning bias; `max_non_asymptotic_fraction` bounds only the fraction of
-unresolved trajectories, not the resulting error in transport moments.
-
-Use the default full-CDF output for scientific production runs. The
-`--compact-dp-stats` path is a lower-fidelity legacy/debug format: it preserves
-only four moments per orientation/speed cell and cannot retain correlations,
-non-Gaussian tails, or per-event kinematic bounds from the offline trajectories.
+Only Geometry Builder and FieldSolver replay Python scripts are installed by the
+current Full runtime rules. The other Python/shell helpers need a source checkout.
+Runtime packages can omit generated example HDF5 files and unshipped molecular
+artifacts. Check [installed contents](../docs/PACKAGING.md#installed-contents) before
+using a source-tree command with an installed prefix.

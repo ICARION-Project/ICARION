@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <stdexcept>
+#include "core/physics/spacecharge/SpaceChargeEnergy.h"
 
 #include "core/types/IonEnsemble.h"
 #include "core/types/Vec3.h"
@@ -16,7 +18,7 @@ namespace ICARION::physics {
  * @brief Strategy interface for space-charge solvers/models.
  *
  * Implementations encapsulate how charge deposition / Poisson solve / GPU kernels are run.
- * SimulationEngine or a dedicated force calls `update_fields()` once per timestep and then
+ * SimulationEngine calls `update_fields()` for each synchronized RK stage and then
  * samples per-ion electric fields via `sample_electric_field()`.
  */
 class ISpaceChargeModel {
@@ -26,7 +28,7 @@ public:
     /**
      * @brief Update internal field state based on current ion ensemble.
      *
-     * @param ions  SoA ensemble (positions, charges) for the active domain.
+     * @param ions Whole SoA ensemble. Models retain indices; active/born sources only.
      * @param time_s Current simulation time in seconds (for adaptive tolerances etc.).
      */
     virtual void update_fields(const core::IonEnsemble& ions, double time_s) = 0;
@@ -43,6 +45,11 @@ public:
      * @brief Model identifier (for logging / diagnostics).
      */
     virtual std::string name() const = 0;
+    virtual bool supports_energy_diagnostics() const { return false; }
+    // Recompute from the supplied accepted state, never stale RK stage caches.
+    virtual SpaceChargeEnergy evaluate_energy(const core::IonEnsemble&) {
+        throw std::logic_error("Energy diagnostics unsupported by this SC model");
+    }
 };
 
 using SpaceChargeModelPtr = std::shared_ptr<ISpaceChargeModel>;

@@ -37,6 +37,9 @@ public:
             {"ims", Instrument::IMS},
             {"tims", Instrument::TIMS},
             {"tims_tunnel", Instrument::TIMS},
+            {"twims", Instrument::TWIMS},
+            {"traveling_wave_ims", Instrument::TWIMS},
+            {"travelling_wave_ims", Instrument::TWIMS},
             {"sifdt-ms", Instrument::IMS},
             {"sifdt_ms", Instrument::IMS},
             {"sifdt", Instrument::IMS},
@@ -146,6 +149,7 @@ public:
             case Instrument::FTICR: return "FT-ICR";
             case Instrument::NoFixedInstrument: return "Custom";
             case Instrument::TIMS: return "TIMS";
+            case Instrument::TWIMS: return "TWIMS";
             case Instrument::UnknownInstrument: return "Unknown";
             default: return "Unknown";
         }
@@ -221,12 +225,13 @@ public:
             {"auto", SpaceChargeModel::Auto},
             {"direct", SpaceChargeModel::Direct},
             {"grid", SpaceChargeModel::Grid},
-            {"gpu", SpaceChargeModel::GPU}
+            {"gpu", SpaceChargeModel::GPU},
+            {"fem_reaction", SpaceChargeModel::FemReaction}
         };
         auto it = map.find(to_lower(str));
         if (it == map.end()) {
             throw std::runtime_error(
-                "Unknown space_charge_model: '" + str + "'. Expected: auto, direct, grid, gpu");
+                "Unknown space_charge_model: '" + str + "'. Expected: auto, direct, grid, gpu, fem_reaction");
         }
         return it->second;
     }
@@ -237,6 +242,7 @@ public:
             case SpaceChargeModel::Direct: return "direct";
             case SpaceChargeModel::Grid: return "grid";
             case SpaceChargeModel::GPU: return "gpu";
+            case SpaceChargeModel::FemReaction: return "fem_reaction";
             default: return "auto";
         }
     }

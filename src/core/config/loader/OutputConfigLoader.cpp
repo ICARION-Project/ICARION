@@ -29,6 +29,18 @@ OutputConfig OutputConfigLoader::load(const Json::Value& json) {
         config.print_progress = json["print_progress"].asBool();
     }
 
+    if (json.isMember("embed_field_arrays")) {
+        if (!json["embed_field_arrays"].isBool())
+            throw std::runtime_error("output.embed_field_arrays must be boolean");
+        config.embed_field_arrays = json["embed_field_arrays"].asBool();
+    }
+
+    if (json.isMember("space_charge_energy")) {
+        if (!json["space_charge_energy"].isBool())
+            throw std::runtime_error("output.space_charge_energy must be boolean");
+        config.space_charge_energy = json["space_charge_energy"].asBool();
+    }
+
     // Optional RAM cap for trajectory buffer
     if (json.isMember("buffer_byte_cap") && json["buffer_byte_cap"].isNumeric()) {
         auto cap = json["buffer_byte_cap"].asInt64();

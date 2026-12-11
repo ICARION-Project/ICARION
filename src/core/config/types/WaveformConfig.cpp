@@ -4,8 +4,39 @@
 #include "WaveformConfig.h"
 #include <stdexcept>
 #include <algorithm>
+#include <type_traits>
 
 namespace ICARION::config {
+
+void Waveform::scale_values(double factor) {
+    if (!std::isfinite(factor)) {
+        throw std::invalid_argument("Waveform scale must be finite");
+    }
+    std::visit([factor](auto& w) {
+        using T = std::decay_t<decltype(w)>;
+        if constexpr (std::is_same_v<T, ConstantWaveform>) {
+            w.value *= factor;
+        } else if constexpr (std::is_same_v<T, LinearWaveform>) {
+            w.start_value *= factor;
+            w.end_value *= factor;
+        } else if constexpr (std::is_same_v<T, QuadraticWaveform>) {
+            w.a *= factor;
+            w.b *= factor;
+            w.c *= factor;
+        } else if constexpr (std::is_same_v<T, ExponentialWaveform> ||
+                             std::is_same_v<T, SinusoidalWaveform>) {
+            w.offset *= factor;
+            w.amplitude *= factor;
+        } else if constexpr (std::is_same_v<T, PWMWaveform> ||
+                             std::is_same_v<T, PulsedWaveform>) {
+            w.low_value *= factor;
+            w.high_value *= factor;
+        } else {
+            static_assert(std::is_same_v<T, ArbitraryWaveform>);
+            for (auto& value : w.values) value *= factor;
+        }
+    }, data);
+}
 
 double ArbitraryWaveform::evaluate(double t) const {
     if (times_s.empty() || values.empty()) {

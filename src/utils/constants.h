@@ -11,6 +11,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+inline constexpr double TWO_PI = 2.0 * M_PI;
+
 // Fundamental physical constants:
 inline constexpr double AMU_TO_KG          = 1.66053906660e-27;  // 1 atomic mass unit in kg
 inline constexpr double ELEM_CHARGE_C      = 1.602176634e-19;    // Elementary charge (Coulombs)

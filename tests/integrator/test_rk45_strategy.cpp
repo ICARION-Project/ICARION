@@ -185,6 +185,34 @@ TEST_CASE("RK45Strategy: batch adaptive stage refresh callback fires once per st
     REQUIRE_THAT(stage_times[6], WithinAbs(0.01, 1e-15));
 }
 
+TEST_CASE("RK45Strategy: strict batch rejection remains bounded and restores the ensemble",
+          "[integrator][rk45][batch][spacecharge]") {
+    RK45Strategy::AdaptiveConfig config;
+    config.atol = config.rtol = 1e-14;
+    config.absolute_min_step_s = 1.0;
+    config.accept_at_dt_min = false;
+    RK45Strategy strategy(config);
+    strategy.enable_stats(true);
+    auto domain = create_test_domain();
+    auto registry = std::make_shared<ForceRegistry>(domain);
+    registry->add_force(std::make_unique<HarmonicOscillatorForce>(1.0));
+    auto ion = create_test_ion(1.0, 1.0);
+    ion.pos = {1.0, 0.2, 0.3};
+    ion.vel = {0.1, 0.2, 0.3};
+    ion.active = ion.born = true;
+    auto ensemble = IonEnsemble::from_legacy({ion});
+    REQUIRE_THROWS_AS(strategy.step_batch_adaptive(ensemble, 0, 1, {registry}, {0}), std::runtime_error);
+    CHECK(strategy.get_stats().accepted_steps == 0);
+    CHECK(strategy.get_stats().rejected_steps > 0);
+    CHECK(strategy.get_stats().rejected_steps <= 32);
+    CHECK(ensemble.pos_x_data()[0] == ion.pos.x);
+    CHECK(ensemble.pos_y_data()[0] == ion.pos.y);
+    CHECK(ensemble.pos_z_data()[0] == ion.pos.z);
+    CHECK(ensemble.vel_x_data()[0] == ion.vel.x);
+    CHECK(ensemble.vel_y_data()[0] == ion.vel.y);
+    CHECK(ensemble.vel_z_data()[0] == ion.vel.z);
+}
+
 // =============================================================================
 // TEST: Free Fall (Constant Acceleration)
 // =============================================================================

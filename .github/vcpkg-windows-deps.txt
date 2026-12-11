@@ -1,3 +1,4 @@
+catch2:x64-windows
 eigen3:x64-windows
 hdf5[cpp]:x64-windows
 jsoncpp:x64-windows

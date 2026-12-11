@@ -30,7 +30,8 @@ enum class SpaceChargeModel {
     Auto,   ///< Automatic selection based on particle count / GPU availability
     Direct, ///< O(N^2) direct summation
     Grid,   ///< Particle-mesh / grid-based solver
-    GPU     ///< GPU-accelerated model when CUDA support is available
+    GPU,    ///< GPU-accelerated model when CUDA support is available
+    FemReaction ///< Experimental direct pairs plus fixed-electrode P1 FEM response
 };
 
 /**

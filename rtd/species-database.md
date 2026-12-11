@@ -1,117 +1,89 @@
 # Species database
 
-The species database maps species IDs such as `H3O+` or `PentanalH+` to physical properties used by ICARION. Config files then refer to these species by ID. Species databases are referenced from the main simulation configuration; see [Configuration files](configuration.md).
+The species database connects an identifier such as `H3O+` to its physical
+properties. Ion initialization and reaction channels use this identifier exactly,
+including spelling and case. The optional `name` is a label, not an identifier.
+Species files contain JSON and are selected with top-level `species_database` in
+the [simulation configuration](configuration.md).
 
-A species database is normally referenced at the top level of a simulation config:
+## Small species database
 
-```json
-{
-  "species_database": "data/species_database_v1.json"
-}
-```
-
-Using a database avoids repeating mass, charge, mobility, and collision cross section parameters in every simulation file.
-
----
-
-## Minimal species database
-
-The smallest useful species database contains a `species` object. Each key is the species ID used in configs, ion initialization, and reactions.
+Save the following as `species.json` beside the complete configuration on the
+[configuration page](configuration.md#start-from-a-complete-example):
 
 ```json
 {
   "species": {
     "H3O+": {
-      "name": "Hydronium ion",
       "mass_amu": 19.02,
       "charge": 1,
       "mobility_cm2Vs": 24.1,
-      "CCS_A2": 24.9,
-      "reference_temperature_K": 298.15,
-      "reference_pressure_Pa": 101325.0,
-      "ccs_method": "MobCal-MPI 2.0"
-    },
-    "PentanalH+": {
-      "name": "Pentanal protonated",
-      "mass_amu": 87.0,
-      "charge": 1,
-      "mobility_cm2Vs": 10.25,
-      "CCS_A2": 53.7
-    },
-    "He": {
-      "name": "Helium",
-      "mass_amu": 4.0026,
-      "charge": 0
+      "CCS_A2": 24.9
     }
   }
 }
 ```
 
----
+These mobility and area values illustrate input syntax. Their use for a particular
+gas and transport measurement needs appropriate reference data and validation.
+Mass and integer charge are required for every species; mobility, area and geometry
+are required only by the selected physical model. A neutral entry uses `charge: 0`.
+The loader warns when an ion has neither mobility nor generic CCS, but that warning
+does not establish whether the selected model has sufficient data.
 
-## Required and optional fields
+## Properties, units and model use
 
-### Required for every species
+| Key | Input unit or format | Meaning and use |
+| --- | --- | --- |
+| `mass_amu` | Atomic mass units, positive | Particle mass; converted using `AMU_TO_KG` |
+| `charge` | Integer elementary charges | Signed charge state; multiplied by the elementary charge |
+| `mobility_cm2Vs` | cm²/(V s) | Reduced mobility for Friction and its OU coupling; multiplied by `1e-4` for SI |
+| `CCS_A2` | Å² | Generic area copied into the particle; HSS fallback and mixture mobility estimates; multiplied by `1e-20` |
+| `CCS_HSS` | Object mapping gas IDs to Å² | Gas-specific HSS event areas; also used in the mixture mobility heuristic |
+| `CCS_reference_gas` | Gas ID string | Reference for HSS conversion between effective gas radii when a target area is absent |
+| `CCS_model` | Model label | Provenance label; does not select the runtime collision model |
+| `polarizability_A3` | Å³ | Polarizability volume, converted by `1e-30`; not a general override of the runtime's built-in gas properties |
+| `geometry_file` | Molecular JSON file | Required ion geometry for strict GR-HSS, including when a precomputed GR-HSS table is used |
+| `gr_hss_precompute_file` | Version-2 GR-HSS JSON table | Optional compatible table for one ion–neutral pair |
+| `ipm_samples_file` | IPM HDF5 table | Required table for InteractionPotentialModel |
+| `CCS_EHSS` | Gas-to-area map, Å² | Retained legacy data; not consumed by strict GR-HSS |
+| `EHSS_samples_file`, `EHSS_offline_samples_file` | Legacy file paths | Retained compatibility fields; not strict GR-HSS inputs |
+| `name`, `ccs_method` | Strings | Human-readable name and provenance |
+| `reference_temperature_K`, `reference_pressure_Pa` | K, Pa | Reference-condition metadata; not temperature-dependent property tables |
 
-| Field | Unit | Meaning |
-|---|---:|---|
-| `mass_amu` | amu | Molecular or atomic mass. Converted internally to kg. |
-| `charge` | elementary charge units | Integer charge state. `1` means singly charged cation; `0` means neutral. |
+Missing optional properties are not measurements of zero. For single-gas Friction,
+a missing positive mobility gives no drag; OU requires a positive local relaxation
+rate and fails if it cannot be obtained. For HSS, the handler uses its resolved area
+or, in the single-gas path, produces no event for a nonpositive area. Supply the
+intended inputs explicitly. Reactions replace a particle's mass, charge, generic
+CCS and mobility with the product entry, so product properties also matter for
+subsequent transport.
 
-### Common ion fields
+The parser does not load a free-form `note` property into the species object.
+Keep unsupported annotations in an accompanying description, or use the main
+configuration's supported `metadata` note. The schema is stricter than the C++
+loader for several optional values and identifier patterns; validate both the
+file structure and its physical use.
 
-| Field | Unit | Meaning |
-|---|---:|---|
-| `mobility_cm2Vs` | cm²/(V s) | Reduced mobility used by deterministic mobility/friction-style models. |
-| `CCS_A2` | Å² | Collision cross section used by collision models when no gas-specific value is given. |
-| `CCS_HSS` | Å² by gas | Gas-specific CCS map for HSS collision model. |
-| `CCS_EHSS` | Å² by gas | Legacy EHSS CCS map; not consumed by strict GR-HSS. |
-| `geometry_file` | path | Required ion geometry for strict GR-HSS. |
-| `gr_hss_precompute_file` | path | Optional strict `icarion-gr-hss-offline-samples` version 2 file. |
-| `EHSS_samples_file` | path | Legacy v1.x EHSS orientation file; not consumed by strict GR-HSS. |
-| `EHSS_offline_samples_file` | path | Legacy v1.x EHSS collision file; not consumed by strict GR-HSS. |
-| `ipm_samples_file` | path | Self-describing `InteractionPotentialModel` HDF5 table containing numerical lookup data, resolved settings, input hashes and embedded inputs, RNG provenance, and completion state. See [Interaction-potential precomputation](ipm-precomputation.md). |
+## Mobility and temperature
 
-The different CCS values are used by the different available [collision models](collision-models.md).
+Friction converts the input reduced mobility using the implemented convention
 
-`gr_hss_precompute_file` identifies one ion/neutral table. In v1.1.3 it is
-therefore rejected for runs with multiple collision-active neutrals; use strict
-online geometry for gas mixtures.
+```text
+K = mobility_cm2Vs * 1e-4 * (N0/N) * sqrt(273.15 K/max(T,1 K)),
+N0 = 2.6867811e25 m^-3,          gamma = |q|/(m*K).
+```
 
-### Metadata fields
+The optional reference-temperature and reference-pressure fields do not change
+this law. They do not supply a measured high-field mobility function or a
+CCS-versus-temperature curve. The runtime HSS area is constant for a selected
+pair. IPM can vary its sampled scattering with relative speed through its table.
+These are separate model assumptions; see [Collision models](collision-models.md).
 
-| Field | Meaning |
-|---|---|
-| `name` | Human-readable species name. |
-| `reference_temperature_K` | Temperature associated with mobility/CCS values. |
-| `reference_pressure_Pa` | Pressure associated with mobility values. |
-| `ccs_method` | Method used to obtain the CCS, e.g. literature, MobCal, IMoS. |
-| `note` | Free text for important caveats. |
+## Gas-specific areas and cross-section meaning
 
----
-
-## Units and conversions
-
-Species databases use user-friendly units. ICARION converts them internally to SI units:
-
-| Input field | Input unit | Internal unit |
-|---|---:|---:|
-| `mass_amu` | amu | kg |
-| `charge` | elementary charge | C |
-| `mobility_cm2Vs` | cm²/(V s) | m²/(V s) |
-| `CCS_A2`, `CCS_HSS`, `CCS_EHSS` | Å² | m² |
-| `polarizability_A3` | Å³ | m³ |
-
-!!! warning
-    Be careful with CCS units. Å² values in the species database are multiplied by `1e-20` internally. Do not enter m² values into `CCS_A2`.
-
----
-
-## Gas-specific CCS values
-
-For HSS simulations, gas-specific CCS maps can be used. The `CCS_EHSS` entry
-below is retained only as an example of legacy database compatibility and is
-not a strict GR-HSS input:
+A gas-specific entry is supplied as follows. This is a complete species database,
+not a complete simulation configuration:
 
 ```json
 {
@@ -119,104 +91,114 @@ not a strict GR-HSS input:
     "H3O+": {
       "mass_amu": 19.02,
       "charge": 1,
+      "CCS_A2": 24.9,
       "CCS_reference_gas": "He",
-      "CCS_HSS": {
-        "He": 24.9,
-        "N2": 104.02
-      },
-      "CCS_EHSS": {
-        "He": 25.4
-      }
+      "CCS_HSS": {"He": 24.9, "N2": 104.02}
     }
   }
 }
 ```
 
-The gas key should match the domain gas species, for example:
+HSS prefers `CCS_HSS[gas]`. Without it, a generic area or positive mixture
+`cross_section_m2` can supply an initial value; reference-gas derivation may
+replace that initial value. The latter is a geometric effective-radius estimate.
+A mixture component's `cross_section_m2` already uses m², unlike species areas.
+The [detailed collision reference](../docs/COLLISION_MODELS.md#hss) gives the full
+precedence and limitations.
+
+A measured mobility-derived CCS is a transport collision integral. It is not
+generally a geometric event area. GR-HSS derives its event area from the projected
+union of atomic sites. IPM distinguishes `sigma_event_m2` from the deflection-weighted
+`sigma_mt_m2`; its probability uses the former. These quantities must not be
+substituted without stating and validating the model assumption.
+
+Runtime gas mass, radius and polarizability are normally derived from the domain's
+supported gas definitions, not an arbitrary neutral species entry. Pure-gas names
+are case-sensitive: He, N2, Ar, O2, CO2, Ne, Air and Default. The mixture table
+supports He, N2, Ar, O2, CO2, Ne and H2O. A species entry alone does not extend these
+runtime gas sets. Reaction-only reservoirs may name other known neutral species
+under the [reservoir rules](reactions.md#collision-inactive-reaction-reservoirs).
+
+## Molecular geometry and GR-HSS
+
+`geometry_file` is resolved relative to the species database. The current reader
+expects ICARION molecular JSON, not direct XYZ or PDB input. Its essential layout
+is shown below. Coordinates in `pos` use Å, site masses use atomic mass units and
+partial charges use elementary-charge units. This one-site example illustrates
+the file structure; it is not a chemical model of hydronium.
 
 ```json
 {
-  "environment": {
-    "gas_species": "He"
+  "molecule": {
+    "name": "ExampleIon+",
+    "atoms": [{
+      "element": "He",
+      "pos": [0, 0, 0],
+      "mass_u": 4.0026,
+      "partial_charge_e": 1.0
+    }]
   }
 }
 ```
 
-If no gas-specific value is available, ICARION may fall back to more general CCS fields depending on the collision model and available geometry/sample data.
+For real ion geometry, use the same molecule name as the species ID and the intended
+atomic masses and positions. See the repository's
+[hydronium geometry](https://github.com/ICARION-Project/ICARION/blob/main/data/molecules/H3O%2B.json) for the actual format. Strict
+GR-HSS resolves contact radii from one complete set selected by
+`physics.gr_hss.vdw_parameter_set`: the built-in `mantina-2009`, a custom file or an
+inline set. Custom radii use Å and must cover every active ion and neutral element.
+LJ parameters or generic CCS do not replace missing vdW radii.
 
----
+The rigid-site resolver has built-in monatomic He, Ne, Ar, Kr and Xe geometries,
+but the public environment loader currently accepts only a subset of those as
+gases. In particular Kr/Xe geometry availability does not make Kr/Xe a supported
+trajectory gas input. Molecular neutrals require the separate
+`physics.gr_hss.neutral_geometries_file` manifest, with site `position_A` and
+`mass_u`; it uses [its own schema](https://github.com/ICARION-Project/ICARION/blob/main/schema/gr-hss-neutral-geometries.schema.json).
 
-## Species IDs and naming
+A precomputed GR-HSS table must match species and neutral identities, both
+geometries, the radius set and contact rule. All still need to resolve at setup.
+The singular `gr_hss_precompute_file` requires exactly one collision-active neutral
+across the entire run. Mixtures or domains with different active neutrals use
+online geometry. The online v1.1.5 roll correction changes its random sequence;
+compatible precomputed version-2 tables retain their interpretation. No rotational
+dynamics or long-range potential is implied by these inputs.
 
-The species ID is the JSON key, not the `name` field.
+When ions are read from a cloud rather than a generated species list, current
+GR-HSS setup considers the database species set. Unrelated neutral/database entries
+may therefore also trigger geometry requirements. Use a focused database and test
+actual setup; a dry run stops earlier.
 
-For example, this database entry:
+## IPM tables and legacy inputs
 
-```json
-{
-  "species": {
-    "PentanalH+": {
-      "name": "Pentanal protonated",
-      "mass_amu": 87.0,
-      "charge": 1
-    }
-  }
-}
-```
+`ipm_samples_file` is relative to the species database and names a supported HDF5
+numeric format-1 table. It must match the ion and gas and supply suitable speed
+coverage. Full-CDF tables preserve the joint stored momentum kicks; compact
+`dp_stats` tables lose information and are intended for debugging or legacy use.
+Only one collision-active neutral per domain is currently supported by the runtime
+handler. A requested gas mixture does not automatically combine multiple tables.
 
-must be referenced as:
+See [IPM precomputation](ipm-precomputation.md) for potentials, resolved parameters,
+full-CDF storage, non-asymptotic rejects and the v1.1.4 RQMC/common-energy options.
+Those optional sampling choices retain the numeric table format and do not
+necessarily improve absolute accuracy. The ion species file does not configure
+the offline potential by adding arbitrary per-species parameter keys.
 
-```json
-{
-  "ions": {
-    "species": [
-      { "id": "PentanalH+", "count": 1000 }
-    ]
-  }
-}
-```
+`EHSS` remains a legacy selector alias for strict GR-HSS. Loading old EHSS map/file
+properties does not select the old scattering implementation or supply a fallback
+for missing strict geometry. Archive those files if needed for historical replay,
+without claiming that the current strict path consumes them.
 
-and in reactions as:
+## Validation and archiving
 
-```json
-{
-  "reactant": "H3O+",
-  "product": "PentanalH+"
-}
-```
+Validate the species file with `species.schema.json` as described in
+[Schema documentation](../schema/README.md#species-and-reaction-databases), then
+check the complete simulation with the executable. The schema currently describes
+`geometry_file` with examples of extensions that the reader does not directly
+support; the actual molecular JSON contract above applies. Schema acceptance does
+not open or inspect the geometry or collision table.
 
-Common mistakes:
-
-- using `PentanalH` instead of `PentanalH+`,
-- using the human-readable `name` (`Pentanal protonated`) instead of the species ID,
-- changing species IDs in the database but not in reaction files,
-- using neutral species in reactions without adding them to the database.
-
-Reaction reactants and products must refer to the species defined here; see [Reactions](reactions.md).
-
----
-
-## When to create a custom species database
-
-Create a custom database if you:
-
-- simulate species not included in `data/species_database_v1.json`,
-- want to use updated literature CCS or mobility values,
-- need to reproduce or inspect historical HSS and legacy EHSS values,
-- need a publication-specific database snapshot.
-
-A good practice is to copy the default database into your project folder and reference that file explicitly:
-
-```bash
-cp data/species_database_v1.json my_runs/species_my_project.json
-```
-
-Then in the simulation config:
-
-```json
-{
-  "species_database": "my_runs/species_my_project.json"
-}
-```
-
-For publication data, archive the exact species database together with the config and output file. When `InteractionPotentialModel` is used, also archive the exact IPM HDF5 file: the species database alone does not preserve the collision table that formed part of the scientific model.
+Archive the species database, molecular geometry, neutral manifest, custom radius
+set and precomputed tables actually used, together with the simulation configuration
+and output identities. A species database alone does not preserve the full physical
+input of GR-HSS or IPM.

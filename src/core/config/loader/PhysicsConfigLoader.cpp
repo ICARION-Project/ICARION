@@ -118,17 +118,54 @@ PhysicsConfig PhysicsConfigLoader::load(
     if (json.isMember("enable_reactions") && json["enable_reactions"].isBool()) {
         config.enable_reactions = json["enable_reactions"].asBool();
     }
-    
-    if (json.isMember("enable_space_charge") && json["enable_space_charge"].isBool()) {
+
+    if (json.isMember("enable_space_charge")) {
+        if (!json["enable_space_charge"].isBool())
+            throw std::runtime_error("enable_space_charge must be boolean");
         config.enable_space_charge = json["enable_space_charge"].asBool();
     }
-    
-    if (json.isMember("enable_space_charge_gpu") && json["enable_space_charge_gpu"].isBool()) {
+
+    if (json.isMember("enable_space_charge_gpu")) {
+        if (!json["enable_space_charge_gpu"].isBool())
+            throw std::runtime_error("enable_space_charge_gpu must be boolean");
         config.enable_space_charge_gpu = json["enable_space_charge_gpu"].asBool();
     }
-    if (json.isMember("space_charge_model") && json["space_charge_model"].isString()) {
+    if (json.isMember("space_charge_model")) {
+        if (!json["space_charge_model"].isString())
+            throw std::runtime_error("space_charge_model must be a string");
         config.space_charge_model_type = EnumMapper::parse_space_charge_model(json["space_charge_model"].asString());
     }
+    for (const auto* name : {"space_charge_grid_nodes", "space_charge_max_iterations"}) {
+        if (!json.isMember(name))
+            continue;
+        if (!json[name].isInt())
+            throw std::runtime_error(std::string(name) + " must be an integer");
+        if (std::string(name) == "space_charge_grid_nodes")
+            config.space_charge_grid_nodes = json[name].asInt();
+        else
+            config.space_charge_max_iterations = json[name].asInt();
+    }
+    if (json.isMember("space_charge_relative_tolerance")) {
+        if (!json["space_charge_relative_tolerance"].isNumeric())
+            throw std::runtime_error("space_charge_relative_tolerance must be numeric");
+        config.space_charge_relative_tolerance = json["space_charge_relative_tolerance"].asDouble();
+    }
+    if (json.isMember("space_charge_fieldsolver_config")) {
+        if (!json["space_charge_fieldsolver_config"].isString() ||
+            json["space_charge_fieldsolver_config"].asString().empty())
+            throw std::runtime_error("space_charge_fieldsolver_config must be a non-empty path");
+        config.space_charge_fieldsolver_config = resolve_relative_path(
+            json["space_charge_fieldsolver_config"].asString(), base_path).string();
+    }
+    for (const auto& key : json.getMemberNames()) {
+        if ((key.rfind("space_charge", 0) == 0) && key != "space_charge_model" &&
+            key != "space_charge_grid_nodes" && key != "space_charge_relative_tolerance" &&
+            key != "space_charge_max_iterations" && key != "space_charge_fieldsolver_config")
+            throw std::runtime_error("Unknown physics space-charge property: " + key);
+    }
+    const auto sc_validation = config.validate_space_charge();
+    if (!sc_validation.valid)
+        throw std::runtime_error("Invalid or unsupported space-charge configuration");
     // Stochastic collision event handling
     if (json.isMember("collision_multi_event_mode") && json["collision_multi_event_mode"].isBool()) {
         config.collision_multi_event_mode = json["collision_multi_event_mode"].asBool();

@@ -142,6 +142,7 @@ void IonEnsemble::reserve(size_t n) {
     cold_.species_id.reserve(n);
     cold_.birth_time.reserve(n);
     cold_.death_time.reserve(n);
+    cold_.field_boundary_status.reserve(n);
     
     // Domain cache
     domain_.gas_density.reserve(n);
@@ -173,6 +174,7 @@ void IonEnsemble::resize(size_t n) {
     cold_.species_id.resize(n);
     cold_.birth_time.resize(n);
     cold_.death_time.resize(n, -1.0);
+    cold_.field_boundary_status.resize(n, 0);
     
     // Domain cache
     domain_.gas_density.resize(n);
@@ -204,6 +206,7 @@ void IonEnsemble::clear() {
     cold_.species_id.clear();
     cold_.birth_time.clear();
     cold_.death_time.clear();
+    cold_.field_boundary_status.clear();
     cold_.species_pool.clear();
     cold_.species_index.clear();
     
@@ -252,6 +255,7 @@ size_t IonEnsemble::compact_inactive() {
                 cold_.species_id[write_idx] = cold_.species_id[read_idx];
                 cold_.birth_time[write_idx] = cold_.birth_time[read_idx];
                 cold_.death_time[write_idx] = cold_.death_time[read_idx];
+                cold_.field_boundary_status[write_idx] = cold_.field_boundary_status[read_idx];
                 
                 domain_.gas_density[write_idx] = domain_.gas_density[read_idx];
                 domain_.temperature[write_idx] = domain_.temperature[read_idx];
@@ -295,7 +299,8 @@ IonCollisionData IonEnsemble::collision_data(size_t i) {
         domain_.gas_density.data(),
         domain_.neutral_mass.data(),
         &cold_.species_pool,
-        cold_.species_id.data()
+        cold_.species_id.data(),
+        cold_.mobility.data()
     };
 }
 

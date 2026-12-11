@@ -1,0 +1,39 @@
+{
+  "fieldsolver": {
+    "backend": "fem_tet",
+    "element_order": 2,
+    "geometry": {
+      "source": "inline",
+      "type": "imported_mesh",
+      "mesh_file": "meshes/unit_cube_tet.msh",
+      "electrodes": [
+        {"id": "bottom", "physical_group": "z_min_group"},
+        {"id": "top", "physical_group": "z_max_group"},
+        {"id": "side", "physical_group": "side_group"},
+        {"id": "x_max", "physical_group": "x_max_group"},
+        {"id": "y_min", "physical_group": "y_min_group"},
+        {"id": "y_max", "physical_group": "y_max_group"}
+      ]
+    },
+    "boundaries": [
+      {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+      {"target": "side", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "x_max", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "y_min", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "y_max", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "p2_runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/fem_tet_p2_unit_cube.h5",
+        "grid": {
+          "x_m": [0.25, 0.5, 0.75],
+          "y_m": [0.25, 0.5, 0.75],
+          "z_m": [0.25, 0.5, 0.75]
+        }
+      }
+    ]
+  }
+}

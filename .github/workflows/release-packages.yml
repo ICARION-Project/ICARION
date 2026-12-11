@@ -1,3 +1,6 @@
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 name: Release Packages
 
 on:
@@ -56,6 +59,8 @@ jobs:
             libeigen3-dev \
             libhdf5-dev \
             libjsoncpp-dev \
+            libgl1 \
+            libglu1-mesa \
             libopenblas-dev \
             libssl-dev \
             nlohmann-json3-dev \
@@ -85,6 +90,7 @@ jobs:
             chmod +x \
               "$package_root"/bin/icarion \
               "$package_root"/bin/icarion_main \
+              "$package_root"/bin/icarion-fieldsolver-geometry-build \
               "$package_root"/bin/ccs_precompute \
               "$package_root"/bin/ehss_samples_precompute \
               "$package_root"/bin/ehss_offline_precompute \
@@ -93,6 +99,78 @@ jobs:
             sha256sum "$tarball" > "$tarball.sha256"
             rm -rf "$workdir"
           done
+
+      - name: Smoke test Linux tarball FieldSolver geometry package
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglu1-mesa python3-pip
+          python3 -m pip install --user gmsh jsonschema h5py numpy
+          workdir="$PWD/tmp/linux package smoke"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          tarball="$(ls build-package/icarion-*-Linux.tar.gz | head -n 1)"
+          tar -xzf "$tarball" -C "$workdir"
+          package_root="$(find "$workdir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cd "$workdir"
+          cat > spec.json <<'JSON'
+          {
+            "fieldsolver_geometry_build_version": "1.0.0",
+            "mesh": {"size_m": 0.45, "selector_tolerance_m": 1e-8},
+            "objects": [
+              {"id": "cube", "type": "box", "min_m": [0, 0, 0], "max_m": [1, 1, 1]}
+            ],
+            "physical_groups": [
+              {"id": "bottom_group", "object": "cube", "surface": "z_min", "physical_tag": 1},
+              {"id": "electrode.top", "object": "cube", "surface": "z_max", "physical_name": "Top Electrode Surface", "physical_tag": 2},
+              {"id": "side_groups", "object": "cube", "surface": "side", "physical_tag": 3},
+              {"id": "gas_volume", "object": "cube", "dimension": 3, "physical_tag": 1}
+            ],
+            "electrodes": [
+              {"id": "bottom", "physical_group": "bottom_group"},
+              {"id": "top", "physical_group": "electrode.top"},
+              {"id": "sides", "physical_group": "side_groups"}
+            ]
+          }
+          JSON
+          "$package_root/bin/icarion-fieldsolver-geometry-build" spec.json --mesh-output mesh.msh --geometry-output geometry.json
+          cat > fieldsolver.json <<'JSON'
+          {
+            "fieldsolver": {
+              "backend": "fem_tet",
+              "geometry": {"source": "file", "path": "geometry.json"},
+              "boundaries": [
+                {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+                {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+                {"target": "sides", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+              ],
+              "outputs": [
+                {
+                  "id": "runtime",
+                  "kind": "cartesian_field_array",
+                  "path": "field.h5",
+                  "grid": {"x_m": [0.25, 0.5, 0.75], "y_m": [0.25, 0.5, 0.75], "z_m": [0.25, 0.5, 0.75]}
+                }
+              ]
+            }
+          }
+          JSON
+          "$package_root/bin/fieldsolver" --config fieldsolver.json
+          python3 - <<'PY'
+          import h5py
+          import numpy as np
+          with h5py.File("field.h5", "r") as h5:
+              assert h5.attrs["icarion_artifact_type"] == "field_array"
+              assert h5.attrs["field_array_format_version"] == "1.0.0"
+              assert h5.attrs["coordinate_system"] == "cartesian"
+              assert h5.attrs["axis_order"] == "x,y,z"
+              assert h5.attrs["storage_order"] == "C"
+              assert h5["phi"].shape == (3, 3, 3)
+              assert h5["valid_mask"].shape == (3, 3, 3)
+              assert np.all(np.asarray(h5["valid_mask"]) == 1)
+              for name in ("phi", "Ex", "Ey", "Ez"):
+                  assert np.all(np.isfinite(np.asarray(h5[name])))
+          PY
 
       - name: Collect release assets
         run: |
@@ -158,7 +236,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$PWD/dist/icarion" `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DUSE_GPU_ACCEL=OFF `
-            -DICARION_BUILD_TESTS=OFF
+            -DICARION_BUILD_TESTS=ON
 
       - name: Build install tree
         shell: pwsh
@@ -208,6 +286,10 @@ jobs:
           Copy-Item -Path "dist/icarion/share/icarion/analysis" -Destination "$packageRoot/analysis" -Recurse -Force
           Copy-Item -Path "dist/icarion/share/icarion/examples" -Destination "$packageRoot/examples" -Recurse -Force
           Copy-Item -Path "dist/icarion/share/icarion/schema" -Destination "$packageRoot/schema" -Recurse -Force
+          New-Item -ItemType Directory -Force "$packageRoot/share/icarion" | Out-Null
+          Copy-Item -Path "dist/icarion/share/icarion/schema" -Destination "$packageRoot/share/icarion/schema" -Recurse -Force
+          Copy-Item -Path "dist/icarion/share/icarion/tools" -Destination "$packageRoot/share/icarion/tools" -Recurse -Force
+          Copy-Item -Path "dist/icarion/share/icarion/requirements-fieldsolver-geometry.txt" -Destination "$packageRoot/share/icarion/requirements-fieldsolver-geometry.txt" -Force
           Copy-Item -Path "dist/icarion/share/doc/ICARION" -Destination "$packageRoot/docs" -Recurse -Force
 
           Copy-Item -Path "README.md" -Destination "$packageRoot/README.md" -Force
@@ -225,12 +307,323 @@ jobs:
             Set-Content "$zip.sha256"
           Get-ChildItem release-assets | Format-Table Name, Length
 
+      - name: Smoke test Windows zip FieldSolver geometry package
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Windows FieldSolver CTests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:ICARION_PYTHON = (Get-Command python).Source
+          ctest `
+            --test-dir build-windows `
+            -C Release `
+            --output-on-failure `
+            --no-tests=error `
+            -R "FieldSolverPreprocessor|FieldSolverContracts"
+
+      - name: Run Windows package smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install gmsh jsonschema h5py numpy
+          python -m pip install -r requirements-fieldsolver-validation.txt
+          $env:ICARION_PYTHON = (Get-Command python).Source
+          Write-Host "ICARION_PYTHON=$env:ICARION_PYTHON"
+          $windowsSmokeLog = Join-Path $PWD "windows-p2-smoke.log"
+          Start-Transcript -Path $windowsSmokeLog -Force
+          $zip = Get-ChildItem release-assets -Filter "icarion-*-windows-x64.zip" | Select-Object -First 1
+          $workdir = Join-Path $PWD "tmp/windows package smoke"
+          Remove-Item -Recurse -Force $workdir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $workdir | Out-Null
+          Expand-Archive -Path $zip.FullName -DestinationPath $workdir -Force
+          $root = $workdir
+          if (!(Test-Path "$root/share/icarion/schema/fieldsolver-geometry-build.schema.json")) {
+            throw "Missing installed geometry-build schema in Windows package"
+          }
+          if (!(Test-Path "$root/share/icarion/requirements-fieldsolver-geometry.txt")) {
+            throw "Missing installed geometry-build requirements in Windows package"
+          }
+          $env:PACKAGE_ROOT = $root
+          $env:SMOKE_WORKDIR = $workdir
+          @'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["PACKAGE_ROOT"])
+          workdir = Path(os.environ["SMOKE_WORKDIR"])
+          input_dir = workdir / "preprocessing inputs with spaces"
+          input_dir.mkdir(parents=True, exist_ok=True)
+
+          def rel(path: Path) -> str:
+              return path.relative_to(workdir).as_posix()
+
+          spec_path = input_dir / "geometry spec with spaces.json"
+          mesh_path = input_dir / "mesh output with spaces.msh"
+          geometry_path = input_dir / "geometry output with spaces.json"
+          solve_path = input_dir / "solve config with spaces.json"
+          field_path = input_dir / "field output with spaces.h5"
+          trajectory_path = workdir / "trajectory preprocessing smoke.json"
+
+          spec = {
+              "fieldsolver_geometry_build_version": "1.0.0",
+              "mesh": {"size_m": 0.01, "selector_tolerance_m": 1e-8},
+              "objects": [{"id": "cube", "type": "box", "min_m": [-0.01, -0.01, 0], "max_m": [0.01, 0.01, 0.05]}],
+              "physical_groups": [
+                  {"id": "bottom_group", "object": "cube", "surface": "z_min", "physical_tag": 1},
+                  {"id": "electrode.top", "object": "cube", "surface": "z_max", "physical_name": "Top Electrode Surface", "physical_tag": 2},
+                  {"id": "side_groups", "object": "cube", "surface": "side", "physical_tag": 3},
+                  {"id": "gas_volume", "object": "cube", "dimension": 3, "physical_tag": 1},
+              ],
+              "electrodes": [
+                  {"id": "bottom", "physical_group": "bottom_group"},
+                  {"id": "top", "physical_group": "electrode.top"},
+                  {"id": "sides", "physical_group": "side_groups"},
+              ],
+          }
+          spec_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+
+          solve = {
+              "fieldsolver": {
+                  "backend": "fem_tet",
+                  "element_order": 2,
+                  "geometry": {"source": "file", "path": geometry_path.name},
+                  "boundaries": [
+                      {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+                      {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+                      {"target": "sides", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+                  ],
+                  "numerics": {
+                      "tolerance": 1e-12,
+                      "max_iterations": 50000,
+                      "preconditioner": "jacobi",
+                  },
+                  "outputs": [{
+                      "id": "runtime",
+                      "kind": "cartesian_field_array",
+                      "path": field_path.name,
+                      "grid": {"x_m": [-0.009, 0.0, 0.009], "y_m": [-0.009, 0.0, 0.009], "z_m": [0.001, 0.025, 0.049]},
+                  }],
+              }
+          }
+          solve_path.write_text(json.dumps(solve, indent=2) + "\n", encoding="utf-8")
+
+          trajectory = json.loads((root / "examples" / "ims" / "ims_with_field_array.json").read_text(encoding="utf-8"))
+          trajectory["simulation"]["total_time_s"] = 1e-9
+          trajectory["simulation"]["dt_s"] = 1e-9
+          trajectory["simulation"]["write_interval"] = 1
+          trajectory["simulation"]["enable_openmp"] = False
+          trajectory["physics"]["enable_reactions"] = False
+          trajectory["physics"]["enable_space_charge"] = False
+          trajectory["output"]["folder"] = rel(workdir / "trajectory output with spaces")
+          trajectory["output"]["trajectory_file"] = "trajectory.h5"
+          trajectory["output"]["print_progress"] = False
+          trajectory["ions"]["species"][0]["count"] = 1
+          trajectory["ions"]["species"][0]["position"] = {
+              "type": "gaussian",
+              "center": [0.0, 0.0, 0.01],
+              "std": [0.0, 0.0, 0.0],
+          }
+          trajectory["domains"][0]["fields"] = {
+              "field_array_terms": [{
+                  "file": rel(field_path),
+                  "scale_type": "Constant",
+                  "constant_V": 1.0,
+                  "outside_grid_policy": "error",
+              }]
+          }
+          trajectory["fieldsolver_preprocessing"] = {
+              "geometry_builds": [{
+                  "spec": rel(spec_path),
+                  "mesh_output": rel(mesh_path),
+                  "geometry_output": rel(geometry_path),
+              }],
+              "solves": [{"config": rel(solve_path)}],
+          }
+          trajectory_path.write_text(json.dumps(trajectory, indent=2) + "\n", encoding="utf-8")
+
+          missing = dict(trajectory)
+          missing["fieldsolver_preprocessing"] = {
+              "geometry_builds": [{
+                  "spec": rel(spec_path),
+                  "mesh_output": rel(input_dir / "missing mesh.msh"),
+                  "geometry_output": rel(input_dir / "missing geometry.json"),
+                  "tool": rel(input_dir / "definitely missing executable.exe"),
+              }]
+          }
+          (workdir / "missing executable smoke.json").write_text(json.dumps(missing, indent=2) + "\n", encoding="utf-8")
+
+          exit127 = input_dir / "child exit 127.bat"
+          exit127.write_text("@echo off\r\nexit /b 127\r\n", encoding="utf-8")
+          child = dict(trajectory)
+          child["fieldsolver_preprocessing"] = {
+              "geometry_builds": [{
+                  "spec": rel(spec_path),
+                  "mesh_output": rel(input_dir / "child mesh.msh"),
+                  "geometry_output": rel(input_dir / "child geometry.json"),
+                  "tool": rel(exit127),
+              }]
+          }
+          (workdir / "child exit 127 smoke.json").write_text(json.dumps(child, indent=2) + "\n", encoding="utf-8")
+          '@ | python -
+          Push-Location $workdir
+          & "$root/bin/icarion_main.exe" "trajectory preprocessing smoke.json"
+          if ($LASTEXITCODE -ne 0) { throw "icarion_main preprocessing smoke failed" }
+          if (!(Test-Path "preprocessing inputs with spaces/field output with spaces.h5")) {
+            throw "FieldSolver preprocessing did not create expected FieldArray"
+          }
+          if (!(Test-Path "trajectory output with spaces/trajectory.h5")) {
+            throw "Trajectory execution did not complete"
+          }
+          python -c "import h5py, numpy as np; h5=h5py.File('preprocessing inputs with spaces/field output with spaces.h5','r'); assert h5.attrs['icarion_artifact_type'] == 'field_array'; assert h5.attrs['field_array_format_version'] == '1.0.0'; assert h5.attrs['coordinate_system'] == 'cartesian'; assert h5.attrs['axis_order'] == 'x,y,z'; assert h5.attrs['storage_order'] == 'C'; assert h5.attrs['fem_element_order'] == 2; assert h5.attrs['potential_basis'] == 'P2'; assert h5['phi'].shape == (3,3,3); assert h5['valid_mask'].shape == (3,3,3); assert np.all(np.asarray(h5['valid_mask']) == 1); assert all(np.all(np.isfinite(np.asarray(h5[name]))) for name in ('phi','Ex','Ey','Ez')); assert np.allclose(np.asarray(h5['phi']), np.asarray(h5['z'])[None,None,:] / 0.05, rtol=0, atol=1e-6); assert np.allclose(np.asarray(h5['Ex']), 0, atol=1e-6); assert np.allclose(np.asarray(h5['Ey']), 0, atol=1e-6); assert np.allclose(np.asarray(h5['Ez']), -20, atol=1e-4); h5.close()"
+          $oldNativePreference = $PSNativeCommandUseErrorActionPreference
+          $PSNativeCommandUseErrorActionPreference = $false
+          & "$root/bin/icarion_main.exe" "missing executable smoke.json" *> missing-executable.log
+          $missingExitCode = $LASTEXITCODE
+          if (!(Select-String -Path missing-executable.log -Pattern "Failed to launch child process command" -Quiet)) {
+            throw "missing executable was not reported as launch failure"
+          }
+          & "$root/bin/icarion_main.exe" "child exit 127 smoke.json" *> child-exit-127.log
+          $childExitCode = $LASTEXITCODE
+          $PSNativeCommandUseErrorActionPreference = $oldNativePreference
+          if ($missingExitCode -eq 0) { throw "missing executable smoke unexpectedly passed" }
+          if ($childExitCode -eq 0) { throw "child exit 127 smoke unexpectedly passed" }
+          if (!(Select-String -Path child-exit-127.log -Pattern "FieldSolver geometry build failed" -Quiet)) {
+            throw "child exit 127 was not reported as child failure"
+          }
+          if (Select-String -Path child-exit-127.log -Pattern "Failed to launch" -Quiet) {
+            throw "child exit 127 was misclassified as launch failure"
+          }
+          Pop-Location
+          @'
+          {
+            "fieldsolver_geometry_build_version": "1.0.0",
+            "mesh": {"size_m": 0.01, "selector_tolerance_m": 1e-8},
+            "objects": [
+              {"id": "cube", "type": "box", "min_m": [-0.01, -0.01, 0], "max_m": [0.01, 0.01, 0.05]}
+            ],
+            "physical_groups": [
+              {"id": "bottom_group", "object": "cube", "surface": "z_min", "physical_tag": 1},
+              {"id": "electrode.top", "object": "cube", "surface": "z_max", "physical_name": "Top Electrode Surface", "physical_tag": 2},
+              {"id": "side_groups", "object": "cube", "surface": "side", "physical_tag": 3},
+              {"id": "gas_volume", "object": "cube", "dimension": 3, "physical_tag": 1}
+            ],
+            "electrodes": [
+              {"id": "bottom", "physical_group": "bottom_group"},
+              {"id": "top", "physical_group": "electrode.top"},
+              {"id": "sides", "physical_group": "side_groups"}
+            ]
+          }
+          '@ | Set-Content -Encoding UTF8 "$workdir/spec.json"
+          & python "$root/share/icarion/tools/fieldsolver_geometry_build.py" "$workdir/spec.json" --mesh-output "$workdir/mesh.msh" --geometry-output "$workdir/geometry.json"
+          @'
+          {
+            "fieldsolver": {
+              "backend": "fem_tet",
+              "element_order": 2,
+              "geometry": {"source": "file", "path": "geometry.json"},
+              "boundaries": [
+                {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+                {"target": "top", "type": "dirichlet", "potential_V": 1.0},
+                {"target": "sides", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0}
+              ],
+              "numerics": {
+                "tolerance": 1e-12,
+                "max_iterations": 50000,
+                "preconditioner": "jacobi"
+              },
+              "outputs": [
+                {
+                  "id": "runtime",
+                  "kind": "cartesian_field_array",
+                  "path": "field.h5",
+                  "grid": {"x_m": [-0.009, 0.0, 0.009], "y_m": [-0.009, 0.0, 0.009], "z_m": [0.001, 0.025, 0.049]}
+                }
+              ]
+            }
+          }
+          '@ | Set-Content -Encoding UTF8 "$workdir/fieldsolver.json"
+          Push-Location $workdir
+          & "$root/bin/fieldsolver.exe" --config fieldsolver.json
+          python -c "import h5py, numpy as np; h5=h5py.File('field.h5','r'); assert h5.attrs['icarion_artifact_type'] == 'field_array'; assert h5.attrs['field_array_format_version'] == '1.0.0'; assert h5.attrs['coordinate_system'] == 'cartesian'; assert h5.attrs['axis_order'] == 'x,y,z'; assert h5.attrs['storage_order'] == 'C'; assert h5.attrs['fem_element_order'] == 2; assert h5.attrs['potential_basis'] == 'P2'; assert h5['phi'].shape == (3,3,3); assert h5['valid_mask'].shape == (3,3,3); assert np.all(np.asarray(h5['valid_mask']) == 1); assert all(np.all(np.isfinite(np.asarray(h5[name]))) for name in ('phi','Ex','Ey','Ez')); assert np.allclose(np.asarray(h5['phi']), np.asarray(h5['z'])[None,None,:] / 0.05, rtol=0, atol=1e-6); assert np.allclose(np.asarray(h5['Ez']), -20, atol=1e-4); h5.close()"
+          Pop-Location
+          Stop-Transcript
+          Copy-Item $windowsSmokeLog release-assets/windows-p2-smoke.log -Force
+
       - name: Upload workflow artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: icarion-windows-zip
           path: release-assets/*
           if-no-files-found: error
+
+  fieldsolver-physical-release-validation:
+    name: FieldSolver physical release validation
+    runs-on: ${{ vars.FIELDSOLVER_RELEASE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            catch2 \
+            cmake \
+            git \
+            libeigen3-dev \
+            libhdf5-dev \
+            libjsoncpp-dev \
+            libgl1 \
+            libglu1-mesa \
+            libopenblas-dev \
+            libssl-dev \
+            nlohmann-json3-dev \
+            pkg-config \
+            python3-pip
+          python3 -m pip install --user numpy h5py gmsh jsonschema pytest matplotlib
+          python3 -m pip install --user -r requirements-fieldsolver-validation.txt
+          python3 -c "import gmsh; print(gmsh.__version__)"
+
+      - name: Run bound tests, physical campaigns, FEM supplement and final acceptance
+        env:
+          ELMERGRID: ${{ vars.ELMERGRID }}
+          ELMERSOLVER: ${{ vars.ELMERSOLVER }}
+          ELMER_MODULES: ${{ vars.ELMER_MODULES }}
+        run: |
+          set -euo pipefail
+          # Elmer must be provisioned on the runner and is never silently skipped.
+          export ELMERGRID="${ELMERGRID:-ElmerGrid}"
+          export ELMERSOLVER="${ELMERSOLVER:-ElmerSolver}"
+          args=()
+          if [[ -n "${ELMER_MODULES:-}" ]]; then
+            args+=(--elmer-modules "$ELMER_MODULES")
+          fi
+          python3 validation/scripts/fieldsolver/run_release_acceptance.py \
+            --output-dir "validation/runs/release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --jobs "$(nproc)" "${args[@]}"
+
+      - name: Upload physical validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fieldsolver-physical-release-validation
+          path: |
+            validation/runs/release-*/**
+          if-no-files-found: ignore
 
   publish-release:
     name: Publish draft release
@@ -240,6 +633,7 @@ jobs:
       - release-docs
       - linux-packages
       - windows-zip
+      - fieldsolver-physical-release-validation
 
     steps:
       - name: Download release assets

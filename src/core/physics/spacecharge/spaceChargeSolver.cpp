@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Christoph Schaefer
 #include "spaceChargeSolver.h"
 #include <iostream>
+#include <stdexcept>
 #include <utility>
 #include "core/log/Logger.h"
 
@@ -32,6 +33,27 @@ namespace {
     
     // Grid size threshold for performance optimization
     constexpr size_t SMALL_MEDIUM_GRID_THRESHOLD = 100000;  ///< 100k cells
+
+    Vec3 sample_space_charge_field(const FieldArray& field, const Vec3& pos) {
+        const auto sample = interpolate_field_checked(field, pos);
+        if (sample.is_valid()) {
+            return sample.electric_field;
+        }
+        // Space-charge fields are bounded by the charge-deposition grid; outside
+        // that rectangular grid the explicit policy is zero contribution.
+        if (sample.status == FieldSampleStatus::OutsideGrid) {
+            return Vec3{0.0, 0.0, 0.0};
+        }
+        throw std::runtime_error("SpaceChargeSolver: invalid space-charge FieldArray sample");
+    }
+}
+
+void SpaceChargeSolver::setNumerics(double relative_tolerance, int max_iterations) {
+    if (!std::isfinite(relative_tolerance) || relative_tolerance <= 0 || relative_tolerance >= 1 ||
+        max_iterations < 1)
+        throw std::invalid_argument("Invalid space-charge numerics");
+    m_relative_tolerance = relative_tolerance;
+    m_max_iterations = max_iterations;
 }
 
 /* Constructor */
@@ -119,8 +141,7 @@ bool SpaceChargeSolver::needsUpdate(const ICARION::core::IonEnsemble& ions) cons
     return max_movement > m_movement_threshold;
 }
 
-void SpaceChargeSolver::update(const std::vector<IonState>& ions)
-{
+void SpaceChargeSolver::update(const std::vector<IonState>& ions, bool force) {
     const size_t num_ions = ions.size();
     m_step_counter++;
 
@@ -130,7 +151,12 @@ void SpaceChargeSolver::update(const std::vector<IonState>& ions)
         active_born_flags.push_back((ion.active && ion.born) ? 1 : 0);
     }
     const bool active_set_changed = (m_last_active_born_flags != active_born_flags);
-    
+    std::vector<double> charges;
+    charges.reserve(num_ions);
+    for (const auto& ion : ions)
+        charges.push_back(ion.ion_charge_C);
+    const bool charge_changed = charges != m_last_charges;
+
     // Intelligent update logic for few ions, many timesteps
     bool should_update = false;
     
@@ -147,48 +173,17 @@ void SpaceChargeSolver::update(const std::vector<IonState>& ions)
         const int update_stride = (m_update_frequency <= 0) ? 1 : m_update_frequency;
         should_update = (m_step_counter % update_stride == 0) || active_set_changed;
     }
-    
-    if (!should_update) {
+
+    if (!should_update && !force && !charge_changed) {
         return; // Use cached field from previous update
     }
-    
+
     // 1. Charge deposition (box grid; no geometry masking)
     auto rho = deposit_charge(ions, m_grid, m_geometry_mask);
     m_solver.setSourceTerm(rho);
 
     // 2. Optimized solve for few ions, many timesteps
-    double tolerance;
-    int max_iter;
-    
-    if (num_ions <= 1000) {
-        // Small ion count - optimize for speed per timestep
-        if (m_high_performance) {
-            tolerance = 1e-4;     // Faster convergence
-            max_iter = 200;       // Lower iteration limit
-        } else {
-            tolerance = 1e-6;     // Good balance
-            max_iter = 400;       
-        }
-        // Silent operation for many timesteps
-    } else if (num_ions <= 10000) {
-        tolerance = 1e-6;
-        max_iter = 500;
-    } else if (num_ions <= 100000) {
-        tolerance = 1e-4;
-        max_iter = 300;
-        if (num_ions != m_last_ion_count) {
-            ICARION::log::debug_log(std::string("[SpaceCharge] Medium solve for ") + std::to_string(num_ions) + " ions");
-        }
-    } else {
-        // Many ions: ultra-fast mode
-        tolerance = 1e-3;
-        max_iter = 100;
-        if (num_ions != m_last_ion_count) {
-            ICARION::log::debug_log(std::string("[SpaceCharge] Fast solve for ") + std::to_string(num_ions) + " ions");
-        }
-    }
-    
-    m_solver.solve(EPSILON_0, tolerance, max_iter);
+    m_solver.solve(EPSILON_0, m_relative_tolerance, m_max_iterations);
 
     // 3. Compute E = -∇φ
     m_solver.computeElectricField();
@@ -197,7 +192,8 @@ void SpaceChargeSolver::update(const std::vector<IonState>& ions)
     m_field_cache_valid = false;
     m_last_ion_count = num_ions;
     m_last_active_born_flags = std::move(active_born_flags);
-    
+    m_last_charges = std::move(charges);
+
     // Store current ion positions for next update check
     m_last_ion_positions.clear();
     m_last_ion_positions.reserve(ions.size());
@@ -206,8 +202,7 @@ void SpaceChargeSolver::update(const std::vector<IonState>& ions)
     }
 }
 
-void SpaceChargeSolver::update(const ICARION::core::IonEnsemble& ions)
-{
+void SpaceChargeSolver::update(const ICARION::core::IonEnsemble& ions, bool force) {
     const size_t num_ions = ions.size();
     m_step_counter++;
 
@@ -219,6 +214,10 @@ void SpaceChargeSolver::update(const ICARION::core::IonEnsemble& ions)
         active_born_flags.push_back((active[i] != 0 && born[i] != 0) ? 1 : 0);
     }
     const bool active_set_changed = (m_last_active_born_flags != active_born_flags);
+    std::vector<double> charges;
+    if (num_ions)
+        charges.assign(ions.charge_data(), ions.charge_data() + num_ions);
+    const bool charge_changed = charges != m_last_charges;
 
     bool should_update = false;
 
@@ -234,47 +233,20 @@ void SpaceChargeSolver::update(const ICARION::core::IonEnsemble& ions)
         should_update = (m_step_counter % update_stride == 0) || active_set_changed;
     }
 
-    if (!should_update) {
+    if (!should_update && !force && !charge_changed) {
         return;
     }
 
     auto rho = deposit_charge(ions, m_grid, m_geometry_mask);
     m_solver.setSourceTerm(rho);
 
-    double tolerance;
-    int max_iter;
-
-    if (num_ions <= 1000) {
-        if (m_high_performance) {
-            tolerance = 1e-4;
-            max_iter = 200;
-        } else {
-            tolerance = 1e-6;
-            max_iter = 400;
-        }
-    } else if (num_ions <= 10000) {
-        tolerance = 1e-6;
-        max_iter = 500;
-    } else if (num_ions <= 100000) {
-        tolerance = 1e-4;
-        max_iter = 300;
-        if (num_ions != m_last_ion_count) {
-            ICARION::log::debug_log(std::string("[SpaceCharge] Medium solve for ") + std::to_string(num_ions) + " ions");
-        }
-    } else {
-        tolerance = 1e-3;
-        max_iter = 100;
-        if (num_ions != m_last_ion_count) {
-            ICARION::log::debug_log(std::string("[SpaceCharge] Fast solve for ") + std::to_string(num_ions) + " ions");
-        }
-    }
-
-    m_solver.solve(EPSILON_0, tolerance, max_iter);
+    m_solver.solve(EPSILON_0, m_relative_tolerance, m_max_iterations);
     m_solver.computeElectricField();
 
     m_field_cache_valid = false;
     m_last_ion_count = num_ions;
     m_last_active_born_flags = std::move(active_born_flags);
+    m_last_charges = charges;
 
     m_last_ion_positions.clear();
     m_last_ion_positions.reserve(num_ions);
@@ -296,6 +268,7 @@ Vec3 SpaceChargeSolver::fieldAt(const Vec3& pos) const
     // Use cached field array for performance (especially important for many ions)
     if (m_cache_fields && !m_field_cache_valid) {
         m_cached_field = grid_to_fieldarray(m_grid);
+        validate_field_array_strict(m_cached_field);
         m_field_cache_valid = true;
     }
     
@@ -304,10 +277,11 @@ Vec3 SpaceChargeSolver::fieldAt(const Vec3& pos) const
     if (!m_cache_fields || !field_ptr->is_valid()) {
         // Fallback: direct conversion (slower but always works)
         FieldArray temp_field = grid_to_fieldarray(m_grid);
-        return interpolate_field(temp_field, pos);
+        validate_field_array_strict(temp_field);
+        return sample_space_charge_field(temp_field, pos);
     }
     
-    return interpolate_field(*field_ptr, pos);
+    return sample_space_charge_field(*field_ptr, pos);
 }
 
 void SpaceChargeSolver::configureForManyTimesteps(int typical_ion_count) {

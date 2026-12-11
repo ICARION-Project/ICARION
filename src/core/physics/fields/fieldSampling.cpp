@@ -69,7 +69,7 @@ Vec3d sample_field(const FieldSnapshot& snapshot, const Vec3d& pos) {
                + w001 * G.Ey[id001] + w101 * G.Ey[id101] + w011 * G.Ey[id011] + w111 * G.Ey[id111];
     
     E_interp.z = w000 * G.Ez[id000] + w100 * G.Ez[id100] + w010 * G.Ez[id010] + w110 * G.Ez[id110]
-               + w001 * G.Ez[id001] + w101 * G.Ez[id001] + w011 * G.Ez[id011] + w111 * G.Ez[id111];
+               + w001 * G.Ez[id001] + w101 * G.Ez[id101] + w011 * G.Ez[id011] + w111 * G.Ez[id111];
     
     return E_interp;
 }

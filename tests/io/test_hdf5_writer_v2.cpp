@@ -14,6 +14,7 @@
 #include "core/io/hdf5Writer.h"
 #include "core/config/types/FullConfig.h"
 #include "core/config/loader/ConfigLoader.h"
+#include "core/config/loader/OutputConfigLoader.h"
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
 #include "core/physics/collisions/ICollisionHandler.h"
@@ -22,11 +23,38 @@
 #include <fstream>
 #include <atomic>
 #include <chrono>
+#include <limits>
+#include <cstdlib>
+#include <optional>
+#include "core/utils/hash.h"
 
 using namespace ICARION;
 using Catch::Approx;
 
 namespace {
+    struct EmbedEnvironment {
+        std::optional<std::string> previous;
+        explicit EmbedEnvironment(const char* value) {
+            if (const char* old = std::getenv("ICARION_HDF5_MAX_EMBED_BYTES")) previous = old;
+            set(value);
+        }
+        static void set(const char* value) {
+#ifdef _WIN32
+            _putenv_s("ICARION_HDF5_MAX_EMBED_BYTES", value ? value : "");
+#else
+            if (value) setenv("ICARION_HDF5_MAX_EMBED_BYTES", value, 1);
+            else unsetenv("ICARION_HDF5_MAX_EMBED_BYTES");
+#endif
+        }
+        ~EmbedEnvironment() { set(previous ? previous->c_str() : nullptr); }
+    };
+
+    std::string read_text(H5::H5File& file, const std::string& path) {
+        auto ds = file.openDataSet(path);
+        std::string text;
+        ds.read(text, ds.getStrType());
+        return text;
+    }
     std::string get_test_file() {
         static std::atomic<unsigned long long> sequence{0};
         const auto unique = std::to_string(
@@ -114,6 +142,40 @@ namespace {
     core::IonEnsemble to_ensemble(const std::vector<core::IonState>& ions) {
         return core::IonEnsemble::from_legacy(ions);
     }
+}
+
+TEST_CASE("HDF5 energy batches reject incomplete or nonfinite diagnostic rows", "[hdf5][io][energy]") {
+    const auto path = get_test_file();
+    auto config = create_minimal_config();
+    config.output.space_charge_energy = true; // Writer contract test; no physics run.
+    const auto ions = core::IonEnsemble::from_legacy(create_test_ions());
+    io::HDF5Writer::create_file(path, config, ions, "test", "test");
+    const std::vector<double> xyz(3*ions.size(), 0);
+    const std::vector<int> domains(ions.size(), 0);
+    const std::vector<std::uint32_t> species(ions.size(), 0);
+    auto append = [&](const std::vector<physics::SpaceChargeEnergy>& energy) {
+        io::HDF5Writer::append_trajectory_batch_flat(path, {0.0}, ions.size(), xyz, xyz,
+            domains, species, ions.species_pool(), {}, energy);
+    };
+    REQUIRE_THROWS_AS(append({}), std::invalid_argument);
+    REQUIRE_THROWS_AS(append({{}, {}}), std::invalid_argument);
+    physics::SpaceChargeEnergy invalid;
+    invalid.kinetic_J = std::numeric_limits<double>::quiet_NaN();
+    REQUIRE_THROWS_AS(append({invalid}), std::invalid_argument);
+    REQUIRE_THROWS_AS(io::HDF5Writer::append_trajectory(path, 0, ions), std::invalid_argument);
+    REQUIRE_THROWS_AS(io::HDF5Writer::append_trajectory_batch(path, {0}, {ions}), std::invalid_argument);
+    {
+        H5::H5File file(path, H5F_ACC_RDONLY);
+        CHECK_FALSE(file.openGroup("/trajectory").nameExists("time"));
+    }
+    REQUIRE_NOTHROW(append({{1.0, 2.0, -0.5, 1}}));
+    {
+        H5::H5File file(path, H5F_ACC_RDONLY);
+        double subtotal = 0;
+        file.openDataSet("/trajectory/kinetic_plus_sc_energy_J").read(&subtotal, H5::PredType::NATIVE_DOUBLE);
+        CHECK(subtotal == Approx(2.5));
+    }
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("HDF5 library is available and functional", "[hdf5][io][smoke]") {
@@ -259,6 +321,116 @@ TEST_CASE("HDF5Writer v2 writes simulation metadata correctly", "[hdf5][io]") {
     REQUIRE(integrator == "RK4");
     
     file.close();
+}
+
+TEST_CASE("FieldArray embedding is a strict opt-in", "[hdf5][config][embedding]") {
+    Json::Value json(Json::objectValue);
+    REQUIRE_FALSE(config::OutputConfigLoader::load(json).embed_field_arrays);
+    for (bool value : {false, true}) {
+        json["embed_field_arrays"] = value;
+        REQUIRE(config::OutputConfigLoader::load(json).embed_field_arrays == value);
+    }
+    for (const auto& value : {Json::Value(), Json::Value(0), Json::Value(1),
+                              Json::Value("false"), Json::Value(Json::arrayValue),
+                              Json::Value(Json::objectValue)}) {
+        json["embed_field_arrays"] = value;
+        REQUIRE_THROWS_AS(config::OutputConfigLoader::load(json), std::runtime_error);
+    }
+}
+
+TEST_CASE("HDF5Writer embedding limit enforces per-file boundaries", "[hdf5][io][embedding]") {
+    const auto directory = std::filesystem::path(get_test_file() + "_inputs");
+    std::filesystem::create_directory(directory);
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+    } cleanup{directory};
+    auto cfg = create_minimal_config();
+    cfg.output.embed_field_arrays = true;
+    const auto ions = core::IonEnsemble::from_legacy(create_test_ions());
+    for (const char* setting : {static_cast<const char*>(nullptr), "1024", "0"}) {
+        EmbedEnvironment environment(setting);
+        const size_t cap = setting ? std::stoull(setting) : std::numeric_limits<size_t>::max();
+        for (size_t size : {size_t{0}, size_t{16}, size_t{1024}, size_t{1025}}) {
+            const auto input = directory / "input";
+            { std::ofstream stream(input, std::ios::binary); stream << std::string(size, 'x'); }
+            cfg.config_file_path = input.string();
+            cfg.species_database_path = input.string();
+            cfg.reaction_database_path = input.string();
+            cfg.domains[0].fields.legacy_field_array_file = input.string();
+            const auto output = directory / "output.h5";
+            io::HDF5Writer::create_file(output.string(), cfg, ions, "test", "test");
+            H5::H5File file(output.string(), H5F_ACC_RDONLY);
+            const std::string repro = "/metadata/reproducibility/";
+            REQUIRE(file.nameExists(repro + "embed_max_bytes") == (setting != nullptr));
+            if (setting) {
+                unsigned long long actual = 0;
+                auto ds = file.openDataSet(repro + "embed_max_bytes");
+                REQUIRE(ds.getIntType().getSize() == 8);
+                ds.read(&actual, H5::PredType::NATIVE_ULLONG);
+                REQUIRE(actual == cap);
+            }
+            for (const auto& name : {"config_json", "species_db_json", "reaction_db_json", "field_arrays/blob_0"}) {
+                const auto path = repro + "input_blobs/" + name;
+                REQUIRE(read_text(file, path + "_status") == (size <= cap ? "embedded" : "skipped_size_limit"));
+                REQUIRE(file.nameExists(path) == (size <= cap));
+                if (size <= cap) {
+                    if (std::string(name).starts_with("field_arrays")) {
+                        auto ds = file.openDataSet(path);
+                        REQUIRE(ds.getTypeClass() == H5T_INTEGER);
+                        REQUIRE(ds.getSpace().getSimpleExtentNpoints() == static_cast<hssize_t>(size));
+                        std::string actual(size, '\0');
+                        if (size) ds.read(actual.data(), H5::PredType::NATIVE_UCHAR);
+                        REQUIRE(actual == std::string(size, 'x'));
+                    } else REQUIRE(read_text(file, path) == std::string(size, 'x'));
+                }
+            }
+            for (const auto& name : {"config_sha256", "species_db_sha256", "reaction_db_sha256"}) {
+                REQUIRE(read_text(file, repro + "input_hash/" + name) == utils::sha256_file(input.string()));
+            }
+        }
+    }
+}
+
+TEST_CASE("HDF5Writer rejects invalid embedding limits before touching output", "[hdf5][io][embedding]") {
+    const auto output = get_test_file();
+    auto cfg = create_minimal_config();
+    auto ions = core::IonEnsemble::from_legacy(create_test_ions());
+    for (const char* value : {"-1", "garbage", "184467440737095516160", "1x", "+1", " 1", "1 "}) {
+        EmbedEnvironment environment(value);
+        REQUIRE_THROWS_AS(io::HDF5Writer::create_file(output, cfg, ions, "test", "test"), std::invalid_argument);
+        REQUIRE_FALSE(std::filesystem::exists(output));
+    }
+#ifndef _WIN32
+    EmbedEnvironment environment("");
+    REQUIRE_THROWS_AS(io::HDF5Writer::create_file(output, cfg, ions, "test", "test"), std::invalid_argument);
+#endif
+}
+
+TEST_CASE("HDF5Writer records missing and unreadable inputs and maximum size_t", "[hdf5][io][embedding]") {
+    const auto maximum = std::to_string(std::numeric_limits<size_t>::max());
+    EmbedEnvironment environment(maximum.c_str());
+    const auto output = get_test_file();
+    auto cfg = create_minimal_config();
+    cfg.config_file_path = output + "_missing";
+    cfg.resolved_config_json = "{}"; // Runtime snapshot remains available when its source disappears.
+    // A directory is a deterministic unreadable-as-file input, also when tests run as root.
+    cfg.species_database_path = std::filesystem::temp_directory_path().string();
+    cfg.reaction_database_path.clear();
+    auto ions = core::IonEnsemble::from_legacy(create_test_ions());
+    io::HDF5Writer::create_file(output, cfg, ions, "test", "test");
+    H5::H5File file(output, H5F_ACC_RDONLY);
+    const std::string repro = "/metadata/reproducibility/";
+    REQUIRE(read_text(file, repro + "input_blobs/config_json_status") == "missing");
+    REQUIRE(read_text(file, repro + "input_blobs/species_db_json_status") == "read_error");
+    REQUIRE(read_text(file, repro + "input_blobs/reaction_db_json_status") == "not_configured");
+    for (const auto& name : {"config_sha256", "species_db_sha256", "reaction_db_sha256"})
+        REQUIRE(read_text(file, repro + "input_hash/" + name) == "N/A");
+    unsigned long long actual = 0;
+    file.openDataSet(repro + "embed_max_bytes").read(&actual, H5::PredType::NATIVE_ULLONG);
+    REQUIRE(actual == std::numeric_limits<size_t>::max());
+    file.close();
+    std::filesystem::remove(output);
 }
 
 TEST_CASE("HDF5Writer v2 writes reproducibility metadata", "[hdf5][io]") {
@@ -566,6 +738,7 @@ TEST_CASE("HDF5Writer v2 writes reaction metadata correctly", "[hdf5][io]") {
     rxn.reactant = "H3O+";
     rxn.product = "NO2+";
     rxn.rate_constant = 1.5e-15;
+    rxn.order_terms.push_back({"neutral", 1, -1.0});
     config.reaction_db.reactions.push_back(rxn);
     
     io::HDF5Writer::create_file(test_file, config, to_ensemble(ions), "test", "test");
@@ -798,4 +971,72 @@ TEST_CASE("HDF5Writer v2 SHA256 hashing with ConfigLoader integration", "[hdf5][
     // Cleanup
     std::filesystem::remove(config_path);
     std::filesystem::remove(ion_cloud_path);
+}
+
+TEST_CASE("Flat trajectory output preserves the authoritative species pool across batches", "[hdf5][species]") {
+    const auto path = get_test_file();
+    const auto cfg = create_minimal_config();
+    auto ions = to_ensemble(create_test_ions());
+    ions.prepopulate_species_pool({"reaction_product_only"});
+    const auto* pool = ions.species_pool();
+    const auto product_index = static_cast<std::uint32_t>(pool->size() - 1);
+    io::HDF5Writer::create_file(path, cfg, ions, "test", "test");
+    const std::vector<double> xyz(3 * ions.size(), 0.0);
+    const std::vector<int> domains(ions.size(), 0);
+    const std::vector<std::uint32_t> indices(ions.size(), product_index);
+    for (double t : {0.0, 1.0})
+        io::HDF5Writer::append_trajectory_batch_flat(path, {t}, ions.size(), xyz, xyz,
+                                                   domains, indices, pool);
+    {
+        H5::H5File file(path, H5F_ACC_RDONLY);
+        auto dataset = file.openDataSet("/trajectory/species_pool");
+        hsize_t dims[2];
+        dataset.getSpace().getSimpleExtentDims(dims);
+        REQUIRE(dims[0] == pool->size());
+        REQUIRE(dims[1] == 1);
+        std::vector<char*> names(pool->size(), nullptr);
+        dataset.read(names.data(), dataset.getStrType());
+        CHECK(std::string(names[product_index]) == "reaction_product_only");
+        for (auto* name : names) H5free_memory(name);
+        CHECK(file.openDataSet("/trajectory/time").getSpace().getSimpleExtentNpoints() == 2);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Reaction metadata distinguishes order units and independent rate models", "[hdf5][reactions]") {
+    const auto path = get_test_file();
+    auto cfg = create_minimal_config();
+    cfg.physics.enable_reactions = true;
+    for (int order = 0; order != 3; ++order) {
+        config::Reaction rxn;
+        rxn.id = "order_" + std::to_string(order);
+        rxn.reactant = "H3O+";
+        rxn.product = "NO2+";
+        rxn.rate_constant = 1.5e-15;
+        if (order) rxn.order_terms.push_back({"neutral", order, -1.0});
+        cfg.reaction_db.reactions.push_back(rxn);
+    }
+    auto reverse = cfg.reaction_db.reactions.front();
+    reverse.id = "dynamic_reverse";
+    reverse.reverse_dynamic_from_equilibrium = true;
+    reverse.rate_constant = 1e-30;
+    cfg.reaction_db.reactions.push_back(reverse);
+    io::HDF5Writer::create_file(path, cfg, to_ensemble(create_test_ions()), "test", "test");
+    {
+        H5::H5File file(path, H5F_ACC_RDONLY);
+        auto group = file.openGroup("/metadata/reactions");
+        std::vector<double> legacy(4), base(4);
+        group.openDataSet("rate_constant_m3s").read(legacy.data(), H5::PredType::NATIVE_DOUBLE);
+        group.openDataSet("base_rate_constant").read(base.data(), H5::PredType::NATIVE_DOUBLE);
+        CHECK(std::isnan(legacy[0]));
+        CHECK(legacy[1] == Approx(1.5e-15));
+        CHECK(std::isnan(legacy[2]));
+        CHECK(std::isnan(legacy[3]));
+        CHECK(base[0] == Approx(1.5e-15));
+        CHECK(std::isnan(base[3]));
+        std::vector<int> type(4);
+        group.openDataSet("type").read(type.data(), H5::PredType::NATIVE_INT);
+        CHECK(type == std::vector<int>{0, 2, 0, 0});
+    }
+    std::filesystem::remove(path);
 }

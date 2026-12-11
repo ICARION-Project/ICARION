@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Validate zero-field diffusion against the Einstein relation.
 
 Runs ICARION transport simulations with no imposed electric field and compares
@@ -17,14 +20,17 @@ import csv
 import json
 import os
 import subprocess
-import time
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from time import time_ns
 
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from execution_evidence import case_counts, case_evidence, run_recorded
 
 K_B = 1.380649e-23
 Q_E = 1.602176634e-19
@@ -34,9 +40,9 @@ T0_K = 273.15
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_DIR = REPO_ROOT / "validation"
 SPECIES_DB_PATH = REPO_ROOT / "data" / "species_database_v1.json"
-ICARION_BIN_DEFAULT = REPO_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN_DEFAULT = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 
-RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
+RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR", str(VALIDATION_DIR / "runs" / f"diffusion_einstein-{time_ns()}"))
 if RUN_DIR:
     RUN_DIR = Path(RUN_DIR)
     OUT_ROOT = RUN_DIR / "results" / "physics" / "diffusion"
@@ -139,7 +145,7 @@ def _create_config(
             "enable_space_charge": False,
             "enable_reactions": False,
         },
-        "species_database_path": str(SPECIES_DB_PATH),
+        "species_database": str(SPECIES_DB_PATH),
         "output": {
             "folder": str(OUT_ROOT),
             "trajectory_file": output_name,
@@ -164,11 +170,9 @@ def _create_config(
         },
         "domains": [
             {
-                "domain_index": 0,
                 "name": f"Diffusion {model} {species}",
                 "instrument": "IMS",
                 "geometry": {
-                    "type": "cylinder",
                     "radius_m": 0.05,
                     "length_m": 0.20,
                     "origin_m": [0.0, 0.0, -0.10],
@@ -181,7 +185,7 @@ def _create_config(
                 },
                 "fields": {
                     "DC": {
-                        "uniform_field_V_m": [0.0, 0.0, 0.0],
+                        "axial_V": 0.0,
                     }
                 },
             }
@@ -190,17 +194,8 @@ def _create_config(
 
 
 def _run_case(icarion_bin: Path, config_path: Path, timeout_s: int) -> tuple[int, float, str]:
-    t0 = time.perf_counter()
-    proc = subprocess.run(
-        [str(icarion_bin), str(config_path)],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-        timeout=timeout_s,
-    )
-    runtime_s = time.perf_counter() - t0
-    log = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
-    return proc.returncode, runtime_s, log
+    return run_recorded([str(icarion_bin), str(config_path)], cwd=REPO_ROOT,
+                        log_path=config_path.with_suffix('.log'), timeout=timeout_s)
 
 
 def _analyze_diffusion(h5_path: Path, fit_start_frac: float, fit_end_frac: float) -> tuple[float, float, str, np.ndarray, np.ndarray, np.ndarray]:
@@ -291,10 +286,10 @@ def _write_report(results: list[CaseResult], report_path: Path, args: argparse.N
 
 def main() -> int:
     args = parse_args()
-    if not args.icarion_bin.exists():
+    if (not args.icarion_bin.is_file() or not os.access(args.icarion_bin, os.X_OK)):
         raise SystemExit(f"Missing ICARION binary: {args.icarion_bin}")
 
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    OUT_ROOT.mkdir(parents=True, exist_ok=False)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -346,6 +341,8 @@ def main() -> int:
                     h5_path, args.fit_start_frac, args.fit_end_frac
                 )
                 ratio = d_sim / d_ein if d_ein > 0.0 else 0.0
+                if not np.isfinite([k0, k, d_sim, d_ein, ratio, r2]).all():
+                    raise ValueError("Nonfinite required diffusion observable")
                 _plot_case(plot_path, time_s, msd, fit_line, d_sim, d_ein, r2, f"{model} {species}")
                 results.append(
                     CaseResult(model, species, args.gas_species, args.pressure_pa, args.temperature_k,
@@ -372,7 +369,15 @@ def main() -> int:
     print(f"Wrote: {csv_path}")
     print(f"Wrote: {report_path}")
     failures = [r for r in results if r.status != "ok"]
-    return 1 if failures else 0
+    rows = []
+    for result in results:
+        output = Path(result.trajectory_file)
+        log = output.with_suffix('.log')
+        rows.append(case_evidence(result.model + ':' + result.species, log, output, result.status == 'ok'))
+    report = case_counts(rows)
+    report['physical_status'] = 'PHYSICAL_VALIDATION_NOT_ESTABLISHED'
+    (OUT_ROOT / 'summary.json').write_text(json.dumps(report, indent=2))
+    return 1 if failures or not results else 0
 
 
 if __name__ == "__main__":

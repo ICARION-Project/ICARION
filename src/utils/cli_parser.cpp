@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "cli_parser.h"
+#include "core/utils/Process.h"
+#include <filesystem>
 #include <cxxopts.hpp>
 #include <exception>
 #include <iostream>
@@ -27,14 +29,8 @@ namespace cli {
 
 namespace {
 std::string current_working_directory() {
-#ifdef _WIN32
-    char* cwd = _getcwd(nullptr, 0);
-#else
-    char* cwd = getcwd(nullptr, 0);
-#endif
-    std::string result = cwd ? std::string(cwd) : ".";
-    free(cwd);
-    return result;
+    const auto value = std::filesystem::current_path().u8string();
+    return {reinterpret_cast<const char*>(value.data()), value.size()};
 }
 }
 
@@ -45,9 +41,9 @@ void print_version() {
 #ifdef ICARION_BUILD_CORE_ONLY
     std::cout << "Core-Only (no FieldSolver)\n";
 #else
-    std::cout << "Full (with FieldSolver & Optimizer)\n";
+    std::cout << "Full (with FieldSolver)\n";
 #endif
-#ifdef USE_CUDA
+#ifdef ICARION_USE_GPU
     std::cout << "GPU acceleration: Enabled\n";
 #else
     std::cout << "GPU acceleration: Disabled\n";
@@ -87,7 +83,7 @@ CLIOptions parse_arguments(int argc, char* argv[]) {
     parser.add_options("Logging")
         ("log-level", "Set log level (DEBUG|INFO|WARN|ERROR) [default: INFO]", 
          cxxopts::value<std::string>()->default_value("INFO"), "LEVEL")
-        ("log-file", "Write logs to FILE instead of console", 
+        ("log-file", "Also write logs to rotating FILE (console remains enabled)", 
          cxxopts::value<std::string>(), "FILE")
         ("log-format", "Log output format: text or json [default: text]",
          cxxopts::value<std::string>()->default_value("text"), "FORMAT")
@@ -297,7 +293,8 @@ void print_build_info() {
     std::cout << "=== ICARION Build Information ===\n";
     std::cout << "Version:           " << ICARION_VERSION << "\n";
     std::cout << "Git Commit:        " << GIT_HASH << "\n";
-    std::cout << "Build Date:        " << __DATE__ << " " << __TIME__ << "\n";
+    std::cout << "Build Date:        " << ICARION_BUILD_TIMESTAMP << "\n";
+    std::cout << "Build Epoch:       " << ICARION_BUILD_EPOCH << " (" << ICARION_BUILD_EPOCH_ORIGIN << ")\n";
     
 #ifdef CMAKE_BUILD_TYPE
     std::cout << "Build Type:        " << CMAKE_BUILD_TYPE << "\n";
@@ -306,7 +303,7 @@ void print_build_info() {
 #endif
     
     std::cout << "\n=== Features ===\n";
-#ifdef USE_CUDA
+#ifdef ICARION_USE_GPU
     std::cout << "GPU Acceleration:  Enabled (CUDA)\n";
 #else
     std::cout << "GPU Acceleration:  Disabled\n";
@@ -321,7 +318,7 @@ void print_build_info() {
 #ifdef ICARION_BUILD_CORE_ONLY
     std::cout << "Build Mode:        Core-Only (no FieldSolver)\n";
 #else
-    std::cout << "Build Mode:        Full (with FieldSolver & Optimizer)\n";
+    std::cout << "Build Mode:        Full (with FieldSolver)\n";
 #endif
 
     std::cout << "\n=== Dependencies ===\n";
@@ -340,15 +337,13 @@ void print_build_info() {
     std::cout << "Compiler:          Unknown\n";
 #endif
     
-#if __cplusplus == 202002L
-    std::cout << "C++ Standard:      C++20\n";
-#elif __cplusplus == 201703L
-    std::cout << "C++ Standard:      C++17\n";
-#elif __cplusplus == 201402L
-    std::cout << "C++ Standard:      C++14\n";
+#ifdef _MSVC_LANG
+    constexpr long cpp_language = _MSVC_LANG;
 #else
-    std::cout << "C++ Standard:      " << __cplusplus << "\n";
+    constexpr long cpp_language = __cplusplus;
 #endif
+    static_assert(cpp_language >= 202002L, "ICARION requires C++20");
+    std::cout << "C++ Standard:      C++20 (language macro " << cpp_language << ")\n";
     
     std::cout << "\n=== Paths ===\n";
     std::cout << "Schema Directory:  ./schema/\n";
@@ -666,7 +661,7 @@ void check_dependencies() {
     
     // Optional features
     std::cout << "\nOptional Features:\n";
-#ifdef USE_CUDA
+#ifdef ICARION_USE_GPU
     std::cout << "  CUDA         : Enabled\n";
 #else
     std::cout << "  CUDA         : Disabled\n";
@@ -711,7 +706,7 @@ void validate_schema(const std::string& config_file) {
     std::string schema_dir = abs_cwd + "/schema";
     
     // Check if validator exists
-    std::ifstream validator_check(validator_path);
+    std::ifstream validator_check(std::filesystem::current_path() / "schema" / "validator.py");
     
     if (!validator_check.good()) {
         std::cerr << "Error: Schema validator not found at " << validator_path << "\n";
@@ -719,13 +714,17 @@ void validate_schema(const std::string& config_file) {
         std::exit(1);
     }
     
-    // Run validator
-    std::string cmd = "python3 " + validator_path + " --schema-dir " + schema_dir + " " + config_file;
-    std::cout << "Running: " << cmd << "\n";
-    std::cout << "----------------------------------------\n";
-    
-    int result = std::system(cmd.c_str());
-    
+    // Preserve argv boundaries for executable, script, schema and config paths.
+    const std::vector<std::string> command = {
+#ifdef _WIN32
+        "python",
+#else
+        "python3",
+#endif
+        validator_path, "--schema-dir", schema_dir, config_file
+    };
+    const int result = utils::run_process(command);
+
     if (result == 0) {
         std::cout << "\n✓ Configuration is valid\n";
     } else {

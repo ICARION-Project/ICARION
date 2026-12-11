@@ -11,6 +11,11 @@
 
 #pragma once
 
+// Standalone header consumers have no configured build epoch. Do not invent one.
+#ifndef ICARION_BUILD_TIMESTAMP
+#define ICARION_BUILD_TIMESTAMP "unavailable (non-CMake consumer)"
+#endif
+
 #include <string>
 #include <iostream>
 #include <iomanip>
@@ -89,7 +94,7 @@ inline void print_startup_banner(
     std::cout << "   Git Commit:   " << git_hash;
     
     // Get compile timestamp if available
-    std::cout << " (" << __DATE__ << " " << __TIME__ << ")\n";
+    std::cout << " (" << ICARION_BUILD_TIMESTAMP << ")\n";
     
     // Build type and features
     std::cout << "   Build Type:   ";
@@ -103,7 +108,7 @@ inline void print_startup_banner(
         std::cout << " with OpenMP";
     #endif
     
-    #ifdef ICARION_ENABLE_CUDA
+    #ifdef ICARION_USE_GPU
         std::cout << " + CUDA";
     #endif
     
@@ -203,7 +208,7 @@ inline void print_startup_banner(
         }
     }
     
-    #ifdef ICARION_ENABLE_CUDA
+    #ifdef ICARION_USE_GPU
         std::cout << "   GPU:          CUDA enabled\n";
     #endif
     

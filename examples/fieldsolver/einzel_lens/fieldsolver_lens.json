@@ -1,0 +1,79 @@
+{
+  "fieldsolver": {
+    "path_base": "config",
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "file",
+      "path": "geometry.json"
+    },
+    "boundaries": [
+      {
+        "target": "z_min",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0
+      },
+      {
+        "target": "z_max",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0
+      },
+      {
+        "target": "entrance_tube",
+        "type": "dirichlet",
+        "potential_V": 0
+      },
+      {
+        "target": "gap_0",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0
+      },
+      {
+        "target": "center_lens",
+        "type": "dirichlet",
+        "potential_V": 100
+      },
+      {
+        "target": "gap_1",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0
+      },
+      {
+        "target": "exit_tube",
+        "type": "dirichlet",
+        "potential_V": 0
+      }
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "results/lens/field.h5",
+        "grid": {
+          "x_min_m": -0.004,
+          "x_max_m": 0.004,
+          "nx": 41,
+          "y_min_m": -0.004,
+          "y_max_m": 0.004,
+          "ny": 41,
+          "z_min_m": 0,
+          "z_max_m": 0.03,
+          "nz": 181
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "results/lens/field_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-8,
+      "max_iterations": 50000,
+      "relaxation": 1.7,
+      "grid": {
+        "r_nodes": 61,
+        "z_nodes": 181
+      }
+    }
+  }
+}

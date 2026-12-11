@@ -102,7 +102,9 @@ struct ForceContext {
      * space-charge computations. Ignored if `ion_ensemble` is null.
      */
     size_t ion_index = static_cast<size_t>(-1);
-    
+    // Stable original trajectory slot when an integrator evaluates a scalar scratch ion.
+    size_t trajectory_index = static_cast<size_t>(-1);
+
     // =========================================================================
     // SSOT Compliance Note
     // =========================================================================

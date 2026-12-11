@@ -52,6 +52,8 @@ struct RFFieldConfig {
     ValueOrWaveform frequency_Hz{0.0};  ///< RF frequency [Hz] (static or waveform)
     double phase_rad = 0.0;             ///< Initial phase [rad]
     
+    std::optional<double> reference_radius_m; ///< IMS/TWIMS quadrupole radius, separate from trajectory coverage
+
     // Derived (computed after load, only valid for static frequency)
     double angular_frequency_rad_s = 0.0;  ///< ω = 2π·f [rad/s] (static only)
     
@@ -71,6 +73,8 @@ struct RFFieldConfig {
     ValidationResult validate() const {
         ValidationResult result;
         
+        if(reference_radius_m && (!std::isfinite(*reference_radius_m) || *reference_radius_m<=0))
+            result.add_error("RF reference radius must be finite and positive");
         // Validation deferred to runtime for waveforms
         // Static values checked here
         if (voltage_V.constant_value.has_value() && voltage_V.constant_value.value() < 0.0) {
@@ -333,12 +337,35 @@ struct FieldsConfig {
             DC_Axial,                   ///< Scale by DC.axial_V
             DC_Quad,                    ///< Scale by DC.quad_V
             DC_Radial,                  ///< Scale by DC.radial_V
-            RF                          ///< Scale by RF.voltage_V * cos(ωt + φ)
+            RF,                         ///< Scale by RF.voltage_V * cos(ωt + φ)
+            TWIMS                       ///< Scale as a traveling-wave electrode term
         } kind = ScaleKind::Constant;
-        
+
+        enum class TwimsWaveformKind {
+            Sinusoidal,
+            AsymmetricSquare
+        } twims_waveform = TwimsWaveformKind::Sinusoidal;
+
+        enum class OutsideGridPolicy {
+            Error,
+            Zero,
+            Absorb
+        };
+
+        enum class FieldEvaluationMethod { StoredField, TrilinearPhiGradient, NativeFem, RingRZ };
+
         double constant = 1.0;          ///< Constant scaling factor [V]
         double phase_rad = 0.0;         ///< Phase offset for RF terms [rad]
         double frequency_Hz = 0.0;      ///< Frequency override for RF (0 = use domain RF freq)
+        double twims_amplitude_V = 0.0;          ///< Traveling-wave amplitude [V]
+        double twims_offset_V = 0.0;             ///< Traveling-wave DC offset [V]
+        double twims_frequency_Hz = 0.0;         ///< Traveling-wave frequency [Hz]
+        double twims_wavelength_m = 0.0;         ///< Traveling-wave spatial wavelength [m]
+        double twims_electrode_position_m = 0.0; ///< Electrode center position along z [m]
+        double twims_phase_rad = 0.0;            ///< Additional phase offset [rad]
+        double twims_duty_cycle = 0.25;          ///< High duty fraction for asymmetric square [0..1]
+        OutsideGridPolicy outside_grid_policy = OutsideGridPolicy::Error;
+        FieldEvaluationMethod field_evaluation_method = FieldEvaluationMethod::StoredField;
     };
     
     std::vector<FieldArrayTerm> field_array_terms;  ///< Superposition of field arrays
@@ -365,6 +392,17 @@ struct FieldsConfig {
             }
             if (term.kind == FieldArrayTerm::ScaleKind::RF && term.frequency_Hz < 0.0) {
                 result.add_error("Field array RF term has negative frequency");
+            }
+            if (term.kind == FieldArrayTerm::ScaleKind::TWIMS) {
+                if (term.twims_frequency_Hz < 0.0) {
+                    result.add_error("Field array TWIMS term has negative frequency");
+                }
+                if (term.twims_wavelength_m <= 0.0) {
+                    result.add_error("Field array TWIMS term must have twims_wavelength_m > 0");
+                }
+                if (term.twims_duty_cycle < 0.0 || term.twims_duty_cycle > 1.0) {
+                    result.add_error("Field array TWIMS term has twims_duty_cycle outside [0,1]");
+                }
             }
         }
         

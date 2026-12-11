@@ -1,0 +1,73 @@
+{
+  "title": "IMS trajectory using a FieldSolver ring-stack pre-solve",
+  "fieldsolver_preprocessing": {
+    "solves": [
+      {
+        "config": "../fieldsolver/ims_runtime_fd_fieldsolver.json"
+      }
+    ]
+  },
+  "simulation": {
+    "total_time_s": 1e-7,
+    "dt_s": 1e-9,
+    "write_interval": 10,
+    "integrator": "RK4",
+    "enable_gpu": false,
+    "enable_openmp": true,
+    "rng_seed": 42
+  },
+  "physics": {
+    "collision_model": "HSS",
+    "enable_reactions": false,
+    "enable_space_charge": false
+  },
+  "output": {
+    "folder": "tmp/fieldsolver_runtime",
+    "trajectory_file": "ims_with_fieldsolver_preprocessing.h5",
+    "print_progress": true
+  },
+  "ions": {
+    "species": [
+      {
+        "id": "H3O+",
+        "count": 10,
+        "position": {
+          "type": "gaussian",
+          "center": [0.0, 0.0, 0.002],
+          "std": [0.0005, 0.0005, 0.0002]
+        },
+        "velocity": {
+          "type": "thermal",
+          "temperature_K": 300.0
+        }
+      }
+    ]
+  },
+  "species_database": "../../data/species_database_v1.json",
+  "domains": [
+    {
+      "name": "drift_region",
+      "instrument": "IMS",
+      "geometry": {
+        "origin_m": [0.0, 0.0, 0.0],
+        "length_m": 0.05,
+        "radius_m": 0.01
+      },
+      "env": {
+        "temperature_K": 300.0,
+        "pressure_Pa": 101325.0,
+        "gas_species": "N2",
+        "gas_velocity_m_s": [0.0, 0.0, 0.0]
+      },
+      "fields": {
+        "field_array_terms": [
+          {
+            "file": "tmp/fieldsolver_runtime/ims_runtime_fd.h5",
+            "scale_type": "Constant",
+            "constant_V": 1.0
+          }
+        ]
+      }
+    }
+  ]
+}

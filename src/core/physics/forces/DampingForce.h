@@ -18,6 +18,7 @@
 #include "core/types/IonState.h"
 #include "core/types/IonEnsemble.h"
 #include <unordered_set>
+#include <mutex>
 
 namespace ICARION {
 namespace config {
@@ -73,6 +74,12 @@ enum class DampingModel {
  * @note Random thermal kicks (OU process) are handled by CollisionEngine, NOT here
  * @note Reads gas properties from EnvironmentConfig (SSOT compliance)
  */
+struct LocalRelaxationState {
+    double gamma_s_inv;
+    double temperature_K;
+    Vec3 gas_velocity_m_s;
+};
+
 class DampingForce : public IForce {
 public:
     /**
@@ -105,11 +112,14 @@ public:
      * @return "Damping(HardSphere)", "Damping(Langevin)", or "Damping(Friction)"
      */
     std::string name() const override;
+    LocalRelaxationState relaxation_state(const IonState& ion, const ForceContext& ctx = {}) const;
 
 private:
     const ICARION::config::EnvironmentConfig* env_;
     DampingModel model_;
     const ICARION::config::SpeciesDatabase* species_db_ = nullptr;
+    // Diagnostic state is shared by concurrent force/OU rate queries.
+    mutable std::mutex warning_mutex_;
     mutable std::unordered_set<std::string> warned_missing_sigma_;
     
     /**
@@ -125,7 +135,7 @@ private:
      * - Langevin: ν_Langevin from polarization cross-section
      * - Friction: q/(K₀·m) from reduced mobility
      */
-    double calculate_gamma(const IonState& ion, const ForceContext& ctx) const;
+    double calculate_gamma(const IonState& ion, const config::EnvironmentConfig& env) const;
 };
 
 } // namespace physics

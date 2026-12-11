@@ -4,12 +4,17 @@
 # Enable testing
 enable_testing()
 
+# One interpreter for test subprocesses; honors an explicit Python3_EXECUTABLE.
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
 # Find Catch2
-find_package(Catch2 3 QUIET)
-if(NOT Catch2_FOUND)
-    message(STATUS "Catch2 not found, config tests will not be built")
-    return()
-endif()
+find_package(Catch2 3 REQUIRED)
+
+# Opt-in source data for tests; independent of build depth and working directory.
+add_library(icarion_test_data INTERFACE)
+target_compile_definitions(icarion_test_data INTERFACE
+    "ICARION_TEST_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
+)
 
 # Add test subdirectories
 add_subdirectory(unit)

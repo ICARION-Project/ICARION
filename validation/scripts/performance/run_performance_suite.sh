@@ -1,4 +1,7 @@
 #!/bin/bash
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # Unified ICARION performance benchmark runner (CPU-only in v1.0.0; GPU runtime-disabled)
 
 set -euo pipefail
@@ -12,12 +15,13 @@ CPU_CONFIG_DIR="$PROJECT_ROOT/validation/configs/performance"
 GPU_CONFIG_DIR="$PROJECT_ROOT/validation/configs/performance/gpu"
 CPU_RESULT_DIR="$PROJECT_ROOT/validation/results/v1.0.0_test/performance/logs"
 GPU_RESULT_DIR="$PROJECT_ROOT/validation/results/v1.0.0_test/performance/gpu_logs"
-ICARION_BIN="$BUILD_DIR/src/icarion_main"
+ICARION_BIN="${ICARION_BIN:-$BUILD_DIR/src/icarion_main}"
 CMAKE_CACHE="$BUILD_DIR/CMakeCache.txt"
 
 RUN_ID=${RUN_ID:-""}
 RUN_DIR=${RUN_DIR:-""}
 BASELINE_OUTPUT=false
+PERF_THREADS="${PERF_THREADS:-}"
 
 RUN_ID_SET=false
 RUN_DIR_SET=false
@@ -45,6 +49,9 @@ print_usage() {
 Usage: $(basename "$0") [options] [category ...]
 
 Options:
+  --icarion-bin PATH Use this executable for every benchmark
+  --config-dir PATH CPU configuration directory (default: stored performance configs)
+  --threads N       Explicit threads per process; otherwise preserve config/runtime default
   --cpu-only        Run only CPU benchmark categories (default)
   --gpu-only        (ignored in v1.0.0) GPU runtime is disabled; GPU categories are skipped
   --run-id ID        Run identifier (default: YYYYmmdd_HHMMSS)
@@ -79,6 +86,14 @@ MODE="cpu" # all|cpu|gpu (default to CPU-only; GPU runtime-disabled in v1.0.0)
 USER_CATEGORIES=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --config-dir)
+      CPU_CONFIG_DIR="$2"; shift 2 ;;
+    --threads)
+      PERF_THREADS="$2"; shift 2 ;;
+    --icarion-bin)
+      ICARION_BIN="$2"
+      shift 2
+      ;;
     --cpu-only)
       MODE="cpu"
       shift
@@ -112,6 +127,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if $BASELINE_OUTPUT; then
+  echo "Error: --baseline-output is read-only historical evidence; choose a fresh --run-dir" >&2
+  exit 1
+fi
+if [[ ! -x "$ICARION_BIN" ]]; then
+  echo "Error: ICARION binary not executable: $ICARION_BIN" >&2
+  exit 1
+fi
+ICARION_BIN=$(realpath "$ICARION_BIN")
+
 if [[ -z "$RUN_ID" ]]; then
   RUN_ID=$(date +%Y%m%d_%H%M%S)
 fi
@@ -122,7 +147,13 @@ if ! $BASELINE_OUTPUT || $RUN_ID_SET || $RUN_DIR_SET; then
     RUN_DIR="$PROJECT_ROOT/validation/runs/$RUN_ID"
   fi
 
-  RUN_DIR_ABS=$(cd "$(dirname "$RUN_DIR")" && pwd)/"$(basename "$RUN_DIR")"
+  if [[ -e "$RUN_DIR" ]]; then
+    echo "Error: run directory already exists: $RUN_DIR" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$RUN_DIR")"
+  mkdir "$RUN_DIR"
+  RUN_DIR_ABS=$(cd "$RUN_DIR" && pwd)
   mkdir -p "$RUN_DIR_ABS/logs" "$RUN_DIR_ABS/figures" "$RUN_DIR_ABS/results"
   export ICARION_VALIDATION_RUN_DIR="$RUN_DIR_ABS"
 
@@ -225,7 +256,7 @@ dedupe_array GPU_SELECTED
 if [[ "$MODE" == "gpu" ]] || [[ ${#GPU_SELECTED[@]} -gt 0 ]]; then
   echo "GPU benchmarks are runtime-disabled for v1.0.0 (enable_gpu falls back to CPU). Skipping GPU categories." >&2
   if [[ "$MODE" == "gpu" ]]; then
-    exit 0
+    exit 1
   fi
   GPU_SELECTED=()
 fi
@@ -278,6 +309,11 @@ echo "============================================================"
 echo ""
 
 TOTAL_RUNS=0
+FAILED_RUNS=0
+EMPTY_CATEGORIES=0
+ATTEMPTED_RUNS=0
+EXECUTED_RUNS=0
+VALID_RUNS=0
 CPU_RUNS=0
 GPU_RUNS=0
 
@@ -287,6 +323,20 @@ run_config() {
   local name="$(basename "$config_path" .json)"
   local log_file="$result_dir/$name.log"
   local time_file="$result_dir/$name.time"
+  local intended_threads
+  intended_threads=$(python3 - "$config_path" "$PERF_THREADS" <<'PY'
+import json
+import sys
+config = json.load(open(sys.argv[1]))
+threads = sys.argv[2] or config.get("simulation", {}).get("num_threads", "")
+if threads != "" and (int(threads) <= 0 or str(int(threads)) != str(threads)):
+    raise ValueError("Thread count must be a positive integer")
+print(threads)
+PY
+  )
+  local -a thread_args=()
+  if [[ -n "$intended_threads" ]]; then thread_args=(--threads "$intended_threads"); fi
+  printf '%s\n' "${intended_threads:-runtime default; OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset}}" >"$result_dir/$name.threads"
 
   local effective_config_path="$config_path"
   if [[ -n "${RUN_DIR_ABS:-}" ]] && command -v python3 >/dev/null 2>&1; then
@@ -311,15 +361,21 @@ out_dir = Path(os.environ["OUT_DIR"])            # per-config sim output dir
 with src.open("r", encoding="utf-8") as handle:
     cfg = json.load(handle)
 
+# Preserve the intended legacy thread count via the explicit CLI, not an ignored JSON key.
+cfg.get("simulation", {}).pop("num_threads", None)
+
 output = cfg.get("output") or {}
 output["folder"] = str(out_dir)
+trajectory = Path(output.get("trajectory_file", "trajectory.h5"))
+if trajectory.is_absolute() or ".." in trajectory.parts:
+    raise ValueError("trajectory_file must remain inside the fresh output directory")
 cfg["output"] = output
 
 for key in ("species_database_path", "species_database", "reaction_database", "reaction_database_path"):
     if key in cfg and isinstance(cfg[key], str):
         p = Path(cfg[key])
         if not p.is_absolute():
-            cfg[key] = str((project_root / p).resolve())
+            cfg[key] = str((src.resolve().parent / p).resolve())
 
 dst.parent.mkdir(parents=True, exist_ok=True)
 with dst.open("w", encoding="utf-8") as handle:
@@ -331,7 +387,14 @@ PY
   fi
 
   echo "→ Running $name"
-  if (cd "$PROJECT_ROOT" && /usr/bin/time -f "%e" -o "$time_file" "$ICARION_BIN" "$effective_config_path" > "$log_file" 2>&1); then
+  if ! python3 "$PROJECT_ROOT/schema/validator.py" "$effective_config_path" >"$result_dir/$name.schema.log" 2>&1; then
+    echo "  Incompatible configuration: see $result_dir/$name.schema.log"
+    FAILED_RUNS=$((FAILED_RUNS + 1))
+    return 0
+  fi
+  ATTEMPTED_RUNS=$((ATTEMPTED_RUNS + 1))
+  if (cd "$PROJECT_ROOT" && /usr/bin/time -f "%e" -o "$time_file" "$ICARION_BIN" "$effective_config_path" "${thread_args[@]}" > "$log_file" 2>&1); then
+    EXECUTED_RUNS=$((EXECUTED_RUNS + 1))
     local elapsed
     elapsed="$(cat "$time_file")"
     echo "  ✓ Completed (${elapsed}s)"
@@ -339,6 +402,30 @@ PY
     local status=$?
     echo "  ✗ Failed (exit $status)"
     echo "    Log: $log_file"
+    FAILED_RUNS=$((FAILED_RUNS + 1))
+    printf '%s\n' "$status" >"$result_dir/$name.exitcode"
+    return 0
+  fi
+  printf '0\n' >"$result_dir/$name.exitcode"
+  if python3 - "$effective_config_path" "$time_file" >>"$log_file" 2>&1 <<'PY'
+import json
+import math
+import sys
+from pathlib import Path
+import h5py
+config = json.loads(Path(sys.argv[1]).read_text())
+output = config["output"]
+with h5py.File(Path(output["folder"]) / output["trajectory_file"], "r") as handle:
+    if "trajectory/time" not in handle or handle["trajectory/time"].size == 0:
+        raise ValueError("Missing benchmark output")
+elapsed = float(Path(sys.argv[2]).read_text())
+if not math.isfinite(elapsed) or elapsed < 0:
+    raise ValueError("Invalid elapsed time")
+PY
+  then
+    VALID_RUNS=$((VALID_RUNS + 1))
+  else
+    FAILED_RUNS=$((FAILED_RUNS + 1))
   fi
 }
 
@@ -356,6 +443,7 @@ run_category() {
   echo ""
 
   local matches=0
+  python3 "$PROJECT_ROOT/validation/scripts/check_required_configs.py" "$config_dir" --pattern "$pattern"
   shopt -s nullglob
   for config in "$config_dir"/$pattern; do
     matches=$((matches + 1))
@@ -365,6 +453,7 @@ run_category() {
 
   if [ $matches -eq 0 ]; then
     echo "(no configs matched pattern '$pattern')"
+    EMPTY_CATEGORIES=$((EMPTY_CATEGORIES + 1))
   else
     echo ""
     echo "Completed $matches runs for '$category'"
@@ -401,7 +490,7 @@ done
 
 if [ $TOTAL_RUNS -eq 0 ]; then
   echo "No benchmarks were executed."
-  exit 0
+  exit 1
 fi
 
 echo ""
@@ -415,5 +504,21 @@ else
   echo "GPU runs: 0"
 fi
 echo "Total runs: $TOTAL_RUNS"
+echo "Failed runs: $FAILED_RUNS; missing requested categories: $EMPTY_CATEGORIES"
+echo "Performance diagnostics only; PHYSICAL_VALIDATION_NOT_ESTABLISHED"
+python3 - "$RUN_DIR_ABS" "$TOTAL_RUNS" "$ATTEMPTED_RUNS" "$EXECUTED_RUNS" "$VALID_RUNS" "$FAILED_RUNS" "$EMPTY_CATEGORIES" <<'PY'
+import json
+import sys
+from pathlib import Path
+expected, attempted, executed, valid, failed, missing = map(int, sys.argv[2:])
+report = dict(expected=expected, attempted=attempted, executed=executed, valid_output=valid,
+              analyzed=valid, physically_validated=0, failed=failed, skipped=0,
+              missing_categories=missing, physical_status="PHYSICAL_VALIDATION_NOT_ESTABLISHED")
+with (Path(sys.argv[1]) / "performance_summary.json").open("x") as handle:
+    json.dump(report, handle, indent=2)
+PY
 echo "============================================================"
 echo ""
+if [[ $FAILED_RUNS -gt 0 || $EMPTY_CATEGORIES -gt 0 ]]; then
+  exit 1
+fi

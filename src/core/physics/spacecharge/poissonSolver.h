@@ -16,9 +16,8 @@
  *     ∇²φ = -ρ/ε₀       (Poisson)
  *     ∇²φ = 0            (Laplace)
  *
- * Current CPU implementation supports Dirichlet/Neumann boundary conditions via
- * explicit masks and uses Gauss-Seidel or Red-Black SOR iterations. Periodic/GPU/FFT
- * paths are stubbed for future work; callers should expect the GS/SOR pipeline.
+ * CPU implementation supports Dirichlet boundary conditions via explicit masks
+ * and Jacobi-preconditioned conjugate gradients. Neumann data are rejected.
  * Used by the CPU space-charge solver; geometry awareness is provided externally by
  * building grids from IDomainGeometry bounding boxes and applying Dirichlet masks.
  */
@@ -31,10 +30,10 @@ public:
     explicit PoissonSolver(Grid3D& grid);
 
     // --- Setup ---
-    
+
     /**
      * @brief Set boundary conditions for solver
-     * @param bc Boundary condition specification (Dirichlet, Neumann, periodic)
+     * @param bc Uniform outer Dirichlet data; unsupported types are rejected.
      */
     void setBoundaryConditions(const BoundaryConditions& bc);
     
@@ -48,14 +47,15 @@ public:
     void setSourceTerm(const std::vector<double>& rho);
 
     // --- Solve Poisson or Laplace equation ---
-    
+
     /**
      * @brief Solve Poisson equation: ∇²φ = -ρ/ε₀
      * @param eps0 Permittivity of free space [F/m] (default: EPSILON_0)
      * @param tol Convergence tolerance (relative residual)
      * @param max_iter Maximum number of iterations
-     * 
-     * Uses Gauss-Seidel or Red-Black SOR iteration depending on performance mode.
+     *
+     * Uses Jacobi PCG and verifies the relative L2 residual of the reduced system.
+     * Throws if convergence fails, rather than exporting an unconverged field.
      * Updates grid.phi with computed potential values.
      */
     void solve(double eps0 = EPSILON_0, double tol = 1e-6, int max_iter = 5000);
@@ -73,8 +73,8 @@ public:
     void solveAdaptive(double eps0 = EPSILON_0, double final_tol = 1e-6, int max_iter = 5000, int time_step = 0);
 
     // --- Performance settings ---
-    
-    /** @brief Enable high-performance mode (Red-Black SOR, parallelization) */
+
+    /** @brief Legacy compatibility flag; does not change the validated PCG algorithm. */
     void setPerformanceMode(bool high_performance) { m_high_performance = high_performance; }
     
     /** @brief Set number of OpenMP threads for parallel solve */
@@ -128,9 +128,5 @@ private:
     // Values for Dirichlet nodes (only used where mask==1)
     std::vector<double> m_dirichlet_values;
 
-    void solveGaussSeidel(double eps0, double tol, int max_iter);
-    void solveRedBlack(double eps0, double tol, int max_iter);
-    void solveMultiGrid(double eps0, double tol, int max_iter);
     void solveConjugateGradient(double eps0, double tol, int max_iter);
-    void solveFFT(double eps0); // for periodic BCs
 };

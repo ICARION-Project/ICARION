@@ -26,6 +26,26 @@ set_tests_properties(HDF5Writer PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
+if(NOT ICARION_BUILD_CORE_ONLY)
+    add_executable(test_field_writer
+        test_field_writer.cpp
+    )
+
+    target_link_libraries(test_field_writer
+        PRIVATE
+            icarion_core
+            Catch2::Catch2WithMain
+    )
+
+    target_include_directories(test_field_writer
+        PRIVATE
+            ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src
+    )
+
+    add_test(NAME FieldWriter COMMAND test_field_writer)
+endif()
+
 add_executable(test_hdf5_writer_v2
     test_hdf5_writer_v2.cpp
 )

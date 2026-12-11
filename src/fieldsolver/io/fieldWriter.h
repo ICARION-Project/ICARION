@@ -7,4 +7,7 @@
 #include "core/io/fieldArrayLoader.h"
 
 // Write a FieldArray to HDF5 file
-void write_fieldarray_hdf5(const std::string& path, const FieldArray& fld);
+void write_fieldarray_hdf5(
+    const std::string& path,
+    const FieldArray& fld,
+    const FieldArrayMetadata* metadata = nullptr);

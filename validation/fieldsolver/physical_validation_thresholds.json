@@ -1,0 +1,1051 @@
+{
+  "schema_version": "1.0.0",
+  "cases": {
+    "PV-01": {
+      "phi_nLinf": {
+        "limit": 0.002,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "parallel-plate analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "parallel-plate analytical field target",
+        "comparator": "max"
+      },
+      "E_transverse_max_abs": {
+        "limit": 0.001,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "parallel-plate transverse field should vanish",
+        "comparator": "max"
+      }
+    },
+    "PV-02": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2",
+        "comparator": "max"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii",
+        "comparator": "max"
+      }
+    },
+    "PV-03": {
+      "phi_nLinf": {
+        "limit": 0.007,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "rotational FD versus FEM common-grid potential residual",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "rotational FD versus FEM common-grid field residual",
+        "comparator": "max"
+      }
+    },
+    "PV-04": {
+      "E_rel_L2": {
+        "limit": 0.03,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "rotational FEM versus 3D FEM multi-azimuth field residual",
+        "comparator": "max"
+      },
+      "azimuthal_rel_variance": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "azimuthal mean",
+        "gated": true,
+        "rationale": "axisymmetric 3D result must be azimuthally invariant",
+        "comparator": "max"
+      },
+      "phi_nLinf": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "rotational FEM versus 3D FEM multi-azimuth potential residual"
+      },
+      "tangential_rel_max": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "axisymmetric annular field must have negligible azimuthal component"
+      },
+      "phi_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "potential must be azimuthally invariant at fixed r,z"
+      },
+      "Er_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "mean |Er|",
+        "gated": true,
+        "rationale": "radial field magnitude must be azimuthally invariant at fixed r,z"
+      },
+      "Ez_azimuthal_abs_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": false,
+        "rationale": "mandatory finite diagnostic retained after approval of the characteristic-field-normalized axial symmetry gate"
+      },
+      "Ez_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "axial field range at fixed r,z normalized by the same characteristic field used for tangential metrics"
+      },
+      "Etheta_rel_max": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "azimuthal field component must remain negligible"
+      }
+    },
+    "PV-05": {
+      "E_rel_L2": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "non-zero Neumann field magnitude and sign",
+        "comparator": "max"
+      },
+      "sign_reversal_max_abs": {
+        "limit": 0.001,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "opposite imposed Neumann signs must produce opposite electric fields",
+        "comparator": "max"
+      },
+      "recovered_normal_derivative_rel_error": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "imposed normal dphi/dn",
+        "gated": true,
+        "rationale": "recovered top-boundary normal derivative must match the non-zero Neumann condition",
+        "comparator": "max"
+      }
+    },
+    "PV-06": {
+      "floating_voltage_abs_error": {
+        "limit": 0.01,
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "floating electrode prescribed charge voltage",
+        "comparator": "max"
+      },
+      "equipotential_range": {
+        "limit": 0.005,
+        "units": "Vchar",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating conductor equipotentiality",
+        "comparator": "max"
+      },
+      "phi_nLinf": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating-charge coaxial potential target"
+      },
+      "E_rel_L2": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "floating-charge coaxial field target"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery at integration radius 1"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery at integration radius 2"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery must be consistent across radii"
+      },
+      "phi_sign_reversal_max_abs": {
+        "limit": 0.002,
+        "comparator": "max",
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating potentials must cancel"
+      },
+      "E_sign_reversal_max_abs": {
+        "limit": 0.2,
+        "comparator": "max",
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating fields must cancel"
+      },
+      "voltage_sign_reversal_abs": {
+        "limit": 0.002,
+        "comparator": "max",
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating conductor voltages must cancel"
+      },
+      "phi_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating-charge potential must be azimuthally invariant"
+      },
+      "Er_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "mean |Er|",
+        "gated": true,
+        "rationale": "floating-charge radial field must be azimuthally invariant"
+      },
+      "Ez_azimuthal_abs_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": false,
+        "rationale": "mandatory finite diagnostic retained after approval of the characteristic-field-normalized axial symmetry gate"
+      },
+      "Ez_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "floating-charge axial range normalized by the same characteristic field used for tangential metrics"
+      },
+      "Etheta_rel_max": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "floating-charge azimuthal field component must remain negligible"
+      },
+      "charge_sign_reversal_radius_1_abs_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q recovered charge must cancel at radius 1"
+      },
+      "charge_sign_reversal_radius_2_abs_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q recovered charge must cancel at radius 2"
+      },
+      "charge_sign_reversal_consistency_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "charge sign-reversal residual must be consistent across Gaussian radii"
+      }
+    },
+    "PV-07": {
+      "phi_nLinf": {
+        "limit": 5e-07,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "linear superposition potential residual",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 5e-06,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "linear superposition field residual",
+        "comparator": "max"
+      },
+      "runtime_composition_max_position_difference_m": {
+        "limit": 1e-10,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "runtime composition of FieldArray basis maps must match direct combined FieldArray trajectory",
+        "comparator": "max"
+      },
+      "runtime_composition_max_velocity_difference_m_s": {
+        "limit": 1e-06,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "runtime composition of FieldArray basis maps must match direct combined FieldArray velocity",
+        "comparator": "max"
+      }
+    },
+    "PV-08": {
+      "potential_observed_order": {
+        "limit": 1.3,
+        "comparator": "min",
+        "units": "1",
+        "normalization": "lower-bound",
+        "gated": true,
+        "rationale": "conservative refinement potential order"
+      },
+      "field_observed_order": {
+        "limit": 0.7,
+        "comparator": "min",
+        "units": "1",
+        "normalization": "lower-bound",
+        "gated": true,
+        "rationale": "conservative refinement field order"
+      },
+      "potential_order_fit_r_squared": {
+        "limit": 0.9,
+        "comparator": "min",
+        "units": "1",
+        "normalization": "coefficient of determination",
+        "gated": true,
+        "rationale": "three-finest-level potential log-log order fit must describe a consistent asymptotic trend"
+      },
+      "field_order_fit_r_squared": {
+        "limit": 0.9,
+        "comparator": "min",
+        "units": "1",
+        "normalization": "coefficient of determination",
+        "gated": true,
+        "rationale": "three-finest-level field log-log order fit must describe a consistent asymptotic trend"
+      }
+    },
+    "PV-09": {
+      "phi_nLinf": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "independent FEM potential comparison",
+        "comparator": "max"
+      },
+      "phi_rel_L2": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "RMS(phi_ref)",
+        "gated": true,
+        "rationale": "independent FEM potential RMS comparison",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.03,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "independent FEM field comparison",
+        "comparator": "max"
+      },
+      "Ex_rel_L2": {
+        "limit": 0.03,
+        "units": "1",
+        "normalization": "RMS(Ex_ref)",
+        "gated": true,
+        "rationale": "independent FEM x-component comparison",
+        "comparator": "max"
+      },
+      "Ey_rel_L2": {
+        "limit": 0.03,
+        "units": "1",
+        "normalization": "RMS(Ey_ref)",
+        "gated": true,
+        "rationale": "independent FEM y-component comparison",
+        "comparator": "max"
+      },
+      "Ez_rel_L2": {
+        "limit": 0.03,
+        "units": "1",
+        "normalization": "RMS(Ez_ref)",
+        "gated": true,
+        "rationale": "independent FEM z-component comparison",
+        "comparator": "max"
+      },
+      "field_vector_correlation": {
+        "limit": 0.999,
+        "units": "1",
+        "normalization": "cosine similarity over flattened field vectors",
+        "gated": true,
+        "rationale": "independent and ICARION field vectors must agree in direction and spatial structure",
+        "comparator": "min"
+      },
+      "common_valid_point_count": {
+        "limit": 1000,
+        "units": "points",
+        "normalization": "absolute count",
+        "gated": true,
+        "rationale": "independent comparison must retain the committed deterministic sample coverage",
+        "comparator": "min"
+      },
+      "reference_valid_sample_fraction": {
+        "limit": 1.0,
+        "units": "1",
+        "normalization": "valid reference points divided by requested points",
+        "gated": true,
+        "rationale": "every committed interior point must be located in an original mesh tetrahedron",
+        "comparator": "equal"
+      },
+      "nonzero_transverse_field_max": {
+        "limit": 1.0,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "quadrupole reference must contain a resolved non-zero transverse field",
+        "comparator": "min"
+      },
+      "residual_norm": {
+        "limit": 1e-10,
+        "units": "1",
+        "normalization": "free-DOF algebraic residual norm",
+        "gated": true,
+        "rationale": "independent FEM linear solve must satisfy its declared numerical tolerance",
+        "comparator": "max"
+      },
+      "independent_reference_self_test_pass": {
+        "limit": 1.0,
+        "units": "1",
+        "normalization": "boolean indicator",
+        "gated": true,
+        "rationale": "independent affine assembly and evaluation self-test must pass",
+        "comparator": "equal"
+      }
+    },
+    "PV-09.quadrupole_mesh_symmetry": {
+      "quadrupole_phi_even_x_residual": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "maximum mirror residual divided by reference potential scale",
+        "gated": false,
+        "rationale": "diagnostic x-reflection symmetry of the current unstructured quadrupole mesh",
+        "comparator": "max"
+      },
+      "quadrupole_phi_even_y_residual": {
+        "limit": 0.01,
+        "units": "1",
+        "normalization": "maximum mirror residual divided by reference potential scale",
+        "gated": false,
+        "rationale": "diagnostic y-reflection symmetry of the current unstructured quadrupole mesh",
+        "comparator": "max"
+      }
+    },
+    "PV-10": {
+      "max_position_difference_m": {
+        "limit": 1e-09,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "analytical runtime versus FieldArray trajectory parity",
+        "comparator": "max"
+      },
+      "max_velocity_difference_m_s": {
+        "limit": 2e-06,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "analytical runtime versus FieldArray trajectory parity",
+        "comparator": "max"
+      },
+      "rms_position_difference_m": {
+        "limit": 2e-10,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "trajectory RMS parity",
+        "comparator": "max"
+      },
+      "rms_velocity_difference_m_s": {
+        "limit": 1e-06,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "trajectory RMS parity",
+        "comparator": "max"
+      },
+      "field_precheck_phi_nLinf": {
+        "limit": 0.002,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "generated FieldArray potential must pass plate precheck before runtime use",
+        "comparator": "max"
+      },
+      "field_precheck_E_rel_L2": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "generated FieldArray electric field must pass plate precheck before runtime use",
+        "comparator": "max"
+      },
+      "field_precheck_E_transverse_max_abs": {
+        "limit": 0.001,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "generated FieldArray transverse field must remain negligible",
+        "comparator": "max"
+      },
+      "analytic_runtime_vs_closed_form_max_position": {
+        "limit": 1e-10,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "analytical runtime must match closed-form constant-acceleration mechanics",
+        "comparator": "max"
+      },
+      "analytic_runtime_vs_closed_form_max_velocity": {
+        "limit": 2e-06,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "analytical runtime velocity must match closed-form constant-acceleration mechanics",
+        "comparator": "max"
+      },
+      "fieldarray_runtime_vs_closed_form_max_position": {
+        "limit": 1e-10,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "FieldArray runtime must match closed-form constant-acceleration mechanics",
+        "comparator": "max"
+      },
+      "fieldarray_runtime_vs_closed_form_max_velocity": {
+        "limit": 2e-06,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "FieldArray runtime velocity must match closed-form constant-acceleration mechanics",
+        "comparator": "max"
+      },
+      "dt_half_position_error_growth": {
+        "limit": 1e-14,
+        "units": "m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "dt/2 closed-form position error must not exceed dt beyond roundoff",
+        "comparator": "max"
+      },
+      "dt_half_velocity_error_growth": {
+        "limit": 1e-10,
+        "units": "m/s",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "dt/2 closed-form velocity error must not exceed dt beyond roundoff",
+        "comparator": "max"
+      }
+    },
+    "PV-02.tet_fem": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target for generated 3D tetrahedral annular mesh"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target for generated 3D tetrahedral annular mesh"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii"
+      }
+    },
+    "PV-03.parallel_plate.fd": {
+      "phi_nLinf": {
+        "limit": 0.002,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "parallel-plate analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "parallel-plate analytical field target",
+        "comparator": "max"
+      },
+      "E_transverse_max_abs": {
+        "limit": 0.001,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "parallel-plate transverse field should vanish",
+        "comparator": "max"
+      }
+    },
+    "PV-03.parallel_plate.fem": {
+      "phi_nLinf": {
+        "limit": 0.002,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "parallel-plate analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "parallel-plate analytical field target",
+        "comparator": "max"
+      },
+      "E_transverse_max_abs": {
+        "limit": 0.001,
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "parallel-plate transverse field should vanish",
+        "comparator": "max"
+      }
+    },
+    "PV-03.coaxial.fd": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2",
+        "comparator": "max"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii",
+        "comparator": "max"
+      }
+    },
+    "PV-03.coaxial.fem": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2",
+        "comparator": "max"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii",
+        "comparator": "max"
+      }
+    },
+    "PV-04.rot_fem": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target",
+        "comparator": "max"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1",
+        "comparator": "max"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2",
+        "comparator": "max"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii",
+        "comparator": "max"
+      }
+    },
+    "PV-04.tet_fem": {
+      "phi_nLinf": {
+        "limit": 0.005,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "coaxial analytical potential target for generated 3D tetrahedral annular mesh"
+      },
+      "E_rel_L2": {
+        "limit": 0.015,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "coaxial analytical field target for generated 3D tetrahedral annular mesh"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 1"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial Gauss-flux consistency at integration radius 2"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected flux",
+        "gated": true,
+        "rationale": "coaxial recovered charge consistency between integration radii"
+      }
+    },
+    "PV-06.floating_q_tet_fem.*": {
+      "floating_voltage_abs_error": {
+        "limit": 0.01,
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "floating electrode prescribed charge voltage",
+        "comparator": "max"
+      },
+      "equipotential_range": {
+        "limit": 0.005,
+        "units": "Vchar",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating conductor equipotentiality",
+        "comparator": "max"
+      },
+      "phi_nLinf": {
+        "limit": 0.02,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating-charge coaxial potential target"
+      },
+      "E_rel_L2": {
+        "limit": 0.04,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "RMS(|E_ref|)",
+        "gated": true,
+        "rationale": "floating-charge coaxial field target"
+      },
+      "charge_rel_error_radius_1": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery at integration radius 1"
+      },
+      "charge_rel_error_radius_2": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery at integration radius 2"
+      },
+      "charge_radius_consistency": {
+        "limit": 0.03,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "expected charge",
+        "gated": true,
+        "rationale": "floating-charge recovery must be consistent across radii"
+      },
+      "phi_sign_reversal_max_abs": {
+        "limit": 0.002,
+        "comparator": "max",
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating potentials must cancel"
+      },
+      "E_sign_reversal_max_abs": {
+        "limit": 0.2,
+        "comparator": "max",
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating fields must cancel"
+      },
+      "voltage_sign_reversal_abs": {
+        "limit": 0.002,
+        "comparator": "max",
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q floating conductor voltages must cancel"
+      },
+      "charge_sign_reversal_abs_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q recovered charges must cancel"
+      },
+      "floating_fit_residual_max": {
+        "limit": 0.005,
+        "comparator": "max",
+        "units": "V",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "Tet floating-potential logarithmic extrapolation fit residual"
+      },
+      "phi_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "Vchar",
+        "gated": true,
+        "rationale": "floating-charge potential must be azimuthally invariant"
+      },
+      "Er_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "mean |Er|",
+        "gated": true,
+        "rationale": "floating-charge radial field must be azimuthally invariant"
+      },
+      "Ez_azimuthal_abs_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "V/m",
+        "normalization": "absolute",
+        "gated": false,
+        "rationale": "mandatory finite diagnostic retained after approval of the characteristic-field-normalized axial symmetry gate"
+      },
+      "Ez_azimuthal_rel_range": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "floating-charge axial range normalized by the same characteristic field used for tangential metrics"
+      },
+      "Etheta_rel_max": {
+        "limit": 0.01,
+        "comparator": "max",
+        "units": "1",
+        "normalization": "max |E|",
+        "gated": true,
+        "rationale": "floating-charge azimuthal field component must remain negligible"
+      },
+      "charge_sign_reversal_radius_1_abs_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q recovered charge must cancel at radius 1"
+      },
+      "charge_sign_reversal_radius_2_abs_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "+Q and -Q recovered charge must cancel at radius 2"
+      },
+      "charge_sign_reversal_consistency_C": {
+        "limit": 1e-14,
+        "comparator": "max",
+        "units": "C",
+        "normalization": "absolute",
+        "gated": true,
+        "rationale": "charge sign-reversal residual must be consistent across Gaussian radii"
+      }
+    }
+  }
+}

@@ -154,11 +154,65 @@ TEST_CASE("FieldArrayTerms: Default values", "[config][field_array]") {
     REQUIRE(domain.fields.field_array_terms[0].constant == Approx(1.0));
     REQUIRE(domain.fields.field_array_terms[0].phase_rad == Approx(0.0));
     REQUIRE(domain.fields.field_array_terms[0].frequency_Hz == Approx(0.0));
+    REQUIRE(domain.fields.field_array_terms[0].outside_grid_policy
+            == FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error);
+    REQUIRE(domain.fields.field_array_terms[0].field_evaluation_method
+            == FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::StoredField);
+}
+
+TEST_CASE("FieldArrayTerms: Load potential-derived evaluation provenance", "[config][field_array]") {
+    Json::Value terms = Json::arrayValue;
+    Json::Value term;
+    term["file"] = "potential.h5";
+    term["field_evaluation_method"] = "trilinear_phi_gradient";
+    term["potential_interpolation"] = "trilinear";
+    term["field_derived_from_potential"] = true;
+    terms.append(term);
+
+    const auto domain = DomainConfigLoader::load(create_domain_with_field_terms(terms));
+    REQUIRE(domain.fields.field_array_terms[0].field_evaluation_method
+            == FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::TrilinearPhiGradient);
+}
+
+TEST_CASE("FieldArrayTerms: Reject inconsistent potential-derived provenance", "[config][field_array]") {
+    Json::Value terms = Json::arrayValue;
+    Json::Value term;
+    term["file"] = "potential.h5";
+    term["field_evaluation_method"] = "trilinear_phi_gradient";
+    term["field_derived_from_potential"] = false;
+    terms.append(term);
+    REQUIRE_THROWS_AS(DomainConfigLoader::load(create_domain_with_field_terms(terms)), std::runtime_error);
+}
+
+TEST_CASE("FieldArrayTerms: Load outside grid zero policy", "[config][field_array]") {
+    Json::Value terms = Json::arrayValue;
+    Json::Value term;
+    term["file"] = "field.h5";
+    term["outside_grid_policy"] = "zero";
+    terms.append(term);
+
+    Json::Value domain_json = create_domain_with_field_terms(terms);
+    DomainConfig domain = DomainConfigLoader::load(domain_json);
+
+    REQUIRE(domain.fields.field_array_terms.size() == 1);
+    CHECK(domain.fields.field_array_terms[0].outside_grid_policy
+          == FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Zero);
+}
+
+TEST_CASE("FieldArrayTerms: Load explicit absorb policy", "[config][field_array]") {
+    Json::Value terms = Json::arrayValue;
+    Json::Value term;
+    term["file"] = "field.h5";
+    term["outside_grid_policy"] = "absorb";
+    terms.append(term);
+    const auto domain = DomainConfigLoader::load(create_domain_with_field_terms(terms));
+    REQUIRE(domain.fields.field_array_terms[0].outside_grid_policy
+            == FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Absorb);
 }
 
 TEST_CASE("FieldArrayTerms: All scale types", "[config][field_array]") {
     std::vector<std::string> scale_types = {
-        "Constant", "DC_Axial", "DC_Quad", "DC_Radial", "RF"
+        "Constant", "DC_Axial", "DC_Quad", "DC_Radial", "RF", "TWIMS"
     };
     
     std::vector<FieldsConfig::FieldArrayTerm::ScaleKind> expected_kinds = {
@@ -166,7 +220,8 @@ TEST_CASE("FieldArrayTerms: All scale types", "[config][field_array]") {
         FieldsConfig::FieldArrayTerm::ScaleKind::DC_Axial,
         FieldsConfig::FieldArrayTerm::ScaleKind::DC_Quad,
         FieldsConfig::FieldArrayTerm::ScaleKind::DC_Radial,
-        FieldsConfig::FieldArrayTerm::ScaleKind::RF
+        FieldsConfig::FieldArrayTerm::ScaleKind::RF,
+        FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS
     };
     
     for (size_t i = 0; i < scale_types.size(); ++i) {
@@ -175,6 +230,9 @@ TEST_CASE("FieldArrayTerms: All scale types", "[config][field_array]") {
         Json::Value term;
         term["file"] = "test.h5";
         term["scale_type"] = scale_types[i];
+        if (scale_types[i] == "TWIMS") {
+            term["twims_wavelength_m"] = 0.01;
+        }
         terms.append(term);
         
         Json::Value domain_json = create_domain_with_field_terms(terms);
@@ -182,6 +240,38 @@ TEST_CASE("FieldArrayTerms: All scale types", "[config][field_array]") {
         
         REQUIRE(domain.fields.field_array_terms[0].kind == expected_kinds[i]);
     }
+}
+
+TEST_CASE("FieldArrayTerms: Load TWIMS parameters", "[config][field_array]") {
+    Json::Value terms = Json::arrayValue;
+
+    Json::Value term;
+    term["file"] = "twims_unit.h5";
+    term["scale_type"] = "TWIMS";
+    term["twims_amplitude_V"] = 25.0;
+    term["twims_offset_V"] = 5.0;
+    term["twims_frequency_Hz"] = 30000.0;
+    term["twims_wavelength_m"] = 0.01;
+    term["twims_electrode_position_m"] = 0.003;
+    term["twims_phase_rad"] = 0.5;
+    term["twims_waveform"] = "asymmetric_square";
+    term["twims_duty_cycle"] = 0.25;
+    terms.append(term);
+
+    Json::Value domain_json = create_domain_with_field_terms(terms);
+    DomainConfig domain = DomainConfigLoader::load(domain_json);
+
+    REQUIRE(domain.fields.field_array_terms.size() == 1);
+    const auto& parsed = domain.fields.field_array_terms[0];
+    REQUIRE(parsed.kind == FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS);
+    CHECK(parsed.twims_amplitude_V == Approx(25.0));
+    CHECK(parsed.twims_offset_V == Approx(5.0));
+    CHECK(parsed.twims_frequency_Hz == Approx(30000.0));
+    CHECK(parsed.twims_wavelength_m == Approx(0.01));
+    CHECK(parsed.twims_electrode_position_m == Approx(0.003));
+    CHECK(parsed.twims_phase_rad == Approx(0.5));
+    CHECK(parsed.twims_waveform == FieldsConfig::FieldArrayTerm::TwimsWaveformKind::AsymmetricSquare);
+    CHECK(parsed.twims_duty_cycle == Approx(0.25));
 }
 
 TEST_CASE("FieldArrayTerms: Error - missing file", "[config][field_array]") {
@@ -240,4 +330,48 @@ TEST_CASE("FieldArrayTerms: No field_array_terms key is valid", "[config][field_
     DomainConfig domain = DomainConfigLoader::load(json);
     
     REQUIRE(domain.fields.field_array_terms.empty());
+}
+
+TEST_CASE("FieldArrayTerms: native FEM selection is explicit and forbids silent fallbacks",
+          "[config][native_tet]") {
+    Json::Value terms(Json::arrayValue), term;
+    term["file"] = "native.h5";
+    term["scale_type"] = "Constant";
+    term["field_evaluation_method"] = "native_fem";
+    term["field_derived_from_potential"] = true;
+    terms.append(term);
+    auto parsed = DomainConfigLoader::load(create_domain_with_field_terms(terms));
+    CHECK(parsed.fields.field_array_terms[0].field_evaluation_method ==
+          FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::NativeFem);
+    for (const auto* key :
+         {"outside_grid_policy", "potential_interpolation", "field_derived_from_potential"}) {
+        auto invalid = terms;
+        if (std::string(key) == "outside_grid_policy")
+            invalid[0][key] = "zero";
+        else if (std::string(key) == "potential_interpolation")
+            invalid[0][key] = "trilinear";
+        else
+            invalid[0][key] = false;
+        CHECK_THROWS(DomainConfigLoader::load(create_domain_with_field_terms(invalid)));
+    }
+}
+
+TEST_CASE("Ring RZ terms require explicit safe coverage and preserve RF reference", "[config][rings]") {
+    Json::Value terms(Json::arrayValue),term;
+    term["file"]="rings.h5";term["scale_type"]="TWIMS";
+    term["field_evaluation_method"]="ring_rz";term["field_derived_from_potential"]=true;
+    term["twims_amplitude_V"]=10.;term["twims_frequency_Hz"]=30000.;term["twims_wavelength_m"]=.01;
+    terms.append(term);
+    auto doc=create_domain_with_field_terms(terms);doc["fields"]["RF"]["reference_radius_m"]=.004;
+    auto parsed=DomainConfigLoader::load(doc);CHECK(parsed.fields.field_array_terms[0].field_evaluation_method==FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::RingRZ);CHECK(parsed.fields.rf.reference_radius_m.value()==.004);
+    for(const char* key:{"outside_grid_policy","twims_electrode_position_m","field_derived_from_potential","potential_interpolation"}) {
+        auto invalid=doc;
+        if(std::string(key)=="outside_grid_policy")invalid["fields"]["field_array_terms"][0][key]="zero";
+        else if(std::string(key)=="twims_electrode_position_m")invalid["fields"]["field_array_terms"][0][key]=.001;
+        else if(std::string(key)=="field_derived_from_potential")invalid["fields"]["field_array_terms"][0][key]=false;
+        else invalid["fields"]["field_array_terms"][0][key]="trilinear";
+        CHECK_THROWS(DomainConfigLoader::load(invalid));
+    }
+    for(double r:{0.,-.004}){auto invalid=doc;invalid["fields"]["RF"]["reference_radius_m"]=r;CHECK_THROWS(DomainConfigLoader::load(invalid));}
+    doc["instrument"]="Orbitrap";CHECK_THROWS(DomainConfigLoader::load(doc));
 }

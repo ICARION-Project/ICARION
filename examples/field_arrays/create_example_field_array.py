@@ -1,240 +1,140 @@
 #!/usr/bin/env python3
-"""
-Create example field array HDF5 files for testing field_array_terms loading.
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
+"""Generate and verify the analytical FieldArrays used by the examples.
 
-Generates simple test fields:
-1. uniform_field.h5 - Uniform electric field (for validation)
-2. linear_gradient.h5 - Linear field gradient (tests interpolation)
-3. dc_axial_unit.h5 - Unit voltage DC axial field (for scaling test)
+The DC map has Ez=20 V/m: multiplying it by 1 gives a 1 V potential drop
+across z=0..0.05 m. The extended map bounds provide numerical support beyond
+the cylindrical transport region; they do not represent conductor geometry.
 """
 
-import numpy as np
+import argparse
+from pathlib import Path
+
 import h5py
-import os
+import numpy as np
+
+
+# FieldArray v1 contract, also checked by the production loader.
+METADATA = {
+    'icarion_artifact_type': 'field_array',
+    'field_array_format_version': '1.0.0',
+    'coordinate_system': 'cartesian',
+    'axis_order': 'x,y,z',
+    'storage_order': 'C',
+    'indexing_semantics': 'field[ix,iy,iz]',
+    'electric_field_convention': 'E=-grad(phi)',
+    'validity_semantics': 'valid_mask=1:usable;0:invalid',
+    'invalid_value_semantics': 'NaN where valid_mask=0',
+    'units_coordinates': 'm',
+    'units_field': 'V/m',
+    'units_potential': 'V',
+    'icarion_version': '1.2.0',
+    'git_hash': 'unknown',
+    'source_backend': 'analytical_example',
+}
+
+
+def analytical_values(kind, x, y, z, field_z=0.0):
+    if kind == 'uniform':
+        return np.zeros_like(x), np.zeros_like(y), np.full_like(z, field_z), -field_z * z
+    if kind == 'linear_gradient':
+        return 1000.0 * x, 500.0 * y, np.zeros_like(z), -500.0 * x**2 - 250.0 * y**2
+    raise ValueError(f'Unknown analytical field: {kind}')
+
+
+def write_field(filename, axes, kind, field_z=0.0):
+    coordinates = np.meshgrid(*axes, indexing='ij')
+    values = analytical_values(kind, *coordinates, field_z)
+    with h5py.File(filename, 'w') as file:
+        for name, value in METADATA.items():
+            file.attrs[name] = value
+        file.attrs['example_field_kind'] = kind
+        file.attrs['uniform_Ez_V_per_m'] = field_z
+        for name, axis in zip(('x', 'y', 'z'), axes):
+            file.create_dataset(name, data=axis).attrs['units'] = 'm'
+        for name, value in zip(('Ex', 'Ey', 'Ez', 'phi'), values):
+            dataset = file.create_dataset(name, data=value)
+            dataset.attrs['units'] = 'V' if name == 'phi' else 'V/m'
+            if name != 'phi':
+                dataset.attrs['component'] = name[1].lower()
+        file.create_dataset('valid_mask', data=np.ones(coordinates[0].shape, dtype=np.uint8))
+    print(f'Created {filename}: {kind}, Ez={field_z:g} V/m' if kind == 'uniform'
+          else f'Created {filename}: Ex=1000*x, Ey=500*y, Ez=0 V/m')
+
 
 def create_uniform_field(filename, E_value=20.0):
-    """
-    Create uniform electric field normalized to 1V over 50mm domain.
-    
-    E = 20 V/m (1V / 0.05m) everywhere in z-direction
-    This represents a "unit field" that scales linearly with applied voltage:
-      - Apply 10V → E = 200 V/m
-      - Apply 100V → E = 2000 V/m
-    
-    Grid: 10x10x10 points, 10mm cubic domain
-    Potential: phi = -E*z (linear in z)
-    """
-    print(f"Creating {filename}...")
-    
-    # Grid definition
-    nx, ny, nz = 10, 10, 10
-    xs = np.linspace(-5e-3, 5e-3, nx)  # -5mm to +5mm
-    ys = np.linspace(-5e-3, 5e-3, ny)
-    zs = np.linspace(0, 50e-3, nz)     # 0 to 50mm (normalized domain)
-    
-    # Create 3D meshgrid
-    X, Y, Z = np.meshgrid(xs, ys, zs, indexing='ij')
-    
-    # Uniform field in z-direction (axial): 1V / 50mm = 20 V/m
-    Ex = np.zeros_like(X)
-    Ey = np.zeros_like(X)
-    Ez = np.full_like(X, E_value)
-    
-    # Potential: phi = -E*z (ranges from 0V at z=0 to -1V at z=50mm)
-    phi = -E_value * Z
-    
-    # Save to HDF5
-    with h5py.File(filename, 'w') as f:
-        # Grid axes (1D arrays)
-        f.create_dataset('x', data=xs)
-        f.create_dataset('y', data=ys)
-        f.create_dataset('z', data=zs)
-        
-        # Field components (3D arrays, flattened to 1D)
-        f.create_dataset('Ex', data=Ex)
-        f.create_dataset('Ey', data=Ey)
-        f.create_dataset('Ez', data=Ez)
-        f.create_dataset('phi', data=phi)
-        
-        # Metadata
-        f.attrs['description'] = f'Uniform electric field E = ({E_value}, 0, 0) V/m'
-        f.attrs['nx'] = nx
-        f.attrs['ny'] = ny
-        f.attrs['nz'] = nz
-    
-    print(f"  ✓ Created uniform field: E = {E_value} V/m in x-direction")
-    print(f"  ✓ Grid: {nx}x{ny}x{nz}, domain: ±5mm")
-    print(f"  ✓ Size: {os.path.getsize(filename)/1024:.1f} KB\n")
+    axes = (np.linspace(-0.005, 0.005, 10), np.linspace(-0.005, 0.005, 10),
+            np.linspace(0.0, 0.05, 10))
+    write_field(filename, axes, 'uniform', E_value)
 
 
 def create_linear_gradient(filename):
-    """
-    Create linear field gradient: E_x = 1000 * x V/m
-    
-    Tests interpolation accuracy for non-uniform fields.
-    """
-    print(f"Creating {filename}...")
-    
-    # Grid definition
-    nx, ny, nz = 15, 15, 15
-    xs = np.linspace(-10e-3, 10e-3, nx)  # -10mm to +10mm
-    ys = np.linspace(-10e-3, 10e-3, ny)
-    zs = np.linspace(-10e-3, 10e-3, nz)
-    
-    X, Y, Z = np.meshgrid(xs, ys, zs, indexing='ij')
-    
-    # Linear gradient: E_x = 1000*x V/m, E_y = 500*y, E_z = 0
-    Ex = 1000.0 * X
-    Ey = 500.0 * Y
-    Ez = np.zeros_like(X)
-    
-    # Potential: phi = -500*x^2 - 250*y^2
-    phi = -500.0 * X**2 - 250.0 * Y**2
-    
-    with h5py.File(filename, 'w') as f:
-        f.create_dataset('x', data=xs)
-        f.create_dataset('y', data=ys)
-        f.create_dataset('z', data=zs)
-        f.create_dataset('Ex', data=Ex)
-        f.create_dataset('Ey', data=Ey)
-        f.create_dataset('Ez', data=Ez)
-        f.create_dataset('phi', data=phi)
-        
-        f.attrs['description'] = 'Linear field gradient: Ex = 1000*x, Ey = 500*y'
-        f.attrs['nx'] = nx
-        f.attrs['ny'] = ny
-        f.attrs['nz'] = nz
-    
-    print(f"  ✓ Created gradient field: Ex = 1000*x, Ey = 500*y")
-    print(f"  ✓ Grid: {nx}x{ny}x{nz}, domain: ±10mm")
-    print(f"  ✓ Size: {os.path.getsize(filename)/1024:.1f} KB\n")
+    axes = tuple(np.linspace(-0.01, 0.01, 15) for _ in range(3))
+    write_field(filename, axes, 'linear_gradient')
 
 
 def create_dc_axial_unit(filename):
-    """
-    Create unit-voltage DC axial field (1 V applied across 50mm)
-    
-    For testing DC_Axial scaling in field_array_terms.
-    E_z = 1 V / 0.05 m = 20 V/m
-    """
-    print(f"Creating {filename}...")
-    
-    # Grid definition
-    nx, ny, nz = 10, 10, 20  # Elongated in z
-    xs = np.linspace(-5e-3, 5e-3, nx)   # ±5mm radial
-    ys = np.linspace(-5e-3, 5e-3, ny)
-    zs = np.linspace(0, 50e-3, nz)      # 0 to 50mm axial
-    
-    X, Y, Z = np.meshgrid(xs, ys, zs, indexing='ij')
-    
-    # Uniform axial field: 1V / 50mm = 20 V/m
-    Ex = np.zeros_like(X)
-    Ey = np.zeros_like(X)
-    Ez = np.full_like(X, 20.0)
-    
-    # Linear potential: phi = -20*z (from 0V at z=0 to -1V at z=50mm)
-    phi = -20.0 * Z
-    
-    with h5py.File(filename, 'w') as f:
-        f.create_dataset('x', data=xs)
-        f.create_dataset('y', data=ys)
-        f.create_dataset('z', data=zs)
-        f.create_dataset('Ex', data=Ex)
-        f.create_dataset('Ey', data=Ey)
-        f.create_dataset('Ez', data=Ez)
-        f.create_dataset('phi', data=phi)
-        
-        f.attrs['description'] = 'Unit DC axial field: 1V over 50mm → 20 V/m'
-        f.attrs['nx'] = nx
-        f.attrs['ny'] = ny
-        f.attrs['nz'] = nz
-        f.attrs['voltage_V'] = 1.0
-        f.attrs['length_m'] = 0.05
-    
-    print(f"  ✓ Created DC axial unit field: Ez = 20 V/m (1V/50mm)")
-    print(f"  ✓ Grid: {nx}x{ny}x{nz}, domain: ±5mm radial, 0-50mm axial")
-    print(f"  ✓ Size: {os.path.getsize(filename)/1024:.1f} KB\n")
+    # The reference voltage drop is 1 V over 50 mm, independent of export bounds.
+    axes = (np.linspace(-0.015, 0.015, 10), np.linspace(-0.015, 0.015, 10),
+            np.linspace(-0.005, 0.055, 20))
+    write_field(filename, axes, 'uniform', 20.0)
 
 
 def verify_field(filename):
-    """Quick verification that HDF5 file structure is correct"""
-    print(f"Verifying {filename}...")
-    
-    with h5py.File(filename, 'r') as f:
-        # Check required datasets
-        required = ['xs', 'ys', 'zs', 'Ex', 'Ey', 'Ez', 'phi']
-        missing = [name for name in required if name not in f]
-        
-        if missing:
-            print(f"  ✗ Missing datasets: {missing}")
-            return False
-        
-        # Check dimensions
-        nx = len(f['xs'][:])
-        ny = len(f['ys'][:])
-        nz = len(f['zs'][:])
-        expected_size = nx * ny * nz
-        
-        for field in ['Ex', 'Ey', 'Ez', 'phi']:
-            actual_size = len(f[field][:])
-            if actual_size != expected_size:
-                print(f"  ✗ {field}: expected {expected_size} points, got {actual_size}")
-                return False
-        
-        print(f"  ✓ All datasets present and correct size")
-        print(f"  ✓ Grid: {nx}x{ny}x{nz} = {expected_size} points")
-        
-        # Print field statistics
-        Ex = f['Ex'][:]
-        Ey = f['Ey'][:]
-        Ez = f['Ez'][:]
-        print(f"  ✓ Ex: [{Ex.min():.2e}, {Ex.max():.2e}] V/m")
-        print(f"  ✓ Ey: [{Ey.min():.2e}, {Ey.max():.2e}] V/m")
-        print(f"  ✓ Ez: [{Ez.min():.2e}, {Ez.max():.2e}] V/m\n")
-        
+    """Check shape, SI units, finite data and the specified analytical solution."""
+    try:
+        with h5py.File(filename, 'r') as file:
+            for name, value in METADATA.items():
+                if file.attrs.get(name) != value:
+                    raise ValueError(f'Unexpected or missing metadata: {name}')
+            axes = [np.asarray(file[name]) for name in ('x', 'y', 'z')]
+            for name, axis in zip(('x', 'y', 'z'), axes):
+                if (axis.ndim != 1 or axis.size < 2 or not np.all(np.isfinite(axis))
+                        or not np.all(np.diff(axis) > 0) or file[name].attrs.get('units') != 'm'):
+                    raise ValueError(f'Invalid coordinate axis: {name}')
+            shape = tuple(axis.size for axis in axes)
+            mask = np.asarray(file['valid_mask'])
+            if mask.shape != shape or mask.dtype != np.uint8 or not np.all(mask == 1):
+                raise ValueError('Analytical example requires a complete valid mask')
+            field_z = float(file.attrs['uniform_Ez_V_per_m'])
+            if not np.isfinite(field_z):
+                raise ValueError('Nonfinite analytical field amplitude')
+            expected = analytical_values(file.attrs['example_field_kind'],
+                                         *np.meshgrid(*axes, indexing='ij'), field_z)
+            for name, analytical in zip(('Ex', 'Ey', 'Ez', 'phi'), expected):
+                value = np.asarray(file[name])
+                units = 'V' if name == 'phi' else 'V/m'
+                if (value.shape != shape or not np.all(np.isfinite(value))
+                        or (name != 'phi' and file[name].attrs.get('component') != name[1].lower())
+                        or file[name].attrs.get('units') != units
+                        or not np.allclose(value, analytical, rtol=1e-12, atol=1e-12)):
+                    raise ValueError(f'Invalid shape, units or analytical values: {name}')
+        print(f'Verified {filename}')
         return True
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f'Field verification failed for {filename}: {error}')
+        return False
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output-dir', type=Path, default=Path(__file__).resolve().parent,
+                        help='Writable destination; defaults beside this script')
+    args = parser.parse_args(argv)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    fields = [('uniform_field.h5', lambda p: create_uniform_field(p, 1000.0)),
+              ('linear_gradient.h5', create_linear_gradient),
+              ('dc_axial_unit.h5', create_dc_axial_unit)]
+    for name, generate in fields:
+        path = args.output_dir / name
+        generate(path)
+        if not verify_field(path):
+            return 1
+    print('All analytical field arrays verified successfully.')
+    return 0
 
 
 if __name__ == '__main__':
-    print("=" * 60)
-    print("Creating Example Field Array HDF5 Files")
-    print("=" * 60 + "\n")
-    
-    # Create output directory next to this script for consistent paths
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    output_dir = script_dir
-    os.makedirs(output_dir, exist_ok=True)
-    
-    # Generate test fields
-    files = [
-        (f"{output_dir}/uniform_field.h5", lambda: create_uniform_field(f"{output_dir}/uniform_field.h5", 1000.0)),
-        (f"{output_dir}/linear_gradient.h5", lambda: create_linear_gradient(f"{output_dir}/linear_gradient.h5")),
-        (f"{output_dir}/dc_axial_unit.h5", lambda: create_dc_axial_unit(f"{output_dir}/dc_axial_unit.h5")),
-    ]
-    
-    for filename, create_func in files:
-        create_func()
-        verify_field(filename)
-    
-    print("=" * 60)
-    print("✅ All field arrays created successfully!")
-    print("=" * 60)
-    print(f"\nFiles created in: {output_dir}/")
-    print("\nUsage in config JSON:")
-    print("""
-{
-  "fields": {
-    "field_array_terms": [
-      {
-        "file": "examples/field_arrays/uniform_field.h5",
-        "scale_type": "Constant",
-        "constant_V": 10.0
-      },
-      {
-        "file": "examples/field_arrays/dc_axial_unit.h5",
-        "scale_type": "DC_Axial"
-      }
-    ]
-  }
-}
-""")
+    raise SystemExit(main())

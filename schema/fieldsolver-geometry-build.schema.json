@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://icarion.io/schemas/v1.2.0/fieldsolver-geometry-build.schema.json",
+  "title": "ICARION FieldSolver Geometry Build Specification",
+  "type": "object",
+  "properties": {
+    "fieldsolver_geometry_build_version": {"const": "1.0.0"},
+    "name": {"type": "string", "minLength": 1},
+    "mesh": {
+      "type": "object",
+      "properties": {
+        "dimension": {"type": "integer", "enum": [2, 3]},
+        "size_m": {"type": "number", "exclusiveMinimum": 0.0},
+        "selector_tolerance_m": {"type": "number", "exclusiveMinimum": 0.0},
+        "minimum_circle_points": {"type": "integer", "minimum": 3},
+        "refinement_boxes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["min_m", "max_m", "size_m"],
+            "properties": {
+              "min_m": {"$ref": "#/$defs/vec3"},
+              "max_m": {"$ref": "#/$defs/vec3"},
+              "size_m": {"type": "number", "exclusiveMinimum": 0.0},
+              "transition_m": {"type": "number", "minimum": 0.0}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "objects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/object"}
+    },
+    "operations": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/operation"}
+    },
+    "physical_groups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/physicalGroup"}
+    },
+    "electrodes": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/electrode"}
+    },
+    "boundary_groups": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/boundaryGroup"}
+    }
+  },
+  "required": ["fieldsolver_geometry_build_version", "objects", "physical_groups"],
+  "additionalProperties": false,
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"}
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "bbox": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"}
+      ],
+      "items": false,
+      "minItems": 6,
+      "maxItems": 6
+    },
+    "object": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "box"},
+            "min_m": {"$ref": "#/$defs/vec3"},
+            "max_m": {"$ref": "#/$defs/vec3"}
+          },
+          "required": ["id", "type", "min_m", "max_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "cylinder"},
+            "center_m": {"$ref": "#/$defs/vec3"},
+            "axis_m": {"$ref": "#/$defs/vec3"},
+            "length_m": {"type": "number"},
+            "z_min_m": {"type": "number"},
+            "z_max_m": {"type": "number"},
+            "radius_m": {"type": "number", "exclusiveMinimum": 0.0}
+          },
+          "required": ["id", "type", "radius_m"],
+          "oneOf": [
+            {
+              "required": ["length_m"],
+              "not": {
+                "anyOf": [
+                  {"required": ["z_min_m"]},
+                  {"required": ["z_max_m"]}
+                ]
+              }
+            },
+            {
+              "required": ["z_min_m", "z_max_m"],
+              "not": {"required": ["length_m"]}
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "sphere"},
+            "center_m": {"$ref": "#/$defs/vec3"},
+            "radius_m": {"type": "number", "exclusiveMinimum": 0.0}
+          },
+          "required": ["id", "type", "radius_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "ellipsoid"},
+            "center_m": {"$ref": "#/$defs/vec3"},
+            "radii_m": {"$ref": "#/$defs/vec3"}
+          },
+          "required": ["id", "type", "radii_m"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": "step"},
+            "file": {"type": "string", "minLength": 1}
+          },
+          "required": ["id", "type", "file"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "type": {"enum": ["union", "difference", "intersection"]},
+        "base": {"type": "string", "minLength": 1},
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "required": ["id", "type", "base", "tools"],
+      "additionalProperties": false
+    },
+    "physicalGroup": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "object": {"type": "string", "minLength": 1},
+        "physical_name": {"type": "string", "minLength": 1},
+        "physical_tag": {"type": "integer", "minimum": 1},
+        "dimension": {"type": "integer", "minimum": 0, "maximum": 3},
+        "surface": {
+          "enum": ["all", "side", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "r_min", "r_max"]
+        },
+        "bbox_m": {"$ref": "#/$defs/bbox"}
+      },
+      "required": ["id", "object"],
+      "additionalProperties": false
+    },
+    "electrode": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "physical_group": {"type": "string", "minLength": 1}
+      },
+      "required": ["id", "physical_group"],
+      "additionalProperties": false
+    },
+    "boundaryGroup": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "required": ["id", "members"],
+      "additionalProperties": false
+    }
+  }
+}

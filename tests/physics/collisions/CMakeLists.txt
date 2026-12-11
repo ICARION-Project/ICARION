@@ -226,6 +226,7 @@ endif()
 add_executable(test_thermalization_convergence test_thermalization_convergence.cpp)
 target_link_libraries(test_thermalization_convergence PRIVATE
     icarion_core
+    icarion_test_data
 )
 target_include_directories(test_thermalization_convergence PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -240,6 +241,7 @@ endif()
 add_executable(test_temperature_scaling test_temperature_scaling.cpp)
 target_link_libraries(test_temperature_scaling PRIVATE
     icarion_core
+    icarion_test_data
     Catch2::Catch2WithMain
 )
 target_include_directories(test_temperature_scaling PRIVATE
@@ -250,9 +252,6 @@ find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(test_temperature_scaling PRIVATE OpenMP::OpenMP_CXX)
 endif()
-target_compile_definitions(test_temperature_scaling PRIVATE
-    ICARION_TEST_MOLECULE_DIR="${CMAKE_SOURCE_DIR}/data/molecules"
-)
 add_test(NAME TemperatureScaling COMMAND test_temperature_scaling)
 
 # Diagnostic: Realistic energy transfer with sampled neutrals

@@ -14,24 +14,14 @@ namespace icarion {
 namespace gpu {
 
 bool is_field_valid_for_gpu(const FieldArray& cpu_field) {
-    // Check basic validity
-    if (!cpu_field.is_valid()) {
+    try {
+        FieldArrayValidationOptions options;
+        options.require_uniform_spacing = true;
+        options.require_all_nodes_valid = true;
+        validate_field_array_strict(cpu_field, options);
+    } catch (const std::exception&) {
         return false;
     }
-    
-    // Check that we have field data
-    size_t expected_size = cpu_field.nx * cpu_field.ny * cpu_field.nz;
-    if (cpu_field.Ex.size() != expected_size ||
-        cpu_field.Ey.size() != expected_size ||
-        cpu_field.Ez.size() != expected_size) {
-        return false;
-    }
-    
-    // Check grid spacing consistency
-    if (cpu_field.nx < 2 || cpu_field.ny < 2 || cpu_field.nz < 2) {
-        return false;  // Need at least 2 points per dimension for interpolation
-    }
-    
     return true;
 }
 
@@ -43,7 +33,7 @@ void upload_field_array_to_gpu(
     if (!is_field_valid_for_gpu(cpu_field)) {
         throw std::runtime_error(
             "FieldArray is invalid for GPU upload. "
-            "Check dimensions and field data consistency."
+            "GPU field-array upload requires consistent dimensions, an all-valid mask, and finite field data."
         );
     }
     

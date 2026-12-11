@@ -4,6 +4,7 @@
 #pragma once
 
 #include "IReactionHandler.h"
+#include <atomic>
 #include <vector>
 #include <unordered_map>
 
@@ -62,7 +63,8 @@ public:
     
     std::string name() const override { return "Stochastic"; }
     
-    ReactionStats get_stats() const override { return stats_; }
+    // Snapshots are exact after workers finish; reset between reaction batches.
+    ReactionStats get_stats() const override;
     void reset_stats() override;
 
     /**
@@ -78,7 +80,8 @@ public:
     
 private:
     bool enable_logging_;
-    mutable ReactionStats stats_;
+    std::atomic<size_t> total_reactions_{0};
+    mutable std::atomic<size_t> failed_lookups_{0};
     
     /**
      * @brief Find applicable reactions for given ion species

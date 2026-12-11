@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """E2E validation gate for output diagnostics features.
 
 Covers v1.1 output-path additions with a runtime check:
@@ -10,24 +13,27 @@ Covers v1.1 output-path additions with a runtime check:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
-import subprocess
-import time
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from time import time_ns
 from typing import Any
 
 import h5py
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from execution_evidence import case_counts, case_evidence, run_recorded
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_DIR = REPO_ROOT / "validation"
 SPECIES_DB = REPO_ROOT / "data" / "species_database_v1.json"
-DEFAULT_BIN = REPO_ROOT / "build" / "src" / "icarion_main"
+DEFAULT_BIN = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 
-RUN_DIR_ENV = os.environ.get("ICARION_VALIDATION_RUN_DIR")
+RUN_DIR_ENV = os.environ.get("ICARION_VALIDATION_RUN_DIR", str(VALIDATION_DIR / "runs" / f"output_diagnostics_e2e-{time_ns()}"))
 if RUN_DIR_ENV:
     RUN_DIR = Path(RUN_DIR_ENV)
     OUT_DIR = RUN_DIR / "results" / "physics" / "output_diagnostics"
@@ -139,20 +145,8 @@ def run_case(
     if extra_env:
         env.update(extra_env)
 
-    t0 = time.perf_counter()
-    proc = subprocess.run(
-        [str(args.icarion_bin), str(cfg_path), "--threads", "1"],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-        timeout=args.timeout,
-        env=env,
-    )
-    elapsed = time.perf_counter() - t0
-    out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path.write_text(out, encoding="utf-8")
-    return proc.returncode, elapsed, out
+    return run_recorded([str(args.icarion_bin), str(cfg_path), "--threads", "1"],
+                        cwd=REPO_ROOT, log_path=log_path, timeout=args.timeout, env=env)
 
 
 def check_minimal_and_deep(h5_path: Path) -> list[CheckResult]:
@@ -249,40 +243,110 @@ def check_minimal_and_deep(h5_path: Path) -> list[CheckResult]:
     return checks
 
 
+def prepare_cap_config(args, out_folder: Path, trajectory: str):
+    # A small inert external input exercises successful embedding alongside the large species DB.
+    small_db = out_folder / "empty_reactions.json"
+    with small_db.open('x', encoding='utf-8') as stream:
+        stream.write('{"reactions":[]}')
+    config = build_config(args, out_folder, trajectory, traj_mode="minimal")
+    config['reaction_database'] = str(small_db.resolve())
+    return config
+
+
 def check_embed_cap(h5_path: Path, expected_cap: int) -> list[CheckResult]:
+    """Check payload bytes, source identities and statuses; metadata alone is insufficient."""
     checks: list[CheckResult] = []
+
+    def text(dataset):
+        value = dataset[()]
+        return value.decode("utf-8") if isinstance(value, bytes) else str(value)
+
     with h5py.File(h5_path, "r") as f:
-        cap_path = "/metadata/reproducibility/embed_max_bytes"
-        if cap_path not in f:
-            checks.append(CheckResult("embed_cap_metadata", "FAIL", "embed_max_bytes missing"))
-            return checks
-
-        cap = int(np.asarray(f[cap_path][()]).item())
-        checks.append(
-            CheckResult(
-                "embed_cap_value",
-                "PASS" if cap == expected_cap else "FAIL",
-                f"embed_max_bytes={cap}, expected={expected_cap}",
-            )
-        )
-
-        # Heuristic evidence that cap had effect: at least one blob status exists.
-        blob_root = "/metadata/reproducibility/input_blobs"
-        if blob_root in f:
-            statuses = []
-            grp = f[blob_root]
-            for key in grp.keys():
-                if key.endswith("_status"):
-                    raw = grp[key][()]
-                    statuses.append(raw.decode("utf-8") if isinstance(raw, bytes) else str(raw))
-            if statuses:
-                note = ",".join(sorted(set(statuses))[:5])
-                checks.append(CheckResult("embed_blob_statuses", "PASS", f"observed statuses: {note}"))
-            else:
-                checks.append(CheckResult("embed_blob_statuses", "PARTIAL", "no *_status datasets found under input_blobs"))
-        else:
-            checks.append(CheckResult("embed_blob_statuses", "FAIL", "input_blobs group missing"))
-
+        root = f["/metadata/reproducibility"]
+        cap = root.get("embed_max_bytes")
+        if cap is None or cap.shape != () or cap.dtype.kind not in "ui" or int(cap[()]) != expected_cap:
+            return [CheckResult("embed_cap_metadata", "FAIL", "missing, noninteger or incorrect limit")]
+        checks.append(CheckResult("embed_cap_value", "PASS", f"embed_max_bytes={expected_cap}"))
+        blobs = root["input_blobs"]
+        # Old outputs predate the opt-in policy and always requested embedding.
+        setting = f.get("metadata/config/embed_field_arrays")
+        if setting is not None and (setting.shape != () or setting.dtype.kind not in 'bui'
+                                    or int(setting[()]) not in (0, 1)):
+            return [CheckResult("embed_field_policy", "FAIL", "invalid field embedding setting")]
+        embed_fields = bool(setting[()]) if setting is not None else True
+        hashes = root["input_hash"]
+        entries = [(name, hash_name) for name, hash_name in (
+            ("config_json", "config_sha256"), ("species_db_json", "species_db_sha256"),
+            ("reaction_db_json", "reaction_db_sha256"))]
+        # The existing writer omits both vectors for an empty field inventory.
+        field_files = hashes["field_arrays/files"].asstr()[...].reshape(-1).tolist() if 'field_arrays/files' in hashes else []
+        field_hashes = hashes["field_arrays/sha256"].asstr()[...].reshape(-1).tolist() if 'field_arrays/sha256' in hashes else []
+        if len(field_files) != len(field_hashes):
+            return [CheckResult("embed_field_inventory", "FAIL", "field paths/hashes differ in length")]
+        entries.extend((f"field_arrays/blob_{i}", None) for i in range(len(field_files)))
+        allowed = {name + suffix for name, _ in entries for suffix in ("", "_filename", "_status")}
+        observed = []
+        blobs.visititems(lambda name, item: observed.append(name) if isinstance(item, h5py.Dataset) else None)
+        checks.append(CheckResult("embed_inventory", "PASS" if set(observed) <= allowed else "FAIL",
+                                  f"unexpected datasets: {sorted(set(observed) - allowed)}"))
+        for name, hash_name in entries:
+            try:
+                status = text(blobs[name + "_status"])
+                filename = text(blobs[name + "_filename"])
+                source = Path(filename) if filename else None
+                digest = text(hashes[hash_name]) if hash_name else field_hashes[int(name.rsplit("_", 1)[1])]
+                if hash_name is None and filename != field_files[int(name.rsplit("_", 1)[1])]:
+                    raise ValueError("field filename contradicts input_hash inventory")
+                payload = None
+                if name in blobs:
+                    ds = blobs[name]
+                    if name.startswith("field_arrays/"):
+                        if ds.ndim != 1 or ds.dtype != np.dtype("uint8"):
+                            raise ValueError("field blob must be a uint8 vector")
+                        stored_size = ds.size
+                    else:
+                        if ds.shape != () or h5py.check_string_dtype(ds.dtype) is None:
+                            raise ValueError("JSON blob must be a scalar string")
+                        value = ds[()]
+                        payload = value if isinstance(value, bytes) else value.encode("utf-8")
+                        stored_size = len(payload)
+                        if not ds.id.get_type().is_variable_str():
+                            # h5py strips trailing NUL bytes; also inspect the fixed storage width.
+                            terminator = int(ds.id.get_type().get_strpad() == h5py.h5t.STR_NULLTERM)
+                            stored_size = max(stored_size, ds.dtype.itemsize - terminator)
+                    if stored_size > expected_cap:
+                        raise ValueError(f"stored {stored_size} bytes exceeds cap {expected_cap}")
+                    if payload is None:
+                        payload = ds[...].tobytes()
+                if status != "embedded" and payload is not None:
+                    raise ValueError(f"{status} contradicts a present payload")
+                if source is None:
+                    if status != "not_configured" or digest != "N/A":
+                        raise ValueError("unconfigured input has contradictory status/hash")
+                elif not source.exists():
+                    if status != "missing" or digest != "N/A":
+                        raise ValueError("missing input has contradictory status/hash")
+                elif not source.is_file():
+                    if status != "read_error" or digest != "N/A":
+                        raise ValueError("unreadable input has contradictory status/hash")
+                else:
+                    with source.open("rb") as stream:
+                        actual_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+                    if digest != actual_hash:
+                        raise ValueError("source hash mismatch")
+                    size = source.stat().st_size
+                    expected = "skipped_size_limit" if size > expected_cap else "embedded"
+                    if hash_name is None and not embed_fields:
+                        expected = "disabled_by_config"
+                    if status != expected:
+                        raise ValueError(f"source has {size} bytes: expected {expected}, got {status}")
+                    if status == "embedded":
+                        if payload is None or len(payload) != size or hashlib.sha256(payload).hexdigest() != digest:
+                            raise ValueError("embedded bytes do not match source")
+                checks.append(CheckResult("embed_" + name, "PASS",
+                                          f"{status}; stored_bytes={len(payload) if payload is not None else 0}"))
+            except (KeyError, OSError, ValueError, TypeError) as exc:
+                checks.append(CheckResult("embed_" + name, "FAIL", str(exc)))
     return checks
 
 
@@ -411,6 +475,8 @@ def compare_minimal_vs_default(
 
 
 def summarize_status(checks: list[CheckResult]) -> str:
+    if not checks:
+        return "FAIL"
     statuses = {c.status for c in checks}
     if "FAIL" in statuses:
         return "FAIL"
@@ -419,12 +485,22 @@ def summarize_status(checks: list[CheckResult]) -> str:
     return "PASS"
 
 
+def checked_analysis(name, function, *args):
+    try:
+        result = function(*args)
+        if not result:
+            raise ValueError('Analyzer produced no mandatory results')
+        return result
+    except Exception as exc:
+        return [CheckResult(name, 'FAIL', str(exc))]
+
+
 def main() -> int:
     args = parse_args()
-    if not args.icarion_bin.exists():
+    if (not args.icarion_bin.is_file() or not os.access(args.icarion_bin, os.X_OK)):
         raise SystemExit(f"icarion binary not found: {args.icarion_bin}")
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    OUT_DIR.mkdir(parents=True, exist_ok=False)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     base_cfg = OUT_DIR / "output_diag_primary_config.json"
@@ -443,10 +519,14 @@ def main() -> int:
         json.dump(build_config(args, OUT_DIR, base_h5.name, traj_mode="minimal"), f, indent=2)
     with open(default_cfg, "w", encoding="utf-8") as f:
         json.dump(build_config(args, OUT_DIR, default_h5.name, traj_mode="full"), f, indent=2)
+    # Empty reaction database supplies a small external input without enabling reactions.
+    small_db = OUT_DIR / "empty_reactions.json"
+    capped_config = prepare_cap_config(args, OUT_DIR, cap_h5.name)
     with open(cap_cfg, "w", encoding="utf-8") as f:
-        json.dump(build_config(args, OUT_DIR, cap_h5.name, traj_mode="minimal"), f, indent=2)
+        json.dump(capped_config, f, indent=2)
 
     checks: list[CheckResult] = []
+    case_ok = {'primary': False, 'full': False, 'embed_cap': False}
 
     rc, elapsed, _ = run_case(args, base_cfg, base_log)
     if rc != 0:
@@ -455,7 +535,9 @@ def main() -> int:
         checks.append(CheckResult("primary_run", "FAIL", "HDF5 output missing"))
     else:
         checks.append(CheckResult("primary_run", "PASS", f"completed in {elapsed:.2f}s"))
-        checks.extend(check_minimal_and_deep(base_h5))
+        analysis = checked_analysis('primary_analysis', check_minimal_and_deep, base_h5)
+        checks.extend(analysis)
+        case_ok['primary'] = summarize_status(analysis) == 'PASS'
 
     rc_default, elapsed_default, _ = run_case(args, default_cfg, default_log)
     if rc_default != 0:
@@ -466,7 +548,9 @@ def main() -> int:
         checks.append(CheckResult("full_mode_run", "PASS", f"completed in {elapsed_default:.2f}s"))
         # Compare minimal vs full if both succeeded
         if base_h5.exists() and default_h5.exists():
-            checks.extend(compare_minimal_vs_default(base_h5, default_h5))
+            analysis = checked_analysis('full_analysis', compare_minimal_vs_default, base_h5, default_h5)
+            checks.extend(analysis)
+            case_ok['full'] = summarize_status(analysis) == 'PASS'
 
     rc2, elapsed2, _ = run_case(
         args,
@@ -480,7 +564,16 @@ def main() -> int:
         checks.append(CheckResult("embed_cap_run", "FAIL", "cap-run HDF5 output missing"))
     else:
         checks.append(CheckResult("embed_cap_run", "PASS", f"completed in {elapsed2:.2f}s"))
-        checks.extend(check_embed_cap(cap_h5, args.embed_cap_bytes))
+        analysis = checked_analysis('embed_cap_analysis', check_embed_cap, cap_h5, args.embed_cap_bytes)
+        if args.embed_cap_bytes == 1024:
+            with h5py.File(cap_h5, 'r') as output:
+                blobs = output['metadata/reproducibility/input_blobs']
+                witnessed = (small_db.stat().st_size <= 1024 < SPECIES_DB.stat().st_size
+                             and 'reaction_db_json' in blobs and 'species_db_json' not in blobs)
+            analysis.append(CheckResult('embed_small_and_large_sources', 'PASS' if witnessed else 'FAIL',
+                                        'Small reaction input embedded; bundled species database omitted'))
+        checks.extend(analysis)
+        case_ok['embed_cap'] = summarize_status(analysis) == 'PASS'
 
     status = summarize_status(checks)
 
@@ -509,6 +602,11 @@ def main() -> int:
     }
 
     out_json = OUT_DIR / "output_diagnostics_gate_summary.json"
+    payload['completion'] = case_counts([
+        case_evidence('primary', base_log, base_h5, case_ok['primary']),
+        case_evidence('full', default_log, default_h5, case_ok['full']),
+        case_evidence('embed_cap', cap_log, cap_h5, case_ok['embed_cap'])])
+    payload['physical_status'] = 'PHYSICAL_VALIDATION_NOT_ESTABLISHED'
     out_md = OUT_DIR / "output_diagnostics_gate_summary.md"
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
@@ -536,7 +634,7 @@ def main() -> int:
     print(f"Wrote: {out_md}")
     print(f"Gate: {status}")
 
-    return 1 if status == "FAIL" else 0
+    return 0 if status == "PASS" else 1
 
 
 if __name__ == "__main__":

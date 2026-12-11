@@ -4,7 +4,10 @@
 # Reaction handler tests
 
 # Test: Stochastic reaction handler
-add_executable(test_stochastic_reaction_handler test_stochastic_reaction_handler.cpp)
+add_executable(test_stochastic_reaction_handler
+    test_stochastic_reaction_handler.cpp
+    test_reaction_statistics.cpp
+)
 target_link_libraries(test_stochastic_reaction_handler PRIVATE
     icarion_core
     Catch2::Catch2WithMain

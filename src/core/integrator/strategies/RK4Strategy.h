@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #pragma once
+#include <optional>
 
 #include "IIntegrationStrategy.h"
 #include <functional>
@@ -59,6 +60,15 @@ public:
         double dt,
         const physics::ForceRegistry& force_registry
     ) override;
+
+    // A rejected trial never samples a force outside the supplied support and
+    // never changes the ensemble. Boundary policy remains with the caller.
+    bool step_checked(core::IonEnsemble& ensemble, size_t ion_idx, double t, double dt,
+                      const physics::ForceRegistry& registry,
+                      const std::function<bool(const Vec3&)>& supported,
+                      const std::function<bool(const Vec3&, const Vec3&)>& segment_supported = {},
+                      std::optional<double> exact_interval_end = {},
+                      const std::function<void(const Vec3&)>& validate_endpoint = {});
 
     bool supports_batch() const override { return true; }
 

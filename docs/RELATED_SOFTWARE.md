@@ -63,7 +63,7 @@ can be combined within one time-resolved ion trajectory simulation workflow.
 
 Where applicable, ICARION should be validated against specialized software and analytical reference solutions rather than being treated as an independent source of ground truth.
 
-CCS and mobility calculators evaluate molecular transport quantities; instrument frameworks propagate ions through time-dependent geometries and fields. ICARION belongs primarily to the latter category and consumes offline IPM scattering tables during instrument simulations. See [Collision models](COLLISION_MODELS.md), [IPM tool documentation](../tools/README.md#interaction_potential_precompute), and the [public IPM guide](../rtd/ipm-precomputation.md).
+CCS and mobility calculators evaluate molecular transport quantities; instrument frameworks propagate ions through time-dependent geometries and fields. ICARION belongs primarily to the latter category and consumes offline IPM scattering tables during instrument simulations. See [Collision models](COLLISION_MODELS.md), [IPM tool documentation](../tools/README.md#interaction-potential-precomputation), and the [public IPM guide](../rtd/ipm-precomputation.md).
 
 ## Primary references
 

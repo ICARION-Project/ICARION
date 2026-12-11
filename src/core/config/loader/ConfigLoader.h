@@ -6,6 +6,7 @@
 
 #include "../types/FullConfig.h"
 #include <filesystem>
+#include <map>
 #include <json/json.h>
 #include <fstream>
 #include <stdexcept>
@@ -24,10 +25,14 @@ public:
      * @brief Load complete configuration from JSON file
      * 
      * @param config_path Path to JSON config file
+     * @param overrides Database selections are consumed before loading; other CLI overrides remain caller-owned
+     * @param snapshot Optional input tree after database preselection, for recording later applied overrides
      * @return FullConfig Complete validated configuration
      * @throws std::runtime_error on parse/validation errors
      */
-    static FullConfig load(const std::filesystem::path& config_path);
+    static FullConfig load(const std::filesystem::path& config_path,
+                           const std::map<std::string, std::string>& overrides = {},
+                           Json::Value* snapshot = nullptr);
     
     /**
      * @brief Load configuration from parsed JSON

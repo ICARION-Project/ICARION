@@ -11,7 +11,11 @@
  */
 #pragma once
 
+#include "core/geometry/IConductorGeometry.h"
 #include "core/types/Vec3.h"
+#include <cstddef>
+#include "core/utils/FieldTime.h"
+#include <memory>
 
 /**
  * @class IFieldProvider
@@ -38,7 +42,28 @@ public:
      * May use interpolation (grid-based) or direct calculation (BEM).
      */
     virtual Vec3 get_E(const Vec3& pos) const = 0;
-    
+    virtual Vec3 get_E_for_trajectory(const Vec3& p, double t, std::size_t id) const {
+        (void)id;
+        return get_E(p, t);
+    }
+    virtual Vec3 get_E_for_trajectory_sided(const Vec3& p, double t, std::size_t id,
+            ICARION::timefield::Side side) const {
+        (void)side; return get_E_for_trajectory(p,t,id);
+    }
+    // Borrowed interval frame: the source model/provider and input arrays
+    // must outlive the returned view, as they do for a scoped engine step.
+    virtual std::unique_ptr<IFieldProvider> interval_view(double begin,double end) const {
+        (void)begin;(void)end;return {};
+    }
+    virtual bool is_discontinuity(double t) const {(void)t;return false;}
+    virtual std::optional<double> next_discontinuity(double t) const {
+        (void)t; return {};
+    }
+    virtual std::shared_ptr<const ICARION::geometry::IConductorGeometry>
+    conductor_geometry() const {
+        return {};
+    }
+
     /**
      * @brief Evaluate time-dependent electric field at given position
      * @param pos Position [m] in simulation domain
@@ -63,5 +88,11 @@ public:
      * Useful for diagnostics and energy calculations.
      * May not be available for all field providers (e.g., if only E-field is stored).
      */
+    // Verify a localized physical contact is reachable through supported data.
+    // Legacy providers retain their existing boundary policy.
+    virtual void validate_contact_approach(const Vec3& a, const Vec3& b) const {
+        (void)a;
+        (void)b;
+    }
     virtual double get_phi(const Vec3& pos) const { (void)pos; return 0.0; }
 };

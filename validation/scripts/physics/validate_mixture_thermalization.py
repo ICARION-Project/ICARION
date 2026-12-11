@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 ICARION Physics Validation: Gas Mixture Thermalization
 
@@ -10,15 +13,16 @@ Conditions: P=1000 Pa, T=300 K, E=0 V/m
 Duration: ~50 collision times
 """
 
-import subprocess
 import json
-import h5py
-import numpy as np
-from pathlib import Path
-from datetime import datetime
-import matplotlib.pyplot as plt
-import sys
 import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
 
 # Shared HDF5 helpers (species IDs)
 COMMON_DIR = Path(__file__).resolve().parents[1] / "common"
@@ -54,7 +58,7 @@ amu_to_kg = 1.66053906660e-27
 
 # Paths
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-ICARION_BIN = PROJECT_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN = Path(os.environ.get("ICARION_BIN", PROJECT_ROOT / "build" / "src" / "icarion_main"))
 RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
 if RUN_DIR:
     RUN_DIR = Path(RUN_DIR)
@@ -66,9 +70,6 @@ else:
     FIGURES_DIR = PROJECT_ROOT / "validation" / "figures"
     LOGS_DIR = PROJECT_ROOT / "validation" / "logs"
 
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
 LOG_FILE = LOGS_DIR / "MIXTURE_THERMALIZATION_VALIDATION.txt"
 
@@ -194,6 +195,7 @@ def create_config(mixture_name, x_He, x_N2, output_file):
                 "env": {
                     "temperature_K": T_K,
                     "pressure_Pa": P_Pa,
+                    "gas_species": gas_mixture[0]["species"],
                     "gas_mixture": gas_mixture
                 },
                 "fields": {
@@ -220,7 +222,9 @@ def analyze_thermalization(h5_file, mixture_name, T_expected, logf):
         times = f['trajectory/time'][:]  # (n_frames,)
         species_ids = load_species_ids(f)  # (n_frames, n_ions) or (n_ions,)
         if species_ids.ndim == 1:
-            species_ids = species_ids[np.newaxis, :]
+            species_ids = np.broadcast_to(species_ids, velocities.shape[:2])
+        if not np.isfinite(velocities).all() or not np.isfinite(times).all() or len(times) < 2:
+            raise ValueError("Missing or nonfinite thermalization samples")
         
         n_frames, n_ions, _ = velocities.shape
         
@@ -268,6 +272,9 @@ def run_simulation(config_file, logf):
     cmd = [str(ICARION_BIN), str(config_file)]
     
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=PROJECT_ROOT)
+    config_file.with_suffix(".stdout").write_text(result.stdout)
+    config_file.with_suffix(".stderr").write_text(result.stderr)
+    config_file.with_suffix(".exitcode").write_text(str(result.returncode) + "\n")
     
     if result.returncode != 0:
         log(f"  ❌ Simulation failed!", logf)
@@ -341,6 +348,17 @@ def create_validation_plot(results, output_file):
 # ============================================================================
 
 def main():
+    global RESULTS_DIR, FIGURES_DIR, LOGS_DIR, LOG_FILE
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
+        raise SystemExit(f"ICARION binary is not executable: {ICARION_BIN}")
+    if not os.environ.get("ICARION_VALIDATION_RUN_DIR"):
+        root = PROJECT_ROOT / "validation/runs" / ("mixture_thermalization-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        RESULTS_DIR, FIGURES_DIR, LOGS_DIR = root / "results", root / "figures", root / "logs"
+        LOG_FILE = LOGS_DIR / LOG_FILE.name
+    RESULTS_DIR.mkdir(parents=True, exist_ok=False)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
     start_time = datetime.now()
     
     with open(LOG_FILE, 'w') as logf:
@@ -359,9 +377,11 @@ def main():
         log("", logf)
         
         results = []
+        case_status = {}
         
         for mixture in test_mixtures:
             name = mixture['name']
+            case_status[name] = "SIMULATION_FAILED"
             x_He = mixture['He']
             x_N2 = mixture['N2']
             
@@ -388,13 +408,19 @@ def main():
             
             # Analyze results
             h5_file = RESULTS_DIR / f"therm_{name}.h5"
-            analysis = analyze_thermalization(h5_file, name, T_K, logf)
+            case_status[name] = "ANALYSIS_FAILED"
+            try:
+                analysis = analyze_thermalization(h5_file, name, T_K, logf)
+            except Exception as exc:
+                log(f"ANALYSIS_FAIL: {name}: {exc}", logf)
+                continue
             
             if analysis is None:
                 log(f"  ❌ FAILED - analysis error", logf)
                 continue
             
             results.append(analysis)
+            case_status[name] = "ANALYSIS_PASS" if np.isfinite(analysis['error_pct']) else "INVALID_NUMERICAL_RESULT"
         
         # Summary
         log("", logf)
@@ -408,7 +434,7 @@ def main():
         log("", logf)
         
         n_pass = sum(1 for r in results if r['error_pct'] < 10)
-        n_total = len(results)
+        n_total = len(test_mixtures)
         
         if n_pass == n_total:
             log(f"✅ ALL VALIDATIONS PASSED ({n_pass}/{n_total})", logf)
@@ -435,7 +461,15 @@ def main():
     
     # Exit code
     n_pass = sum(1 for r in results if r['error_pct'] < 10)
-    return 0 if n_pass == len(results) else 1
+    complete = n_pass == len(test_mixtures) and bool(test_mixtures)
+    report = dict(expected=len(test_mixtures), attempted=len(case_status),
+                  executed=sum(s != "SIMULATION_FAILED" for s in case_status.values()),
+                  valid_output=sum(s == "ANALYSIS_PASS" for s in case_status.values()),
+                  analyzed=sum(s == "ANALYSIS_PASS" for s in case_status.values()),
+                  physically_validated=n_pass, failed=len(test_mixtures)-n_pass, skipped=0,
+                  cases=case_status, physical_status="PHYSICAL_VALIDATION_PASS" if complete else "PHYSICAL_VALIDATION_FAIL")
+    (RESULTS_DIR / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+    return 0 if complete else 1
 
 if __name__ == "__main__":
     exit(main())

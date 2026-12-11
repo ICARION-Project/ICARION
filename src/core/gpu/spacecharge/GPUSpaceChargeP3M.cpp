@@ -9,6 +9,7 @@
 #ifdef ICARION_USE_GPU
 
 #include "GPUSpaceChargeP3M.h"
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -28,6 +29,22 @@ bool GPUSpaceChargeP3M::compute_space_charge_field_raw(
     }
     
     size_t n_ions = positions.size();
+    if (charges.size() != n_ions)
+        return false;
+    double net_charge = 0, absolute_charge = 0;
+    for (std::size_t i = 0; i < n_ions; ++i) {
+        if (!std::isfinite(charges[i]) || !std::isfinite(positions[i].x) ||
+            !std::isfinite(positions[i].y) || !std::isfinite(positions[i].z))
+            return false;
+        net_charge += charges[i];
+        absolute_charge += std::abs(charges[i]);
+    }
+    // A periodic Poisson solve cannot discard nonzero total charge as a gauge.
+    if (std::abs(net_charge) > 1e-12 * absolute_charge) {
+        fprintf(stderr, "[GPUSpaceChargeP3M] Periodic Poisson requires neutral sources; no "
+                        "implicit neutralizing background is supported\\n");
+        return false;
+    }
     if (n_ions == 0) {
         E_field_out.clear();
         return true;
@@ -61,12 +78,28 @@ bool GPUSpaceChargeP3M::compute_space_charge_field_raw(
     // =========================================================================
     
     // Allocate ion buffers (if not already sized correctly)
-    if (d_ion_positions_ == nullptr) {
-        cudaMalloc(&d_ion_positions_, n_ions * sizeof(Vec3));
-        cudaMalloc(&d_ion_charges_, n_ions * sizeof(double));
-        cudaMalloc(&d_ion_E_fields_, n_ions * sizeof(Vec3));
+    if (n_ions > ion_capacity_) {
+        cudaFree(d_ion_positions_);
+        cudaFree(d_ion_charges_);
+        cudaFree(d_ion_E_fields_);
+        d_ion_positions_ = nullptr;
+        d_ion_charges_ = nullptr;
+        d_ion_E_fields_ = nullptr;
+        ion_capacity_ = 0;
+        if (cudaMalloc(&d_ion_positions_, n_ions * sizeof(Vec3)) != cudaSuccess ||
+            cudaMalloc(&d_ion_charges_, n_ions * sizeof(double)) != cudaSuccess ||
+            cudaMalloc(&d_ion_E_fields_, n_ions * sizeof(Vec3)) != cudaSuccess) {
+            cudaEventDestroy(start);
+            cudaEventDestroy(stop);
+            cudaEventDestroy(p2g_end);
+            cudaEventDestroy(fft_end);
+            cudaEventDestroy(poisson_end);
+            cudaEventDestroy(g2p_end);
+            return false;
+        }
+        ion_capacity_ = n_ions;
     }
-    
+
     cudaMemcpy(d_ion_positions_, positions.data(), n_ions * sizeof(Vec3), cudaMemcpyHostToDevice);
     cudaMemcpy(d_ion_charges_, charges.data(), n_ions * sizeof(double), cudaMemcpyHostToDevice);
     
@@ -182,41 +215,52 @@ bool GPUSpaceChargeP3M::compute_space_charge_field_raw(
     return true;
 }
 
-bool GPUSpaceChargeP3M::compute_space_charge_field(
-    const std::vector<IonState>& ions,
-    std::vector<Vec3>& E_field_out
-) {
+namespace {
+template <class Read, class Solve>
+bool compute_filtered(std::size_t count, std::vector<Vec3>& result, Read read, Solve solve) {
     std::vector<Vec3> positions;
     std::vector<double> charges;
-    positions.reserve(ions.size());
-    charges.reserve(ions.size());
-    for (const auto& ion : ions) {
+    std::vector<std::size_t> indices;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto ion = read(i);
+        if (!ion.active || !ion.born)
+            continue;
+        indices.push_back(i);
         positions.push_back(ion.pos);
         charges.push_back(ion.ion_charge_C);
     }
-    return compute_space_charge_field_raw(positions, charges, E_field_out);
+    std::vector<Vec3> active_fields;
+    if (!solve(positions, charges, active_fields))
+        return false;
+    result.assign(count, Vec3{0, 0, 0});
+    for (std::size_t i = 0; i < indices.size(); ++i)
+        result[indices[i]] = active_fields[i];
+    return true;
 }
-
-bool GPUSpaceChargeP3M::compute_space_charge_field(
-    const ICARION::core::IonEnsemble& ions,
-    std::vector<Vec3>& E_field_out
-) {
-    const size_t n = ions.size();
-    std::vector<Vec3> positions;
-    std::vector<double> charges;
-    positions.reserve(n);
-    charges.reserve(n);
-
-    const auto* pos_x = ions.pos_x_data();
-    const auto* pos_y = ions.pos_y_data();
-    const auto* pos_z = ions.pos_z_data();
-    const auto* charge = ions.charge_data();
-    for (size_t i = 0; i < n; ++i) {
-        positions.push_back(Vec3{pos_x[i], pos_y[i], pos_z[i]});
-        charges.push_back(charge[i]);
-    }
-
-    return compute_space_charge_field_raw(positions, charges, E_field_out);
+} // namespace
+bool GPUSpaceChargeP3M::compute_space_charge_field(const std::vector<IonState>& ions,
+                                                   std::vector<Vec3>& result) {
+    return compute_filtered(
+        ions.size(), result, [&](std::size_t i) { return ions[i]; },
+        [this](const auto& p, const auto& q, auto& e) {
+            return compute_space_charge_field_raw(p, q, e);
+        });
+}
+bool GPUSpaceChargeP3M::compute_space_charge_field(const ICARION::core::IonEnsemble& ions,
+                                                   std::vector<Vec3>& result) {
+    return compute_filtered(
+        ions.size(), result,
+        [&](std::size_t i) {
+            IonState ion;
+            ion.active = ions.active_data()[i] != 0;
+            ion.born = ions.born_data()[i] != 0;
+            ion.pos = {ions.pos_x_data()[i], ions.pos_y_data()[i], ions.pos_z_data()[i]};
+            ion.ion_charge_C = ions.charge_data()[i];
+            return ion;
+        },
+        [this](const auto& p, const auto& q, auto& e) {
+            return compute_space_charge_field_raw(p, q, e);
+        });
 }
 
 } // namespace gpu

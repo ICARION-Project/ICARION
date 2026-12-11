@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 #include "SpaceChargeGPUModel.h"
+#include <stdexcept>
 
 namespace ICARION::physics {
 
@@ -28,13 +29,14 @@ void SpaceChargeGPUModel::update_fields(const core::IonEnsemble& ions, double /*
 
 #ifdef ICARION_USE_GPU
     if (!available_ || !solver_) {
-        return;
+        throw std::runtime_error("GPU space-charge solver unavailable");
     }
     if (!solver_->compute_space_charge_field(ions, cached_field_)) {
         available_ = false;
         ICARION::log::Logger::main()->warn(
             "SpaceChargeGPUModel: compute_space_charge_field failed for {}", label_);
-        std::fill(cached_field_.begin(), cached_field_.end(), core::Vec3{0.0, 0.0, 0.0});
+        throw std::runtime_error(
+            "GPU space-charge calculation failed; refusing zero-field fallback");
     }
 #else
     (void)ions;
@@ -49,4 +51,3 @@ core::Vec3 SpaceChargeGPUModel::sample_electric_field(std::size_t ion_idx) const
 }
 
 } // namespace ICARION::physics
-

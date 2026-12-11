@@ -25,6 +25,7 @@ InstrumentType instrumentTypeFromString(std::string_view type) {
     if (key == "LQIT") return InstrumentType::LQIT;
     if (key == "IMS" || key == "SIFDT-MS" || key == "SIFDT_MS" || key == "SIFDT") return InstrumentType::IMS;
     if (key == "TIMS" || key == "TIMS_TUNNEL") return InstrumentType::TIMS;
+    if (key == "TWIMS" || key == "TRAVELING_WAVE_IMS" || key == "TRAVELLING_WAVE_IMS") return InstrumentType::TWIMS;
     if (key == "ORBITRAP") return InstrumentType::Orbitrap;
     if (key == "QUADRUPOLE" || key == "QUADRUPOLE_RF" || key == "SLIM") return InstrumentType::QuadrupoleRF;
     if (key == "TOF" || key == "TIME-OF-FLIGHT") return InstrumentType::TOF;
@@ -44,6 +45,7 @@ std::string instrumentTypeToString(InstrumentType type) {
         case InstrumentType::FTICR: return "FTICR";
         case InstrumentType::NoFixedInstrument: return "NoFixedInstrument";
         case InstrumentType::TIMS: return "TIMS";
+        case InstrumentType::TWIMS: return "TWIMS";
         case InstrumentType::UnknownInstrument:
         default:
             return "UnknownInstrument";
@@ -54,6 +56,7 @@ bool instrumentSupportsMultipleDomains(InstrumentType type) {
     switch (type) {
         case InstrumentType::IMS:
         case InstrumentType::TIMS:
+        case InstrumentType::TWIMS:
         case InstrumentType::QuadrupoleRF:
             return true;
         default:

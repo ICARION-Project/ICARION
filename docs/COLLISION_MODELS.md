@@ -1,339 +1,340 @@
-# ICARION Collision Models - Status and Recommendations
+# Collision models
 
-## Overview
+ICARION describes ion–neutral interactions through mobility-based friction,
+a local Ornstein–Uhlenbeck (OU) velocity update, or stochastic binary scattering.
+This document gives the mathematical conventions. The
+[user guide](../rtd/collision-models.md) describes configuration and model selection.
 
-ICARION implements multiple collision models for ion-neutral interactions. This document provides guidance on which models to use for production simulations vs experimental testing.
+## Physical scope
 
-## Model Status Summary
+| Selector | Description | Required ion–gas data |
+| --- | --- | --- |
+| `NoCollisions` | No gas momentum exchange | None |
+| `Friction` | Deterministic mobility-based drag | Reduced mobility |
+| `Friction` with OU | Mobility-based relaxation and thermal noise | Reduced mobility and a positive bath temperature |
+| `HSS` | Isotropic elastic hard-sphere scattering | Event cross section and neutral mass |
+| `GR-HSS` | Elastic impulse at the first contact of rigid atomic sites | Resolved ion and neutral geometries and one complete vdW radius set |
+| `InteractionPotentialModel` | Momentum kicks sampled from offline scattering trajectories | Compatible HDF5 tables for the ion and neutral gas |
 
-| Model | Status | Use Case | Validation |
-|-------|--------|----------|------------|
-| **NoCollisions** | **STABLE** | Vacuum simulations | N/A |
-| **Friction** | **USABLE (mobility required; deterministic)** | Drift-only when K0 is known; no diffusion | IMS drift sanity test; validation report includes low E/N comparisons |
-| **HSS** | **VALIDATED (thermalization + drift)** | Stochastic collisions with diffusion | Validation suite + IMS drift tests (see validation report); constant-CCS limits at high E/N |
-| **GR-HSS** | **VALIDATED (thermalization), drift bias** | Geometry-resolved stochastic single-contact collisions | Thermalization validated; drift shows systematic bias (see validation report) |
-| **HSD** | **EXPERIMENTAL** | Deterministic hard sphere (no diffusion) | Basic IMS test only |
-| **Langevin** | **EXPERIMENTAL** | Polarizable gases only | N2 drift test shows large error (manual) |
+`HSD` (also selected by `HardSphere`) and `Langevin` are rejected in trajectory
+simulations, with or without OU. Their production relaxation laws are not
+established. `EHSS` remains a legacy selector alias for GR-HSS; legacy EHSS
+cross sections and sample files do not supply its rigid-site scattering data.
 
----
+The collision selector is global. Gas conditions may vary by domain.
+Implementation tests and historical thermalization results do not establish
+quantitative transport accuracy for every ion, gas, field or timestep. Driven
+HSS transport convergence and quantitative TWIMS convergence remain unestablished
+for the investigated release scope. The approved SE/ME comparison covers the SE
+arrival median and ME median/active fraction; the ME mean-energy discrepancy
+remains unresolved. Full acceptance of the corrected v1.2 source is pending.
 
-## Recommended Models
+## Mobility-based friction
 
-### 1. Friction (CollisionModel::Friction) **Recommended when mobility is known and deterministic drift is acceptable**
+For velocity **v**, gas flow **u**, mass m and charge q, the drag is
 
-**Formula:** γ = q/(K·m) where K = K₀·(n₀/n)
-
-**Advantages:**
-- Based on experimentally measured, modelled (e.g., IMoS [https://www.imospedia.com/imos/], MobCal-MPI 2.0 [https://github.com/HopkinsLaboratory/MobCal-MPI]) or literature mobility (K₀)
-- Mason-Schamp equation foundation
-- Deterministic drift speed when K0 is known
-- Number density correction included automatically
-
-**Validation:**
-- IMS drift sanity test exists in `tests/instruments/test_ims_drift.cpp` (single config, broad tolerance)
-- Validation report compares Friction against Mason-Schamp across low-field sweeps; treat it as a mobility surrogate
-- Model provides deterministic drift speed; diffusion is not modeled
-
-**Usage:**
-```cpp
-config::CollisionModel::Friction
-// Requires: ion.reduced_mobility_cm2_Vs (from experiment/simulation/literature)
+```text
+F_drag = -m gamma (v-u),          gamma = |q|/(m K).
 ```
 
-**When to use:**
-- When reduced mobility is known and you want deterministic drift speed (i.e., correct arrival times)
-- As a baseline in IMS/DTIMS comparisons
-- When diffusion is not critical
+The implemented conversion from the species reduced mobility is
 
-**Important limitations:**
-- Requires `ion.reduced_mobility_cm2_Vs`; if missing, gamma is zero (no damping).
-- For gas mixtures, CCS_HSS (or `ion.CCS_m2` fallback) is only used to scale per-gas mobility, not to replace K0.
-- Not a stochastic model; diffusion is not modeled. Can therefore model peak position, but no reasonable peak shapes/distributions.
-
----
-
-### 2. HSS (Hard-Sphere Stochastic)
-
-**Formula:** Stochastic, isotropic collision -> velocity randomization
-
-**Advantages:**
-- Full stochastic treatment (diffusion included)
-- Validated thermalization behavior (see [VALIDATION_REPORT_v1.0.0.md](../validation/VALIDATION_REPORT_v1.0.0.md))
-- IMS drift tests use broad tolerances; validation report shows ~10% accuracy once collisions are frequent
-
-**Validation:**
-- IMS drift test for H3O+ is manual (`[.]` tag) and reports close agreement at one point
-- Validation report shows a low-field accuracy corridor once enough collisions occur
-- Cross-tool comparisons to IDSimF/SIMION are ongoing; treat any external agreement as qualitative until a public report is available
-- Thermalization and diffusion behavior are validated in the collision test suite
-
-**Note**
-- Simplified elastic collision model
-- Does not account for molecular structure (contrast to GR-HSS)
-- Does not account for inelastic collisions
-
-**Usage:**
-```cpp
-config::CollisionModel::HSS
-// Requires: ion.CCS_m2 (collision cross-section)
+```text
+K = (mobility_cm2Vs * 1e-4) * (N0/N) * sqrt(T0/max(T,1 K)),
+N0 = 2.6867811e25 m^-3,         T0 = 273.15 K.
 ```
 
-**When to use:**
-- Need accurate thermal diffusion/peak shapes
-- Trajectory-level accuracy required
-- Modeling real experimental conditions
-- No DFT-optimized structures available 
+K is in m²/(V s). This is the source's density and temperature scaling convention;
+it does not introduce measured high-field or temperature-dependent mobility.
+For a constant uniform field and gas flow, the steady drift relative to the gas
+has magnitude K|E|. Pure friction gives no thermal diffusion. Distributions
+introduced by injection or varying fields are not a prediction of collisional
+peak broadening.
 
----
+The single-gas damping calculation gives zero relaxation if mobility, mass or
+number density is unavailable or nonpositive. Supply the intended mobility rather
+than interpreting an undamped trajectory as successful gas transport. In mixtures,
+the code estimates component mobilities from the reference mobility, cross-section
+ratios and neutral masses, then applies Blanc's relation,
+`1/K_mix = sum_i x_i/K_i`, over the collision bath. These estimates are not
+independently measured component mobilities. A collision-inactive reaction
+reservoir does not contribute to this bath.
 
-### 3. GR-HSS (geometry-resolved single-contact hard-sphere scattering)
+## Ornstein–Uhlenbeck update
 
-**Formula:** Explicit scattering with stochastic treatment
+Set `physics.enable_ou_thermalization: true` with `Friction` to use one local OU
+update. The separate deterministic damping force is omitted in this configuration.
+For constant local gamma, temperature T and flow **u** over a collision interval h,
 
-**Validation:**
-- Thermalization behavior is validated in the collision test suite and validation report
-- IMS drift test for H3O+ is manual (`[.]` tag) and shows large deviation; the validation report notes a systematic drift bias; however, note that this is still a simplified model that neglects long-range interactions
-- More accurate angular scattering than HSS when molecular structure is important
-
-**Usage:**
-```cpp
-config::CollisionModel::GRHSS
-// Requires resolved rigid-site geometry and one complete vdW parameter set
+```text
+v_new = u + exp(-gamma*h)(v_old-u)
+        + sqrt((kB*T/m)*[-expm1(-2*gamma*h)]) * G,
 ```
 
-**Note**
-- Does not account for long-range interactions
-- Does not account for inelastic collisions
-- In v1.1.3 GR-HSS executes through the reference CPU handler. A requested GPU path is recorded as a whole-handler CPU fallback; no HSS kernel is substituted.
+where the three components of G are independent standard normal variates.
+The equilibrium variance per velocity component is kBT/m. Gamma uses the same
+mobility convention as friction. Invalid local parameters raise an error.
 
-**Geometry and orientation sampling**
-- Ion incidence is sampled uniformly on `S²`, and a molecular neutral orientation is sampled uniformly on `SO(3)`.
-- All ion-neutral site pairs are tested. The earliest contact receives one elastic specular impulse; no rotational dynamics are propagated.
-- Atomic contact distances are additive Mantina-2009 vdW radii, or radii from one complete custom parameter set.
-- Use `gr_hss_precompute_file` for a strictly compatible version 2 precompute; otherwise sampling is online. Legacy `CCS_EHSS` and EHSS sample files are not GR-HSS fallbacks.
-- In v1.1.3 the singular precompute field is accepted only for runs with exactly one collision-active neutral; mixtures use online geometry.
+The velocity update is exact for this constant-coefficient OU problem. The whole
+trajectory uses a split operator: conservative propagation precedes the velocity
+update. The CPU path selects the thermodynamic cache at macrostep start and
+resolves flow at the accepted position in that domain. Domain transfer is finalized
+after gas physics. Fields, flow gradients and gas interfaces therefore still
+require timestep convergence. OU cannot be combined with HSS, GR-HSS, IPM or
+`NoCollisions`; an OU override does not enable these combinations.
 
-**Collision rate versus scattering event**
-- Online GR-HSS deterministically integrates and caches the orientation-averaged projected union area for each resolved ion/neutral geometry pair. This mean geometric CCS enters the event rate `k = n σ̄ |v_rel|`.
-- Once an event is selected, scattering remains geometry-resolved: the runtime samples the relative configuration and impact parameter, finds the earliest atomic-site contact, and applies the impulse at that contact.
-- Strict neutral thermal velocities and impulses use the mass stored in the resolved neutral geometry, not a duplicate effective environment mass.
-- Collision-conditioned orientations are weighted by projected area through rejection sampling from an orientation-independent enclosing disk. The mean rate therefore does not turn the scattering event into an effective-sphere HSS collision.
+## Finite-step event selection
 
-**When to use:**
-- Studying structure-dependent effects
-- When detailed scattering physics is required
-- DFT or ab initio simulations available 
+HSS, GR-HSS and IPM sample the neutral velocity before calculating the event rate:
 
----
-
-## Experimental Models
-
-### 4. HSD (CollisionModel::HSD) - Hard-Sphere Deterministic - EXPERIMENTAL
-
-**Formula:** γ = n·σ·v_th (kinetic theory)
-
-**Status:** Under validation, use with caution
-
-**Known Issues:**
-- Requires accurate CCS for the target gas (not a reference gas)
-- Gas-specific CCS should be derived per gas (Mason-Schamp or `ccs_precompute`)
-- Missing thermal diffusion
-
-**When NOT yet to use:**
-- Production simulations
-- When mobility validation is critical
-- With literature CCS values from different gases
-
-**When to use (research only):**
-- Fundamental collision physics research
-- Comparing kinetic theory to experiment
-- When you have gas-specific CCS measurements
-
-**CCS Calculation:**
-```python
-# Calculate CCS from measured mobility using Mason-Schamp
-CCS = (3*q)/(16*N₀*K₀) × √(2π/(μ*kB*T))
-# For H3O+ in N2: CCS = 104 Å (not 24.9 Å from He!)
+```text
+u_neutral = u_flow + sqrt(kB*T/m_neutral) * G,
+v_rel = v_ion-u_neutral,
+lambda = n * sigma_event * |v_rel|,
+P_event = 1-exp(-lambda*h).
 ```
 
-**Note**
-- might only provide good agreement with experimental or literature mobility values under certain conditions (e.g., when long-range interactions can be neglected)
+One handler call accepts at most one event. The sampled neutral is reused in that
+event. HSS and online GR-HSS support mixtures by sampling each collision-active
+component separately, summing `lambda_i`, and selecting the component with
+probability `lambda_i/sum_j lambda_j`. This finite-step sampling procedure is an
+approximation to continuous collision kinetics; it does not sample an exact
+physical collision time.
 
----
+After deterministic propagation, the engine applies equal collision subintervals
+at the accepted position. With `collision_subcycles_per_step = n_sub` and
+`collision_multi_event_mode = false`, h is the accepted elapsed time divided by
+n_sub. Multi-event mode uses the larger of n_sub and
+`collision_max_events_per_step`. Defaults are 1, false and 16, respectively.
+The last key is a minimum number of subintervals in multi-event mode, not a
+continuous-time event cap. External-force propagation is not repeated between
+these collision updates.
 
-### 5. Langevin (CollisionModel::Langevin) - EXPERIMENTAL
+For a fixed rate, put mu=lambda*h. The accepted mean count per interval is
+`1-exp(-mu)` rather than mu; the relative count deficit is
+`1-(1-exp(-mu))/mu = mu/2 + O(mu^2)`. This estimate does not bound drift,
+diffusion or field-driven trajectories. Reduce both the global timestep and
+collision interval and check the actual observable. Collision subcycling cannot
+compensate for unresolved RF motion, gradients or boundary crossings.
 
-**Formula:** γ = n·σ_Langevin(v)·v_th·m_red/m_ion
+## HSS
 
-**Status:** **Not validated**
+HSS uses a constant event area for each ion–neutral pair and isotropic outgoing
+relative velocity in the center-of-mass frame. If M is the ion mass and m the
+neutral mass,
 
-**Critical Limitations:**
-- IMS drift fixture for N2 shows order-of-magnitude mobility error (manual test, `[.]` tag)
-- Model should better describe mobility at low E/N in polarizable gases, but N2 is non-polar
-- Overpredicts damping in the N2 fixture compared to Friction
+```text
+V_cm = (M*v_ion+m*u_neutral)/(M+m),
+v_ion_new = V_cm + [m/(M+m)] * |v_rel| * e,
+```
 
-**When NOT to use:**
-- Gases with low polarizability (N2, O2, Ar, He)
-- Production simulations
-- IMS mobility measurements
+where **e** is uniform on the sphere. The corresponding two-body construction
+conserves momentum and kinetic energy. The neutral is a prescribed bath sample
+and is not propagated after the collision. There are no internal excitations,
+chemical reactions or long-range forces in this scattering kernel.
 
-**When to use (if at all):**
-- Ion-polar molecule interactions (H2O, NH3, etc.)
-- Research on polarization effects
-- **Validate against experiment first!**
+The species `CCS_HSS[gas]` entry, in Å², supplies the gas-specific event area.
+The single-gas fallback starts from `CCS_A2`. If a different `CCS_reference_gas`
+is available, the code can estimate the target area by subtracting the reference
+gas radius from `sqrt(sigma_ref/pi)` and adding the target gas radius before
+squaring. This geometric conversion is a heuristic. In mixtures, a positive
+component `cross_section_m2` supplies an initial area, otherwise the ion's generic
+area is used; an available species `CCS_HSS[gas]` takes precedence, and reference-gas
+derivation may also replace the initial area when no gas-specific entry exists. Missing usable
+area raises an error in the mixture path; the single-gas handler returns without
+a collision when its resolved area is nonpositive. Species areas are converted with `1 Å² = 1e-20 m²`;
+the component key `cross_section_m2` already uses SI units.
 
----
+The runtime does not derive an energy- or temperature-dependent HSS area from the
+reference-condition metadata. A mobility-derived CCS is a transport quantity;
+using it as a hard-sphere event area is a model assumption requiring comparison
+under the intended gas conditions.
 
-## Recommendations by Simulation Type
+## GR-HSS
 
-### IMS/DTIMS Drift Time Measurements
-**Use:** `HSS` for stochastic drift + diffusion; `Friction` when K0 is known and you want deterministic drift
-- HSS is the primary validated stochastic model for drift in the validation report
-- Friction is a mobility surrogate without diffusion
+GR-HSS represents both partners by rigid atomic sites. Site contact distances are
+sums of Mantina-2009 vdW radii, or radii from one complete custom set. Built-in
+neutral geometries cover monatomic He, Ne, Ar, Kr and Xe. Molecular neutrals require
+`physics.gr_hss.neutral_geometries_file`. The ion requires its resolved geometry.
+No LJ-radius, generic CCS or legacy EHSS fallback supplies missing geometry.
 
-### Trajectory Simulations with Diffusion
-**Use:** `HSS` model
-- Full stochastic treatment
-- Accurate diffusion
-- Drift accuracy in the low-field validation envelope
+Online GR-HSS deterministically estimates and caches the mean projected union
+area of the resolved pair. This orientation-averaged area controls the event rate.
+For an accepted event, the enclosing-disk rejection procedure samples impact
+positions and configurations conditional on collision. The earliest atomic-site
+contact receives one elastic specular impulse. It does not propagate subsequent
+contacts or molecular rotation. Neutral thermal sampling and impulses use the
+mass of the resolved neutral geometry.
 
-### Structure-Dependent Scattering Studies
-**Use:** `GR-HSS` model (`EHSS` is accepted as a legacy selector alias)
-- Detailed scattering physics
-- Requires an ion geometry and, for molecular gases, an explicit neutral geometry manifest
+The released v1.1.5 online correction adds a uniform roll about the incident
+relative-velocity axis. Together with the other orientation draws, it removes
+the fixed transverse-frame orientation of the earlier online construction.
+It changes the online RNG sequence. It does not add rotational dynamics or
+establish improved transport accuracy.
 
-### High-Pressure Stochastic Runs
+A species `gr_hss_precompute_file` may instead refer to a compatible version-2
+JSON table. The mean rate area is the arithmetic mean of stored projected areas.
+An event selects a stored orientation with area weighting, samples the stored
+scattering-angle distribution and reconstructs an independent uniform azimuth.
+That path already reconstructs its azimuth and does not receive the new online
+roll. The singular precompute input is accepted only with exactly one
+collision-active neutral; mixtures use online geometry. Incompatible tables fail.
 
-At high pressure or large `dt_s`, one macro-step can contain more than one physical collision. ICARION provides two approximation knobs:
+The projected area is an event-rate quantity. Geometry changes the distribution
+of impulses but does not make GR-HSS a long-range interaction-potential model.
+Thermalization and symmetry tests do not establish superior mobility or CCS
+accuracy relative to HSS for an arbitrary molecule.
 
-- `physics.collision_subcycles_per_step`: splits the collision update into equal micro-steps and recomputes rates in each micro-step.
-- `physics.collision_multi_event_mode`: enables a practical multi-collision approximation and uses at least `collision_max_events_per_step` micro subcycles.
-- `physics.collision_max_events_per_step`: legacy field name; in multi-event mode this is a minimum micro-subcycle count, not a guaranteed upper bound on physical continuous-time collision events.
+## Interaction-potential models
 
-These options reduce bias from large steps, but they are still approximations. The most accurate setup is to choose `dt_s` such that less than one collision per ion per step is likely.
+IPM integrates classical scattering trajectories offline, then samples their
+momentum kicks during the instrument simulation. Classical trajectory methods
+for CCS and collision integrals are established in MOBCAL/MobCal-MPI, IMoS,
+Collidoscope and CoSIMS; see [Related software](https://github.com/ICARION-Project/ICARION/blob/main/docs/RELATED_SOFTWARE.md).
+ICARION retains a distribution of momentum transfers for each stored orientation
+and relative-speed bin, rather than one transfer per cell.
 
-There are two separate accuracy criteria:
+The species key `ipm_samples_file` names a version-1 HDF5 table. Its gas identity
+must match the domain. At most one collision-active mixture component is supported;
+reaction-only reservoirs may coexist. Multiple collision-active components fail.
+There is no automatic switch to HSS when data are missing or speed coverage is
+insufficient.
 
-- Collision-count/statistics accuracy: each collision micro step should keep
-  `mu = lambda * dt_collision` below the range validated for the selected
-  model and pressure regime, where `lambda` is the instantaneous collision
-  rate. If a sub-step allows at most one accepted event, the missed multiple
-  event error is second order in `mu`, while the relative bias in the expected
-  event count is roughly proportional to `mu / 2` for small `mu`. As a generic
-  orientation, `mu <= 0.02` is around percent level, `mu <= 0.05` is a few
-  percent, and `mu >= 0.1` is no longer a strict setting. Prefer measured
-  validation thresholds over these generic numbers.
-- Trajectory accuracy: `dt_s` must still resolve deterministic motion. Collision
-  subcycling improves collision counts and velocity relaxation inside a
-  macro-step, but it does not make an arbitrarily large RK/global step valid.
-  The global step must resolve RF or field timescales, momentum relaxation,
-  relevant field gradients, time to walls or domain boundaries, and intervals
-  with strong velocity changes.
+The runtime samples stored orientations uniformly by index (`random`, default),
+or uses `ipm_fixed_orientation_index` with `ipm_orientation_mode: "fixed"`.
+Between log-speed bins it randomly chooses a neighboring bin with weights linear
+in log speed. The absolute kick belongs to the selected bin's speed. Below or
+above coverage it uses the end bin and warns for sufficiently large departures.
+Check convergence in bin density and coverage as well as orientation and impact
+sampling.
 
-In practice, use both checks: keep `max(lambda * dt_collision)` below the
-validated collision threshold, and keep the global `dt_s` small enough for the
-fields, geometry, boundary crossings, and deterministic acceleration.
+The table separates `sigma_event_m2` from `sigma_mt_m2`. The former determines
+collision probability. For elastic central scattering, the familiar transport
+integral is
 
-Current public validation coverage for this release:
+```text
+sigma_mt = integral (1-cos(chi)) d sigma.
+```
 
-| Model | Tested Regime | Maximum `mu` | Deviation | Runtime Gain |
-| --- | --- | --- | --- | --- |
-| HSS multi-event dispatch | CTest synthetic handlers with fixed `dt_s`, no physical rate model | n/a | Verifies handler call count, collision microstep size, event accounting, and that multi-event mode is not a global event cap | Not measured |
-| HSS drift convergence gate | `validation/scripts/physics/validate_multi_event_mode.py`, short IMS drift envelope against a smaller-`dt` reference | Not reported by the gate | Checks median arrival and active ion fraction envelope; not a Poisson count or relaxation limit proof | Reported in generated gate output, not fixed in docs |
-| Full high pressure physical envelope | Poisson collision counts, relaxation against a small-`dt` reference, mobility/temperature convergence, and error vs. `mu` sweeps | Not established as release evidence | Not established as release evidence | Not established as release evidence |
+It weights deflection and is not generally the event area. Momentum kicks stored
+in `dp_samples` or `dp_stats` are already sampled over impact-parameter area;
+no second momentum-transfer factor is applied at runtime.
 
-Do not interpret collision subcycling as permission to take a large global
-integration step. The subcycles improve stochastic collision statistics inside
-one macro-step; they do not automatically feed collision impulses back into the
-deterministic trajectory at exact event times.
+Full CDF tables contain `cdf_offsets`, `cdf_counts`, `cdf_values` and joint
+three-component `dp_samples`. They preserve the stored joint kick distribution.
+The optional compact `dp_stats` representation reconstructs kicks from moments
+using Gaussian components and a random azimuth. It loses correlations, tails and
+per-event kinematic bounds. Full CDF is the default production representation;
+compact tables are for debugging or legacy compatibility.
 
-### InteractionPotentialModel Offline Tables
+The precompute tool defaults to `--orient-grid qmc`. It also accepts `random`,
+`lebedev` and `rqmc`; runtime uniform index sampling does not consume Lebedev
+weights. The released v1.1.4 additions include `--impact-grid rqmc` and
+`--common-energy-samples`. All RQMC options and common energy samples require a
+monatomic neutral and exclude scan-deflection mode. The shared samples correlate
+estimates across speeds; scrambling changes sampling variance. Neither option
+necessarily improves absolute accuracy. Metadata record the nondefault sampling
+choices and revision; checkpoint reuse requires compatible inputs and settings.
+The default sampling and historical compact-checkpoint interpretation are retained.
 
-`InteractionPotentialModel` uses precomputed offline sample files referenced from the species database via `ipm_samples_file`. The runtime interpolates the table for the current relative speed and samples from stored momentum-transfer possibilities. For one relative speed and orientation, multiple momentum-transfer outcomes remain possible because the impact parameter is still sampled; the table stores that distribution rather than a single deterministic transfer.
+Cells record attempted, accepted and non-asymptotic rejected trajectories, plus
+maximum energy-step and cumulative-energy errors. The default rejection threshold
+`--max-non-asymptotic-frac` is 0.005. Stored distributions contain accepted
+asymptotic trajectories only. Require zero rejects for strict production tables;
+a nonzero fraction introduces unresolved conditioning bias, and this threshold
+does not bound error in transport moments. See the
+[precomputation guide](../rtd/ipm-precomputation.md) for all inputs, potential
+options, reproducibility metadata and checkpoint restrictions.
 
-#### Methodological context
+### Offline interaction potentials
 
-Classical trajectory calculations for CCS, mobility, and collision integrals are established methods represented by MOBCAL/MobCal-MPI, IMoS, Collidoscope, and CoSIMS. ICARION does not claim those methods or offline scattering calculations as novel. Its use is to retain stochastic momentum-transfer tables for sampling within time-resolved instrument simulations. See [Related and Complementary Software](RELATED_SOFTWARE.md) and the [IPM precomputation guide](../rtd/ipm-precomputation.md).
 
-Files produced by `interaction_potential_precompute` also contain structured
-reproducibility information under `/metadata`: software/build/system facts, RNG
-and cell-seed provenance, resolved species and neutral parameters, resolved
-precompute settings, input filenames and SHA-256 hashes, embedded text inputs, and
-checkpoint/completion state. This hierarchy is additive; the version-1 root
-attributes and numerical lookup datasets used by the runtime are unchanged.
-See `tools/README.md` for `h5dump` and h5py inspection examples.
+For a gas probe position \(r\) and ion atom positions \(R_i\), the offline
+trajectory integrator evaluates a sum of pair, polarization, and optional
+quadrupole terms. Forces are computed as \(\mathbf{F} = -\nabla V\) from the
+same potential.
 
-Format version 1 separates the event cross section from the diagnostic momentum-transfer cross section. Runtime collision probabilities use `sigma_event_m2`, while `sigma_mt_m2` records the corresponding momentum-transfer integral for auditing. Stored `dp_samples` and `dp_stats` are sampled over impact-parameter area, so the momentum-transfer factor is not applied a second time during runtime sampling.
+For `--potential lj1264`, the (12,6) Lennard-Jones potential is used:
 
-Use full-CDF sample tables for scientific production runs. The compact
-`dp_stats` fallback reconstructs momentum kicks from per-cell moments only; it
-does not preserve parallel/perpendicular correlations, non-Gaussian tails, or
-per-event kinematic bounds from the offline trajectories. The precompute tool
-therefore writes full-CDF tables by default; `--compact-dp-stats` is reserved
-for lightweight debugging or legacy compatibility.
+$$
+V_{\mathrm{LJ}}(r) =
+\sum_i \left[
+\frac{C_{12,i}}{\lvert r - R_i \rvert^{12}}
+-
+\frac{C_{6,i}}{\lvert r - R_i \rvert^6}
+\right]
+$$
 
-The precompute tool uses `qmc` orientation sampling by default. `lebedev` remains
-available as an explicit option, but v1.1 runtime sampling draws stored
-orientations uniformly by index and does not consume Lebedev quadrature weights.
-Tables store `attempted_trajectories`, `accepted_trajectories`, and
-`rejected_non_asymptotic` per cell, plus `max_energy_step_error` and
-`max_energy_cumulative_error` diagnostics for the offline trajectory integrator.
-Precompute aborts if the non-asymptotic fraction exceeds
-`--max-non-asymptotic-frac` (default: `0.005`). The stored CDF and `dp_stats`
-payloads contain the accepted asymptotic trajectories only; for strict
-production tables, require zero rejects. A nonzero reject fraction introduces
-an unresolved conditioning bias; the threshold bounds only the fraction of
-unresolved trajectories, not the resulting error in transport moments.
+where \(C_{12,i} = 4\epsilon_i\sigma_i^{12}\) and
+\(C_{6,i} = 4\epsilon_i\sigma_i^6\) after the selected mixing rule has been
+applied to the Lennard-Jones parameters.
 
-For relative speeds between stored bins, the runtime randomly chooses one of
-the neighboring log-speed bins. The sampled absolute momentum kick belongs to
-the selected bin speed, so production tables should be checked for convergence
-with respect to velocity-bin density as well as orientations, trials, `b_max_m`,
-and CDF sample count.
+For `--potential exp6`, the modified Buckingham potential is used:
 
-Supported runtime controls include:
+$$
+V_{\mathrm{Exp6}}(r) =
+\sum_i \epsilon_i
+\left[
+A\exp(-\beta\rho_i) - B\rho_i^{-6}
+\right],
+\qquad
+\rho_i = \frac{\lvert r - R_i \rvert}{\sigma_i}
+$$
 
-- `physics.ipm_orientation_mode`: `random` samples a new stored orientation per collision; `fixed` uses `ipm_fixed_orientation_index`.
-- `physics.ipm_vrel_log_prefix`: optional relative-speed histogram CSV output.
-- `physics.ipm_momentum_log_prefix`: optional momentum-transfer diagnostic CSV output.
+with \(A = 1.84 \times 10^5\), \(B = 2.25\), and \(\beta = 12\) in the current
+precompute tool. The `mmff_reij` parameter path supplies MMFF-style \(R^*_{ij}\)
+and \(e_{ij}\) values for this Exp-6 form.
 
-### Research / Model Development
-**Use with caution:** `HSD`, `Langevin`
-- Validate against known systems first
-- Document all assumptions
-- Compare to Friction model baseline
+Polarization can be disabled (`none`), summed from atom-centered partial-charge
+terms (`partial`), represented by one net charge at the ion center (`total`), or
+calculated from the combined electric field of explicit charges (`pairwise`).
+When partial charges are absent, `partial` and `pairwise` use a net center charge. This term is added to the chosen interaction
+potential (Lennard-Jones or modified Buckingham):
 
----
+$$
+V_{\mathrm{pol,atom}}(r) =
+\sum_i -\frac{C_{4,i}}{\lvert r - R_i \rvert^4}
+$$
 
-## For Developers
+$$
+V_{\mathrm{pol,field}}(r) =
+-\frac{1}{2}\alpha_{\mathrm{SI}}\lvert E(r) \rvert^2
+$$
 
-### Adding New Collision Models
+The sum of atom-centered terms omits cross terms between charge fields. The
+field-squared expression retains them. The damped atom-centered form replaces \(\lvert r - R_i \rvert^2\) by
+\(\lvert r - R_i \rvert^2 + a_{\mathrm{damp}}^2\) at short range. The `pairwise`
+mode reconstructs the electric field from explicit ion charges at the gas position; for anisotropic
+`N2`, the scalar polarizability can be replaced by parallel/perpendicular tensor
+components relative to the sampled gas axis.
 
-1. Implement in `DampingForce.cpp` or as stochastic handler
-2. Validate against at least 3 experimental systems
-3. Document limitations and valid parameter ranges
-4. Mark as EXPERIMENTAL until extensively validated
-5. Compare to Friction model baseline
+For diatomic `N2`, the pair interaction is evaluated at the two gas sites along
+the sampled molecular axis, while polarization and optional quadrupole terms are
+evaluated at the molecular probe position. The optional quadrupole term is
+represented by the Coulomb interaction between ion partial charges and the
+predefined off-center/center gas charges.
 
-### Validation Checklist
+Here the field-squared expression uses SI polarizability. A polarizability volume in m³ is converted using `alpha_SI = 4*pi*epsilon_0*alpha_volume`.
 
-- [ ] Mobility matches experiment (±5%)
-- [ ] Works across pressure range (100-100000 Pa), or specialized for low/high P
-- [ ] Works across temperature range (200-400 K)
-- [ ] Tested with multiple ion-gas pairs
-- [ ] Diffusion coefficient validated (if stochastic)
-- [ ] Documented failure modes
+## Execution and diagnostics
 
----
+GR-HSS and IPM use CPU collision handlers. A GPU request for GR-HSS is recorded
+as a whole-handler CPU fallback; HSS is not substituted. HSS has an optional CUDA
+handler in GPU builds. Availability of that path does not establish hardware
+parity or application accuracy; use the [GPU build guide](../rtd/installation.md#optional-gpu-build) for its scope.
+
+Deep collision diagnostics record finite-step attempts, accepted events and
+model-specific cross sections; see [Output files](../rtd/output-files.md).
+HSS records its area as both `sigma_event_m2` and `sigma_mt_m2`, consistent with
+isotropic elastic scattering. GR-HSS records its event area and leaves the
+uncomputed `sigma_mt_m2` as NaN. IPM supplies both table quantities. OU updates
+are relaxation/noise updates and must not be interpreted as binary-event counts.
+Optional `ipm_vrel_log_prefix` and `ipm_momentum_log_prefix` produce IPM CSV
+diagnostics. An observed event count alone cannot validate a transport model.
 
 ## References
 
-- Mason, E.A. & McDaniel, E.W. "Transport Properties of Ions in Gases" (1988)
-- Revercomb, H.E. & Mason, E.A. "Theory of plasma chromatography/gaseous electrophoresis" Anal. Chem. (1975)
-- Langevin, P. "Une formule fondamentale de théorie cinétique" Ann. Chim. Phys. (1905)
-
----
-
-**Last Updated:** December 2025  
-**Version:** 1.0.0
-**Maintainer:** Christoph Schaefer
+- [Schaefer, Jašík and Španěl, ICARION framework paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC13651595/) (2026). Its validation applies to the reported source and configurations.
+- Mason, E. A. and McDaniel, E. W., *Transport Properties of Ions in Gases* (1988).
+- Revercomb, H. E. and Mason, E. A., “Theory of plasma chromatography/gaseous electrophoresis”, *Analytical Chemistry* (1975).
+- See [IPM precomputation](../rtd/ipm-precomputation.md) for potential parameters and related methods.

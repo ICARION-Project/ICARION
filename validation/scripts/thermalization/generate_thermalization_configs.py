@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Generate thermalization test configs for validation suite.
 
@@ -12,10 +15,10 @@ Total: 90 configs
 Author: ICARION Validation Suite
 """
 
+import argparse
 import json
-import os
-from pathlib import Path
 import math
+from pathlib import Path
 
 
 def find_validation_dir() -> Path:
@@ -106,7 +109,7 @@ def generate_config(ion_species, collision_model, temperature_k, pressure_pa):
             "enable_space_charge": False,
             "enable_reactions": False
         },
-        "species_database": "/home/chsch95/ICARION/data/species_database_v1.json",
+        "species_database": str(VALIDATION_DIR.parent / "data/species_database_v1.json"),
         "output": {
             "folder": f"/home/chsch95/ICARION/results/v1.0.0_test/physics/thermalization",
             "trajectory_file": f"therm_{collision_model.lower()}_{ion_species.replace('+', 'p').replace(',', '').replace('-', '')}_{temperature_k}K_{pressure_pa}Pa.h5",
@@ -141,12 +144,9 @@ def generate_config(ion_species, collision_model, temperature_k, pressure_pa):
                 "environment": {
                     "pressure_Pa": pressure_pa,
                     "temperature_K": temperature_k,
-                    "gas_species": ["He"]
+                    "gas_species": "He"
                 },
-                "fields": {
-                    "electric": {"type": "none"},
-                    "magnetic": {"type": "none"}
-                }
+                "fields": {}
             }
         ]
     }
@@ -167,7 +167,7 @@ def generate_config(ion_species, collision_model, temperature_k, pressure_pa):
     
     return config
 
-def main():
+def main(argv=None):
     """Generate all thermalization test configs."""
     
     # Test parameters
@@ -177,8 +177,11 @@ def main():
     collision_models = ["HSS", "EHSS"]
     
     # Output directory
-    output_dir = CONFIG_ROOT / "physics" / "thermalization"
-    output_dir.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+    output_dir = args.output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=False)
     
     # Generate configs
     total_configs = 0
@@ -189,6 +192,7 @@ def main():
                 for model in collision_models:
                     # Generate config
                     config = generate_config(ion, model, temp, pressure)
+                    config["output"]["folder"] = str(output_dir / "results")
                     
                     # Generate filename
                     ion_clean = ion.replace('+', 'p').replace(',', '').replace('-', '')

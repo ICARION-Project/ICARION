@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Histogramme für Eliminationszeiten (radial/axial) aus ICARION HDF5-Trajektorien.
 Unterstützt Orbitrap (inner/outer) und generische Zylinder.
@@ -19,6 +22,7 @@ if __package__ is None or __package__ == "":
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from analysis.trajectory import recorded_death_mask, particle_is_active
 from analysis.common import (
     DomainBounds,
     ensure_nonempty_selection,
@@ -140,12 +144,14 @@ def main() -> int:
 
         death_times = _read_death_times(h5, ion_indices)
         last_positions = traj["positions"][-1, ion_indices, :]  # Shape: (n, 3)
-        total_time = float(traj["time"][-1]) if "time" in traj else float(np.nan)
+        total_time = float(h5["metadata/completion/final_time_s"][()]) if "metadata/completion/final_time_s" in h5 else float(traj["time"][-1])
+        birth_times = np.asarray(h5["ions/birth_time_s"])[ion_indices] if "ions/birth_time_s" in h5 else None
 
         geom = read_domain_bounds(h5, args.domain_index, last_positions)
         orbitrap_mode = _orbitrap_mode(args.orbitrap, geom)
 
-        reasons = classify_ions(last_positions, death_times, geom, args.tol_frac, orbitrap_mode)
+        reasons = classify_ions(last_positions, death_times, geom, args.tol_frac, orbitrap_mode,
+                                birth_times=birth_times, observation_time=total_time)
         selected_species = species_for_indices(species_ids, ion_indices)
         plot_histograms(
             reasons,
@@ -212,6 +218,8 @@ def classify_ions(
     geom: DomainBounds,
     tol_frac: float,
     orbitrap_mode: bool,
+    birth_times: np.ndarray | None = None,
+    observation_time: float | None = None,
 ) -> np.ndarray:
     r = np.sqrt(positions_last[:, 0] ** 2 + positions_last[:, 1] ** 2)
     z = positions_last[:, 2]
@@ -222,8 +230,13 @@ def classify_ions(
 
     reasons = np.full(r.shape, fill_value="alive", dtype=object)
 
+    recorded = recorded_death_mask(death_times)
+    alive = ~recorded if observation_time is None else particle_is_active(observation_time, death_times, birth_times)
     for i in range(len(r)):
-        if death_times[i] <= 0.0:
+        if observation_time is not None and birth_times is not None and birth_times[i] > observation_time:
+            reasons[i] = "unborn"
+            continue
+        if alive[i]:
             reasons[i] = "alive"
             continue
 
@@ -265,7 +278,7 @@ def plot_histograms(
 
     # Count plot (including alive).
     ax_counts = axes[0]
-    order = ["alive"]
+    order = ["alive", "unborn"]
     order += ["inner", "outer"] if orbitrap_mode else ["radial"]
     order += ["axial_low", "axial_high", "other"]
     counts = {key: int(np.sum(reasons == key)) for key in order}
@@ -276,7 +289,7 @@ def plot_histograms(
 
     # Time histogram (only death_time >= 0).
     ax_hist = axes[1]
-    mask_alive = death_times <= 0.0
+    mask_alive = ~recorded_death_mask(death_times)
     t_elim = death_times[~mask_alive]
     reasons_elim = reasons[~mask_alive]
 
@@ -347,14 +360,14 @@ def plot_per_species(
         idx = species == sp
         sp_reasons = reasons[idx]
         sp_dt = death_times[idx]
-        mask_alive = sp_dt <= 0.0
+        mask_alive = ~recorded_death_mask(sp_dt)
         sp_elim = sp_dt[~mask_alive]
         sp_reasons_elim = sp_reasons[~mask_alive]
 
         # Counts per category
         ax_counts = axes[row, 0]
-        counts = [int(np.sum(sp_reasons == cat)) for cat in (["alive"] + categories)]
-        labels = ["alive"] + categories
+        counts = [int(np.sum(sp_reasons == cat)) for cat in (["alive", "unborn"] + categories)]
+        labels = ["alive", "unborn"] + categories
         ax_counts.bar(range(len(labels)), counts, color=[colors.get(cat, "gray") for cat in labels], alpha=0.85)
         ax_counts.set_xticks(range(len(labels)), labels, rotation=30, ha="right")
         ax_counts.set_ylabel("Count")

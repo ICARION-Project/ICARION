@@ -1,0 +1,7 @@
+// ICARION: Ion Collision And Reaction IntegratiON
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Christoph Schaefer
+// Generated at configure time. Scoped native field source identity, not an executable signature.
+#pragma once
+#define ICARION_NATIVE_SOURCE_COMMIT "@ICARION_NATIVE_FULL_COMMIT@"
+#define ICARION_NATIVE_FEM_SOURCE_SHA256 "@ICARION_NATIVE_SOURCE_DIGEST@"

@@ -1,0 +1,64 @@
+{
+  "fieldsolver": {
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "inline",
+      "type": "rotational_symmetric",
+      "domain": {
+        "r_min_m": 0.0,
+        "r_max_m": 0.005,
+        "z_min_m": 0.0,
+        "z_max_m": 0.04
+      },
+      "electrodes": [
+        {"id": "lens_0", "region": {"surface": "r_max", "z_min_m": 0.000, "z_max_m": 0.008}},
+        {"id": "gap_0", "region": {"surface": "r_max", "z_min_m": 0.008, "z_max_m": 0.010}},
+        {"id": "lens_1", "region": {"surface": "r_max", "z_min_m": 0.010, "z_max_m": 0.018}},
+        {"id": "gap_1", "region": {"surface": "r_max", "z_min_m": 0.018, "z_max_m": 0.020}},
+        {"id": "lens_2", "region": {"surface": "r_max", "z_min_m": 0.020, "z_max_m": 0.028}},
+        {"id": "gap_2", "region": {"surface": "r_max", "z_min_m": 0.028, "z_max_m": 0.030}},
+        {"id": "lens_3", "region": {"surface": "r_max", "z_min_m": 0.030, "z_max_m": 0.040}}
+      ]
+    },
+    "boundaries": [
+      {"target": "z_min", "type": "dirichlet", "potential_V": 120.0},
+      {"target": "z_max", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "lens_0", "type": "dirichlet", "potential_V": 120.0},
+      {"target": "gap_0", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "lens_1", "type": "dirichlet", "potential_V": 80.0},
+      {"target": "gap_1", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "lens_2", "type": "dirichlet", "potential_V": 40.0},
+      {"target": "gap_2", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "lens_3", "type": "dirichlet", "potential_V": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/rotational_lens_stack_fd.h5",
+        "grid": {
+          "x_min_m": -0.004,
+          "x_max_m": 0.004,
+          "nx": 31,
+          "y_min_m": -0.004,
+          "y_max_m": 0.004,
+          "ny": 31,
+          "z_min_m": 0.0,
+          "z_max_m": 0.04,
+          "nz": 101
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "tmp/fieldsolver_examples/rotational_lens_stack_fd_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-6,
+      "max_iterations": 20000,
+      "relaxation": 1.7,
+      "grid": {"r_nodes": 51, "z_nodes": 201}
+    }
+  }
+}

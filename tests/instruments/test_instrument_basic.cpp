@@ -74,6 +74,38 @@ TEST_CASE("IMS domain instantiation and field setup", "[instrument][ims][fast]")
     }
 }
 
+TEST_CASE("TWIMS domain instantiation and field-array setup", "[instrument][twims][fast]") {
+    auto dom = make_minimal_domain(config::Instrument::TWIMS);
+    dom.fields.field_array_terms.push_back(config::FieldsConfig::FieldArrayTerm{
+        "twims_unit.h5",
+        config::FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS,
+        config::FieldsConfig::FieldArrayTerm::TwimsWaveformKind::Sinusoidal,
+        1.0,
+        0.0,
+        0.0,
+        25.0,
+        5.0,
+        30000.0,
+        0.01,
+        0.0,
+        0.0,
+        0.25
+    });
+
+    SECTION("Instrument enum is distinct from conventional IMS") {
+        REQUIRE(dom.instrument == config::Instrument::TWIMS);
+        REQUIRE(dom.instrument != config::Instrument::IMS);
+    }
+
+    SECTION("TWIMS field-array term is configured") {
+        REQUIRE(dom.fields.field_array_terms.size() == 1);
+        const auto& term = dom.fields.field_array_terms.front();
+        REQUIRE(term.kind == config::FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS);
+        REQUIRE(term.twims_wavelength_m > 0.0);
+        REQUIRE(term.twims_frequency_Hz > 0.0);
+    }
+}
+
 TEST_CASE("Orbitrap domain instantiation and k-factor", "[instrument][orbitrap][fast]") {
     auto dom = make_minimal_domain(config::Instrument::Orbitrap);
     
@@ -233,6 +265,7 @@ TEST_CASE("FTICR domain instantiation and B-field", "[instrument][fticr][fast]")
 TEST_CASE("All instruments have valid collision-free environments", "[instrument][environment][fast]") {
     const std::vector<config::Instrument> instruments = {
         config::Instrument::IMS,
+        config::Instrument::TWIMS,
         config::Instrument::Orbitrap,
         config::Instrument::LQIT,
         config::Instrument::QuadrupoleRF,

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Summarize species population kinetics from trajectory species IDs."""
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ if __package__ is None or __package__ == "":
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from analysis.trajectory import decode_hdf5_string, open_trajectory
+from analysis.trajectory import open_trajectory, read_species_history
 
 
 def parse_args() -> argparse.Namespace:
@@ -31,10 +34,9 @@ def main() -> int:
     with open_trajectory(args.traj) as h5:
         traj = h5["trajectory"]
         time = np.asarray(traj["time"], dtype=float)
-        species_ds = traj["species_ids"]
-        if species_ds.ndim < 2:
-            raise ValueError("reaction_kinetics requires time-resolved /trajectory/species_ids with shape (time, ion)")
-        species = np.asarray([[decode_hdf5_string(v) for v in row] for row in species_ds[:]])
+        species = read_species_history(traj)
+        if species.ndim != 2:
+            raise ValueError("reaction_kinetics requires a time-resolved species history with shape (time, ion)")
 
     labels = sorted(set(species.reshape(-1).tolist()))
     counts = {label: np.count_nonzero(species == label, axis=1) for label in labels}

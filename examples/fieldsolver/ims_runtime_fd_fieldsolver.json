@@ -1,0 +1,196 @@
+{
+  "fieldsolver": {
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "inline",
+      "type": "rotational_symmetric",
+      "domain": {
+        "r_min_m": 0.0,
+        "r_max_m": 0.01,
+        "z_min_m": 0.0,
+        "z_max_m": 0.05
+      },
+      "embedded_electrodes": [
+        {
+          "id": "ring_00",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.002,
+          "z_max_m": 0.0055
+        },
+        {
+          "id": "ring_01",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.0065,
+          "z_max_m": 0.01
+        },
+        {
+          "id": "ring_02",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.011,
+          "z_max_m": 0.0145
+        },
+        {
+          "id": "ring_03",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.0155,
+          "z_max_m": 0.019
+        },
+        {
+          "id": "ring_04",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.02,
+          "z_max_m": 0.0235
+        },
+        {
+          "id": "ring_05",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.0245,
+          "z_max_m": 0.028
+        },
+        {
+          "id": "ring_06",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.029,
+          "z_max_m": 0.0325
+        },
+        {
+          "id": "ring_07",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.0335,
+          "z_max_m": 0.037
+        },
+        {
+          "id": "ring_08",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.038,
+          "z_max_m": 0.0415
+        },
+        {
+          "id": "ring_09",
+          "type": "ring",
+          "r_min_m": 0.0084,
+          "r_max_m": 0.0094,
+          "z_min_m": 0.0425,
+          "z_max_m": 0.046
+        }
+      ]
+    },
+    "boundaries": [
+      {
+        "target": "z_min",
+        "type": "dirichlet",
+        "potential_V": 20.0
+      },
+      {
+        "target": "z_max",
+        "type": "dirichlet",
+        "potential_V": 0.0
+      },
+      {
+        "target": "r_max",
+        "type": "neumann",
+        "normal_dphi_dn_V_per_m": 0.0
+      },
+      {
+        "target": "ring_00",
+        "type": "dirichlet",
+        "potential_V": 20.0
+      },
+      {
+        "target": "ring_01",
+        "type": "dirichlet",
+        "potential_V": 17.8
+      },
+      {
+        "target": "ring_02",
+        "type": "dirichlet",
+        "potential_V": 15.6
+      },
+      {
+        "target": "ring_03",
+        "type": "dirichlet",
+        "potential_V": 13.3
+      },
+      {
+        "target": "ring_04",
+        "type": "dirichlet",
+        "potential_V": 11.1
+      },
+      {
+        "target": "ring_05",
+        "type": "dirichlet",
+        "potential_V": 8.9
+      },
+      {
+        "target": "ring_06",
+        "type": "dirichlet",
+        "potential_V": 6.7
+      },
+      {
+        "target": "ring_07",
+        "type": "dirichlet",
+        "potential_V": 4.4
+      },
+      {
+        "target": "ring_08",
+        "type": "dirichlet",
+        "potential_V": 2.2
+      },
+      {
+        "target": "ring_09",
+        "type": "dirichlet",
+        "potential_V": 0.0
+      }
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_runtime/ims_runtime_fd.h5",
+        "grid": {
+          "x_min_m": -0.01,
+          "x_max_m": 0.01,
+          "nx": 41,
+          "y_min_m": -0.01,
+          "y_max_m": 0.01,
+          "ny": 41,
+          "z_min_m": 0.0,
+          "z_max_m": 0.05,
+          "nz": 101
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "tmp/fieldsolver_runtime/ims_runtime_fd_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-07,
+      "max_iterations": 20000,
+      "relaxation": 1.7,
+      "grid": {
+        "r_nodes": 61,
+        "z_nodes": 161
+      }
+    }
+  }
+}

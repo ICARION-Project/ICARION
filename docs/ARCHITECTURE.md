@@ -1,272 +1,286 @@
-# ICARION Architecture Overview
+# ICARION architecture
 
-**Version:** 1.0.0
-**Purpose:** High-level system design and architectural decisions for ICARION ion trajectory simulation framework
+ICARION calculates ion trajectories from configured fields, gas environments,
+collision models and reaction data. Host code uses C++20. Python tools prepare
+some inputs and analyze HDF5 output. Components are selected by compiled factories
+and setup code; there is no general runtime plugin loader. This page describes
+implementation boundaries. The [introductory architecture page](../rtd/architecture.md)
+explains the scientific workflow.
 
-## Table of Contents
+## Execution and dependencies
 
-1. [System Overview](#system-overview)
-2. [Module Structure](#module-structure) 
-3. [Core Architecture](#core-architecture)
-4. [Design Patterns](#design-patterns)
-5. [Performance Architecture](#performance-architecture)
-6. [Testing Strategy](#testing-strategy)
-7. [Implementation Details](#implementation-details)
+The normal CPU trajectory path is:
 
-## System Overview
-
-ICARION is a modular C++17 framework for ion trajectory simulation in mass spectrometry, ion mobility, and related devices. The architecture follows a **plugin-based design** with clear separation of concerns:
-
-- **Core**: Physics simulation engine (forces, integration, collisions)
-- **Config**: JSON-based configuration system with schema validation
-- **I/O**: HDF5-based input/output with structured data formats
-- **GPU**: Optional CUDA acceleration with automatic CPU fallback
-- **Tools**: CLI interface, configuration helpers, validation tools
-- **Data Layouts**: SoA-first `IonEnsemble` (legacy AoS callers convert once at entry)
-- **Parity Coverage**: CPU/GPU parity tests; SoA parity retained for regression safety
-
-### Key Architectural Principles
-
-1. **Modularity**: Components are loosely coupled via interfaces
-2. **Extensibility**: New forces, collision models, integrators via plugin pattern
-3. **Performance**: CPU/GPU hybrid with smart threshold dispatch
-4. **Reliability**: Comprehensive test coverage, validation suite, schema validation, error handling
-5. **Usability**: Intuitive JSON configuration, extensive documentation
-
-## Core Concepts (v1.0.0)
-
-- **SimulationEngine as conductor:** Owns the timestep loop and delegates; physics behavior comes from injected strategies (integrator, collisions, reactions, forces).
-- **Strategy everywhere:** Integrators, collision/reaction handlers, and field providers are interchangeable strategies chosen by factories from the JSON config (RK4/RK45/Boris; HSS/GR-HSS/Langevin; CPU/GPU variants).
-- **ForceRegistry as composite:** Active forces are registered once and executed as a composite over the SoA ensemble each step. Adding a new force = implement interface + register; the engine loop stays unchanged.
-- **SSOT config:** JSON + schema is the single source of truth for runtime inputs; defaults live in config structs and are overridden by JSON/CLI.
-- **Domain-centric:** Each domain owns geometry/environment/field model; DomainManager resolves per-ion domain state and hands the correct strategies to the engine.
-- **CPU/GPU split with transparent fallback:** CPU paths are canonical; GPU helpers wrap the same strategies and take over only when enabled/thresholded, otherwise falling back without diverging user logic.
-
-## Module Structure
-```
-src/
-├── core/
-│   ├── config/        # FullConfig types, loader, overrides, schema hooks
-│   ├── integrator/    # SimulationEngine, DomainManager, OutputManager, strategies/
-│   ├── physics/       # Forces, collisions, reactions, contexts
-│   ├── gpu/           # GPUContext, helpers, CUDA kernels (conditional)
-│   ├── types/         # IonState, IonEnsemble (SoA), Vec3, collision types
-│   ├── log/           # Logger wrappers and sinks
-│   ├── io/            # Output helpers (HDF5, writers)
-│   ├── param/         # Legacy/bridge parameter helpers
-│   └── utils/         # Math, safety guards, profiling hooks used by core
-├── fieldsolver/       # Field computation (prototype/future)
-├── main/              # CLI entrypoint and setup wiring
-├── optimizer/         # Parameter optimization (future-facing)
-└── utils/             # Shared utilities (logging, math, profiling, CLI, common helpers)
-
-tests/                 # Unit/integration/physics/gpu suites
-validation/            # Reproducible validation configs, scripts, reports
-schema/                # JSON Schemas for configs
-tools/                 # Developer tools and scripts
+```text
+JSON + CLI overrides + species/reaction databases
+    -> ConfigLoader -> FullConfig -> main validation and effective snapshot
+    -> ion generation -> IonEnsemble + PhysicsSetup
+    -> SimulationEngine
+         DomainManager / per-domain ForceRegistry / integration strategy
+         collision handler / reaction handler
+    -> OutputManager -> HDF5 writer
+    -> analysis tools
 ```
 
-### Core Dependencies
+Optional field preparation has a separate path:
 
-- **Required**: C++17, CMake 3.16+, HDF5, jsoncpp, OpenSSL, Threads, BLAS
-- **Optional**: CUDA 11.0+ (GPU acceleration), OpenMP 4.5+ (threading)
-- **External (fetched if missing)**: cxxopts (CLI), spdlog (logging)
-- **Header-only**: nlohmann/json (CLI snapshot + fieldsolver helpers)
-
-## Core Architecture
-
-### Simulation Engine
-
-`SimulationEngine` is the central orchestrator. The engine runs on the SoA `IonEnsemble`; any legacy AoS callers are converted once at the boundary before entering the timestep loop.
-
-**Separation of concerns via strategies/factories:** SimulationEngine orchestrates, but domain logic is delegated to pluggable components:
-- Geometry/fields: `IDomainGeometry` + `IFieldModel` (wired by DomainManager)
-- Forces: `IForce` implementations aggregated by `ForceRegistry`
-- Collisions: `ICollisionHandler` selected by factory
-- Reactions: `IReactionHandler` selected by factory (CPU stochastic handler or GPU wrapper, depending on config)
-- Integrators: `IIntegrationStrategy` selected by factory
-Swapping a strategy/factory changes behavior without touching the loop.
-
-1. Initialize `DomainManager` and `OutputManager`, log metadata (AoS init uses a temporary conversion in the SoA path).
-2. GPU-capable strategies/handlers are constructed during setup when `simulation.enable_gpu` is true; boundary helpers remain unused by the main loop.
-3. Per-timestep loop:
-   - Apply ion birth timing (SoA birth flags).
-   - Per-ion processing (OpenMP-capable): domain lookup, domain property updates, collisions (if handler), reactions (if enabled), integrator step, boundary checks/domain transitions, time update, safety checks.
-   - Output write every `write_interval` steps.
-4. Finalize output and optional numerical safety report; GPU stats if used.
-
-**Note:** GPU boundary checks have helpers but are not wired into the main loop yet; space charge uses `SpaceChargeGPUModel` when enabled and available.
-
-**Key Files:**
-- `src/core/integrator/SimulationEngine.{h,cpp}` - Main simulation loop
-- `src/core/integrator/DomainManager.{h,cpp}` - Multi-domain coordination via geometry/field strategies
-
-### Force System
-
-**Architecture Pattern:** Registry + Strategy (SoA-only)
-
-Forces implement `IForce` and register with `ForceRegistry`. There is a single SoA interface (`compute(const IonEnsemble&, size_t, t, ForceContext)`). AoS hooks were removed from the hot path; tests wrap single ions into a scratch SoA when needed.
-
-**Built-in Forces:**
-- `ElectricFieldForce` - E-field via `IFieldModel` (analytical or grid-backed); SSOT: PhysicsSetup injects `FieldProviderModel` when grid data exist, otherwise `AnalyticalFieldModel` fallback
-- `MagneticFieldForce` - B-field (Boris integrator compatible)
-- `SpaceCharge models` - `ForceRegistry` feeds `ISpaceChargeModel` implementations (Direct/Grid/GPU) produced by `SpaceChargeModelFactory`
-- `DampingForce` - Drag depending on chosen deterministic collision model
-
-**Space-Charge Pipeline**
-- `ISpaceChargeModel` – interface implemented by:
-  - `SpaceChargeDirectModel` (per-domain, O(N²))
-  - `SpaceChargeGridModel` (geometry-aware Poisson solver)
-  - `SpaceChargeGPUModel` (experimental GPU P³M; selected via `physics.space_charge_model=gpu` or requested by `enable_space_charge_gpu` in auto mode)
-- `SpaceChargeModelFactory` selects the model per-domain from `physics.space_charge_model`: `auto` chooses Direct for small N and Grid for larger N, optionally trying GPU P³M when requested and available. `direct` and `grid` force the CPU implementations. `ForceRegistry` injects the Coulomb field into the SoA loop without AoS fallbacks.
-
-**Key Files:**
-- `src/core/physics/forces/ForceRegistry.{h,cpp}` - Force management
-- `src/core/physics/forces/*Force.{h,cpp}` - Force implementations
-
-### Integrator System
-
-**Architecture Pattern:** Strategy + Factory
-
-Integration strategies implement `IIntegrationStrategy::step(...)` on the SoA container and may optionally expose a `step_batch(...)` hook. GPU-enabled strategies wrap the CPU implementation and dispatch batches when the entire ion set for a timestep satisfies domain/E-field constraints.
-
-**Available Strategies:**
-- `RK4Strategy` – 4th order Runge-Kutta (fixed step)
-- `RK45Strategy` - Dormand-Prince (adaptive, per-ion dt/state; OpenMP disabled for adaptive RK45 in SimulationEngine)
-- `BorisStrategy` – Boris pusher
-- `GPUIntegrationStrategy` – wrapper that delegates to RK4/RK45/Boris and hands off batches to the CUDA helper when possible (auto CPU fallback)
-
-**Parallelism note:** RK45 maintains per-ion adaptive state; SimulationEngine disables OpenMP for adaptive RK45. Batch paths (CPU/GPU) are only used when all active ions share the same `dt`.
-
-**Key Files:**
-- `src/core/integrator/strategies/IntegrationStrategyFactory.h`
-- `src/core/integrator/strategies/GPUIntegrationStrategy.{h,cpp}`
-- `src/core/integrator/strategies/*Strategy.{h,cpp}` (CPU implementations)
-
-### GPU Acceleration
-
-**Architecture Pattern:** Hybrid CPU/GPU with automatic dispatch
-
-GPU acceleration uses threshold-based dispatch (default integration/collisions: 5000 ions). Batch GPU integration requires uniform `dt`, a single active domain, and a supported force mix (no space charge, magnetic, or damping unless explicitly enabled in the GPU strategy; GPU damping is not wired from config yet). It expects a grid-backed E-field; non-grid or snapshot-based providers yield zero-field GPU integration, so avoid GPU dispatch in those cases. Collisions/reactions use batch hooks only when `dt` is uniform (per-domain for collisions, global for reactions) and fall back on failure or low counts.
-
-**GPU Features (current state):**
-- Integration: `GPUIntegrationStrategy` uses `GPUIntegrationHelper` to run RK4/RK45/Boris batches when one domain + `ElectricFieldForce` is active and no unsupported forces are present; `GridFieldProvider` + `FieldArray` is required for non-zero fields (non-grid or snapshot providers yield zero-field integration)
-- Collisions: `GPUCollisionHandler` provides the HSS batch path. Strict multi-site GR-HSS uses its reference CPU handler in v1.1.3; a GPU request produces a recorded whole-handler CPU fallback rather than substituting HSS physics. Multi-gas mixtures are supported (up to 8 components per domain; additional entries are truncated with a warning)
-- Reactions: `GPUReactionHandler` wraps the stochastic CPU handler and invokes `GPUReactionBackend` batches when enabled and `dt` is uniform across active ions; otherwise it falls back to CPU
-- Space charge: P³M helper exposed through `SpaceChargeGPUModel`; enabled when `physics.enable_space_charge_gpu=true` and `ICARION_USE_GPU` is defined (falls back to Grid/Direct otherwise)
-- Boundary checks: Helper exists for absorption/cylindrical only, not wired into the loop
-- Automatic CPU fallback on errors or below-threshold counts
-
-- **Key Files:**
-  - `src/core/integrator/strategies/GPUIntegrationStrategy.{h,cpp}` - Integration wrapper
-  - `src/core/gpu/core/GPUIntegrationHelper.{h,cpp}` - CUDA kernels/dispatch
-  - `src/core/gpu/core/GPUContext.{h,cpp}` - CUDA context management
-  - `src/core/gpu/collisions/GPUCollisionHelper.{h,cpp}`
-  - `src/core/gpu/spacecharge/GPUSpaceChargeP3M.{h,cpp}`
-  - `src/core/gpu/*.cu`
-
-### Configuration System
-
-**Architecture Pattern:** Schema-driven JSON with validation
-
-All configurations use JSON Schema for validation:
-
-```bash
-# Validate any config (from repo root)
-python3 schema/validator.py my_config.json
+```text
+geometry recipe -> Python Geometry Builder + Gmsh -> mesh
+FieldSolver JSON + geometry/mesh
+    -> public config loader/bridge -> prepared problem -> selected backend
+    -> Cartesian FieldArray, rotational RZ artifact or native tetrahedral artifact
+    -> trajectory field provider
 ```
 
-**Schema Files:**
-- `schema/icarion-config.schema.json` - Master schema
-- `schema/simulation.schema.json` - Simulation parameters
-- `schema/physics.schema.json` - Physics models
-- `schema/domain.schema.json` - Geometry and fields
+A solve can run through the standalone `fieldsolver` executable or through
+configured preprocessing in `icarion_main`. Preprocessing calls the shared C++
+FieldSolver runner in process; geometry construction launches the Python tool
+through the shared process utility. A trajectory with existing fields does
+not require a new solve. Geometry construction, solving, runtime sampling and
+analysis remain separate operations.
 
-Find all allowed schemas in the schema/ folder!
+## Module map
 
-**Key Files:**
-- `src/core/config/loader/ConfigLoader.{h,cpp}` - JSON loading
-- `src/core/config/types/*Config.h` - Configuration structures
+| Location | Responsibility and principal interfaces |
+| --- | --- |
+| `src/main/` | CLI orchestration; `setup/PhysicsSetup` builds physical modules; `setup/FieldSolverPreprocessor` prepares optional child-process jobs. |
+| `src/core/config/` | Typed configuration, loaders, enum conversion, validation, waveforms and model configuration. |
+| `src/core/types/` | `IonEnsemble`, `IonState`, particle views, vectors and grid storage. |
+| `src/core/integrator/` | Engine scheduling, domains, lifecycle and output coordination; numerical strategies and boundary actions. |
+| `src/core/physics/` | Forces, collisions, reactions, field sampling and space-charge models. |
+| `src/core/io/` | HDF5 trajectories, field input, annotations and serialized metadata. |
+| `src/fieldsolver/` | Public/prepared field problems, solver backends, geometry contracts, providers and artifact I/O. Some providers are used by the trajectory runtime. |
+| `src/core/gpu/` | Conditional CUDA helpers and kernels. Their presence does not establish support for all CPU configurations. |
+| `src/core/utils/`, `src/utils/` | Shared numerical, RNG, process, CLI and support code. |
+| `analysis/` | Installed Python trajectory readers, selection, plots and derived observables. |
+| `validation/`, `tests/` | Scientific comparisons and CMake/CTest or Python regression checks. They have different purposes and discovery rules. |
+| `tools/`, `schema/`, `data/` | Standalone tools, JSON schemas/validator and physical databases. |
 
-## Design Patterns
+## Configuration and state ownership
 
-### Plugin Architecture
+`ConfigLoader::load` parses JSON and applies database-selection overrides before
+loading dependent species and reaction data. Section loaders construct typed
+configuration. `FullConfig::finalize_all` computes derived settings;
+`SimulationConfig::compute_derived` validates its inputs before constructing the
+output schedule. `FullConfig::load_databases` resolves explicit paths or searches
+for the documented fallback databases. Reaction loading can depend on the selected
+species database. Explicit paths are preferable for reproducible and installed use.
 
-**Forces, Collisions, Integrators** use plugin pattern for extensibility:
+`ConfigOverride` owns the supported generic override dispatch and updates both
+typed settings and the effective JSON snapshot. The normal main path also applies
+CLI output, seed and reaction switches, finalizes as needed and checks the combined
+validation result before simulation. JSON Schema checking is a separate Python
+operation; the runtime loader is not a universal JSON Schema validator. Defaults,
+loader rules, schemas and runtime checks must agree when a setting changes.
+See [configuration](CONFIG_GUIDE.md) and [CLI usage](CLI_USAGE.md).
 
-1. **Define Interface** (`IForce`, `ICollisionHandler`, etc.)
-2. **Implement Plugin** (inherit from interface)
-3. **Register with Factory** (explicit registration in factory switch/registry)
-4. **Configure via JSON** (string-based selection)
+The main function retains its loaded configuration while setup modules are in use.
+`SimulationEngine` stores a copy of `FullConfig` and rebinds each force registry's
+domain pointer to that copy. This does not rebind every borrowed configuration
+pointer in every model. `PhysicsSetup` retains loaded arrays and field models in
+static vectors of `unique_ptr`; providers can borrow these arrays and registries
+can borrow field models. `DomainManager` owns geometry, boundary actions and its
+fallback field models. Keep referenced configuration and arrays alive through all
+calls. The setup path does not promise concurrent construction of independent
+simulations in one process.
 
-### RAII and Smart Pointers
+`IonEnsemble` owns structure-of-arrays particle storage: positions, velocities,
+physical properties, flags, clocks, species indices and the species pool. Its
+collision and reaction views refer to this storage. `IonState` remains useful for
+initialization, compatibility and selected scratch evaluations; the timestep loop
+does not operate on a vector of `IonState` objects. A force-stage snapshot or
+scratch ensemble is temporary numerical state, not an accepted trajectory state.
 
-- **Memory Management**: Automatic cleanup via RAII
-- **GPU Memory**: CUDA memory wrapped in RAII classes
-- **File I/O**: HDF5 files auto-close via destructors
+## Fields and forces
 
-### Single Source of Truth (SSOT)
+`IFieldModel` exposes electric fields in global coordinates, with optional magnetic,
+trajectory, time-interval and conductor-geometry hooks. `AnalyticalFieldModel` and
+`TIMSAxialFieldModel` implement selected instrument approximations. The domain loader converts `EN_Td` into an axial value or scaled waveform using
+the gas density and length. The analytical model evaluates that axial setting at
+runtime. Waveform `EN_Td` with time-dependent pressure requires explicit `axial_V`;
+explicit axial voltage takes precedence. Analytical RF uses the configured phase
+in its cosine. Time-dependent frequency in such a cosine
+is not an accumulated phase integral. Coordinate transforms and geometry parameters
+belong to the selected model, not to a universal instrument-independent formula.
 
-- **Configuration**: JSON files are authoritative for runtime settings; defaults live in config structs
-- **Physics**: Formula implementations in single location
-- **Documentation**: Schema files define validation rules and are referenced by docs
+`FieldProviderModel` adapts `IFieldProvider` to this interface. `PhysicsSetup`
+selects a unity-scaled `GridFieldProvider` where applicable, or a
+`CompositeFieldProvider` for scaled/superposed maps and supported analytical
+overlays. `FieldArrayTermScaling` owns common term scaling. Cartesian sampling and
+its `FieldSampleStatus` are defined by `fieldArrayLoader`; stored-field trilinear
+interpolation and the supported trilinear-potential gradient have different
+numerical properties. `load_field_array` translates HDF5 input exceptions into
+`std::runtime_error` with file context. It does not turn damaged input into a
+boundary event. See [the field format](FIELD_ARRAY_FORMAT.md).
 
-## Performance Architecture
+`IForce::compute` reads an ensemble and ion index; `compute_soa` reads a
+`ForceState`. `ForceRegistry` composes contributions. Electric force uses the
+injected field model when available. Magnetic force and damping have separate
+implementations. Boris treats magnetic rotation internally, so setup omits a
+separate magnetic force for Boris. This division does not permit arbitrary force,
+field and strategy combinations without checking their contracts.
 
-### CPU Optimization
+## Integration, domains and termination
 
-- **OpenMP**: Parallel force computation for large ion counts
-- **SIMD**: Vectorized operations where applicable
-- **Memory Layout**: Structure-of-Arrays for cache efficiency
+`IIntegrationStrategy` defines per-ion stepping and optional batch hooks. The
+factory selects RK4, Dormand–Prince RK45 or Boris. RK45 has adaptive state and the
+engine disables its OpenMP execution. Batch dispatch requires a compatible common
+step across the participating ions. Coupled space charge uses synchronized RK
+stages with field refresh; an unsupported stale-field fallback is rejected.
 
-### GPU Optimization
+`SimulationEngine::process_timestep` updates dynamic environments and particle
+caches, clips steps to the simulation horizon, prepares births/domain assignments,
+updates space charge, and integrates. It then applies collisions and reactions
+using the elapsed steps, finalizes particle lifecycle and advances engine time.
+Sharp domain changes can leave collisions/reactions using the pre-step environment;
+timestep convergence is needed. Recognized discontinuous field waveforms have a
+restricted scheduling path: one CPU RK4 domain, zero birth times, no space charge
+and no reactions. See [waveform integration](../rtd/waveform-time-integration.md).
 
-- **Threshold Dispatch**: Automatic CPU/GPU selection based on problem size
-- **Coalesced Memory**: GPU memory access patterns optimized
-- **Texture Memory**: Field array interpolation via texture cache
+`DomainManager` resolves containment, transitions and boundary intersections.
+Lifecycle code commits flags, clocks and termination state. Production validation
+rejects specular, diffuse and thermal reflection, although standalone reflection
+actions exist. Their presence is not a supported production trajectory mode.
 
-### I/O Optimization
+### Numerical Cartesian field absorption
 
-- **HDF5 Compression**: Automatic compression for trajectory data
-- **Chunked Writing**: Efficient large dataset handling
+The Cartesian provider reports `OutsideGrid` for positions outside grid bounds and
+`InvalidMask` for an unusable interpolation stencil. Only these statuses are
+eligible for `FieldSampleAbsorption`, through `is_absorbable_field_status`.
+Invalid coordinates, non-finite field data and unrelated numerical failures remain
+errors. The default policy is `error`; `zero` permits zero field only for
+`OutsideGrid`.
 
-## Testing Strategy
+The `absorb` policy is restricted to one non-TWIMS absorbing CPU RK4 domain without
+space charge or reactions, and excludes native FEM/RZ providers. It uses per-ion
+integration instead of the RK4 batch shortcut. RK4 checks the weighted endpoint
+through the same field model before committing position or velocity; intermediate
+stages use that model as well. This adds an endpoint field evaluation to each
+completed absorbing step and can cost more than the batch path. Existing `error`
+and `zero` paths do not acquire this endpoint evaluation.
 
-### Test Organization
-```
-tests/
-├── unit/           # Isolated component tests (forces, integrators, registries)
-├── integration/    # Multi-component workflows (main.cpp path, config, I/O)
-├── integrator/     # SimulationEngine-focused cases
-├── physics/        # Physics accuracy/edge cases
-├── collision/      # Collision-model tests
-├── gpu/            # GPU/CPU parity and performance probes
-├── instruments/    # Instrument-specific behaviors
-├── io/, utils/, helpers/  # I/O, shared helpers, fixtures
-└── config/         # Config parsing/override/schema tests
-```
+The engine catches only the typed absorption event. A position already outside
+field support at step start is an error. A numerical crossing retains the last
+accepted position and velocity, records death at step-start time and deactivates
+the ion. There is no exact crossing localization or physical conductor-contact
+accuracy claim; termination depends on timestep and field representation.
+`NumericalFieldBoundaryCode` in `IonEnsemble.h` owns the serialized status values:
+0 means no numerical field-boundary termination, 1 means outside grid, and 2 means
+masked stencil. See [boundary conditions](../rtd/boundary-conditions.md) and
+[HDF5 output](HDF5_OUTPUT_STRUCTURE.md).
 
-Validation suite (scientific reproducibility) lives in `validation/`:
-- `configs/`, `scripts/`, `results/`, `figures/`, `logs/`, plus reports like `VALIDATION_REPORT_v1.0.0.md`.
+### Native tetrahedral fields and physical contact
 
-### Validation Levels
+Full builds can evaluate native P1/P2 potential and its gradient on affine
+tetrahedra without Cartesian resampling. The native artifact reader validates the
+format, mesh and geometry contract. Native physical contact uses the supplied
+conductor geometry and event-aware cylinder step, separately from Cartesian
+numerical absorption. Its production scope is one absorbing CPU RK4 domain,
+without space charge or reactions, in global coordinates. Supported term scaling
+and geometry restrictions are specified in [the native artifact reference](NATIVE_FEM_ARTIFACT.md).
 
-1. **Unit Tests**: Individual functions and classes
-2. **Integration Tests**: Module interactions
-3. **Physics Tests**: Scientific accuracy (energy conservation, etc.)
-4. **Parity Tests**: CPU/GPU result matching
-5. **End-to-End Tests**: Complete simulation workflows
+The contact approach checks support along the connected segment through the mesh.
+`TetSegmentSupport` uses OpenSSL BIGNUM arithmetic for exact comparisons of the
+stored binary64 coordinates; it can span connected tetrahedra and rejects gaps.
+This computational support check does not establish exact physical geometry or
+trajectory accuracy. Native P2 potential still uses affine geometric elements.
+Mesh, geometry and timestep convergence remain scientific requirements.
 
-## Implementation Details
+## Collisions, reactions and space charge
 
-For detailed implementation specifics, see:
+`ICollisionHandler` updates an `IonCollisionData` view using a supplied environment,
+elapsed time and per-ion `PhysicsRng`. Its factory selects the implemented collision
+models; deterministic damping is a force. Geometry-resolved collisions and
+interaction-potential models have their own geometry/precomputation requirements.
+See [collision models](COLLISION_MODELS.md).
 
-- **Force Implementation**: Source files in `src/core/physics/forces/`
-- **GPU Kernels**: [GPU Architecture Guide](GPU_ARCHITECTURE.md) and `src/core/gpu/`
-- **Configuration Schema**: Schema files in `schema/` directory
-- **Testing Guide**: Test files in `tests/` directory
-- **API Reference**: [Developer Guide](DEVELOPERS_GUIDE.md)
+`IReactionHandler` updates an `IonReactionData` view using the selected databases
+and environment. The CPU stochastic handler uses atomic reaction/lookup counters
+and synchronized warning bookkeeping. Snapshots of separate counters during a run
+are not an atomic transaction; reset belongs outside concurrent handling.
+These mechanisms do not certify every handler or CUDA statistic as thread-safe or
+complete. See [reactions](../rtd/reactions.md).
 
----
+`ISpaceChargeModel` separates charge-field construction from force evaluation.
+Direct means a free-space model; grid uses homogeneous Dirichlet transport-domain
+walls. `auto` selects direct below 1000 ions and requires an explicit physical model
+at larger counts. It does not change boundary conditions silently. Grid coupling to
+FieldArray electrodes and runtime GPU space charge are rejected. The experimental
+Full-only `fem_reaction` model is a distinct P1 vacuum, fixed-Dirichlet coupling with
+verified electrode/mesh provenance and synchronized RK4/RK45 stages. It is not
+general P2 electrode response. See [space charge](../rtd/space-charge.md) for all
+restrictions and energy definitions.
 
-**Last Updated:** December 2025 (v1.0.0)
+## CPU, CUDA and reproducibility
+
+OpenMP is optional. Runtime flags control eligible loops; batch RK4, collisions and
+reactions have different parallel paths. Collision failures are collected outside
+parallel work; RK4 batch failures restore position/velocity arrays before rethrow.
+These bounded mechanisms are not a guarantee of transactional rollback for every
+operation. HDF5 output is coordinated by the engine outside those ion loops.
+
+The engine owns persistent per-ion RNG streams; `RngUtils` seeds and remaps them
+when the ensemble changes. `DomainManager` also has boundary RNG state. Reusing a
+seed alone does not establish reproducibility across changed particle ordering,
+algorithms, backend, compiler or dependencies. Record these along with effective
+inputs and executable identity.
+
+CUDA is experimental. `GPUIntegrationStrategy` wraps a CPU strategy and checks
+batch, domain, threshold, force and uploadable-grid constraints. Non-grid and
+snapshot-only fields fall back to CPU; they must not be interpreted as valid
+zero-field GPU calculations. Collision/reaction wrappers have separate dispatch
+rules. Strict GR-HSS records a whole-handler CPU fallback rather than substituting
+HSS physics. GPU reaction counts and history have documented limitations. CUDA
+compilation, a fallback and a CPU test pass do not establish numerical equivalence
+for a requested scientific calculation.
+
+## Field preparation, output and analysis
+
+FieldSolver public parsing, shared defaults, configuration bridging and
+`PreparedFieldProblem` are separate from backend discretization/solution.
+`FieldSolverRunner` selects rotational finite differences, rotational FEM or
+imported tetrahedral FEM, and dispatches requested artifact writers. The Python
+Geometry Builder uses Gmsh for the supported primitives and Boolean operations;
+it is not a general CAD importer. Exporting a Cartesian map adds sampling and
+interpolation error. Native and Cartesian artifacts have different provenance
+contracts; the generic replay tool is not a native-artifact replay guarantee.
+See [FieldSolver](../rtd/fieldsolver.md) and [P2 FEM](../rtd/fieldsolver-p2.md).
+
+`OutputManager` owns scheduling and buffering; `hdf5Writer` owns dataset and
+metadata serialization, including completion records. An existing HDF5 file does
+not prove successful completion. The complete local species pool accompanying a
+numeric trajectory/final-state group owns its index mapping. Filtered species
+metadata is not a substitute. Reaction metadata declares `reaction_summary_v1`,
+base-rate units, order and model; some legacy fields use NaN/0 when inapplicable.
+Readers must respect those meanings rather than assume all rates are two-body.
+
+`analysis/trajectory.py` owns shared species decoding and birth/death predicates.
+The validation HDF5 helper delegates to it, and installed analysis does not import
+source-only validation. Historical string histories and supported numeric/pool
+layouts are read explicitly; malformed mappings raise errors. Nonnegative death
+times are recorded deaths, including zero; activity reconstructed from clocks uses
+birth <= time < death, with negative death meaning no recorded death. Explicit
+producer completion flags/counts take precedence in final summaries. Some analysis
+observables use geometric or sampled cohorts instead of lifecycle survival; shared
+readers do not make those observables interchangeable. See [analysis](../analysis/README.md).
+
+The standalone `ccs_precompute`, `ehss_samples_precompute`,
+`ehss_offline_precompute` and `interaction_potential_precompute` targets prepare
+collision inputs. The EHSS tools are compatibility entry points. Their existence
+does not add a separate supported runtime collision model.
+
+## Architectural principles and limits
+
+Use existing typed settings, status enums, model interfaces and shared readers as
+authorities within their scope. Keep physics, numerical trial state, lifecycle
+commitment and serialization distinct. These are development principles, not a
+claim that every subsystem has one immutable global configuration or identical
+resource ownership. Compiled factories, adapters, copied derived settings and
+legacy compatibility paths coexist.
+
+A changed interface requires inspection of callers, borrowed lifetimes, validation,
+output readers, installation and relevant scientific comparisons. Preserve format
+compatibility deliberately; additive HDF5 datasets and explicit reader support do
+not guarantee every external script will accept new semantics. Build identity uses
+a deterministic epoch, but does not guarantee byte equality across toolchains.
+The [developer guide](DEVELOPERS_GUIDE.md) explains practical changes and checks.

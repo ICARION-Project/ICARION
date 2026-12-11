@@ -103,7 +103,7 @@
           },
           "scale_type": {
             "type": "string",
-            "enum": ["Constant", "DC_Axial", "DC_Quad", "DC_Radial", "RF"],
+            "enum": ["Constant", "DC_Axial", "DC_Quad", "DC_Radial", "RF", "TWIMS"],
             "description": "Scaling kind for this field term"
           },
           "constant_V": {
@@ -120,9 +120,93 @@
             "$ref": "common-types.schema.json#/$defs/phase",
             "default": 0.0,
             "description": "Additional phase offset for this RF term [rad]"
+          },
+          "twims_amplitude_V": {
+            "$ref": "common-types.schema.json#/$defs/voltage",
+            "default": 0.0,
+            "description": "TWIMS wave amplitude [V]"
+          },
+          "twims_offset_V": {
+            "$ref": "common-types.schema.json#/$defs/voltage",
+            "default": 0.0,
+            "description": "TWIMS wave DC offset [V]"
+          },
+          "twims_frequency_Hz": {
+            "$ref": "common-types.schema.json#/$defs/frequency",
+            "default": 0.0,
+            "description": "TWIMS wave frequency [Hz]"
+          },
+          "twims_wavelength_m": {
+            "$ref": "common-types.schema.json#/$defs/length",
+            "description": "TWIMS spatial wavelength [m]"
+          },
+          "twims_electrode_position_m": {
+            "$ref": "common-types.schema.json#/$defs/length",
+            "default": 0.0,
+            "description": "TWIMS electrode center position along local z [m]"
+          },
+          "twims_phase_rad": {
+            "$ref": "common-types.schema.json#/$defs/phase",
+            "default": 0.0,
+            "description": "Additional TWIMS phase offset [rad]"
+          },
+          "twims_waveform": {
+            "type": "string",
+            "enum": ["sinusoidal", "asymmetric_square"],
+            "default": "sinusoidal",
+            "description": "TWIMS waveform shape"
+          },
+          "twims_duty_cycle": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "default": 0.25,
+            "description": "High-level duty cycle for asymmetric_square TWIMS waveform"
+          },
+          "outside_grid_policy": {
+            "type": "string",
+            "enum": ["error", "zero", "absorb"],
+            "default": "error",
+            "description": "Behavior when a sample position is outside the rectangular field-array grid. 'zero' only applies to OutsideGrid, never masked or invalid data."
+          },
+          "field_evaluation_method": {
+            "type": "string",
+            "enum": ["stored_field", "trilinear_phi_gradient", "native_fem", "ring_rz"],
+            "default": "stored_field",
+            "description": "stored_field interpolates the stored components and is not generally conservative, even for P2 input. trilinear_phi_gradient derives a conservative field from the trilinear potential interpolant, but does not retain P2 accuracy automatically. Refine the output grid and validate trajectory/energy convergence for non-affine fields. Both methods reject required masked stencil nodes, including at vacuum query positions; InvalidMask does not classify conductor contact. native_fem explicitly loads a distinct native coefficient artifact and independent physical geometry; no automatic fallback is implied. ring_rz loads an aligned native FD potential with finite annular conductor geometry from the same provenance; no extrapolation or shifted TWIMS terms."
+          },
+          "potential_interpolation": {
+            "type": "string",
+            "enum": ["trilinear"],
+            "description": "Provenance for trilinear_phi_gradient runtime configurations."
+          },
+          "field_derived_from_potential": {
+            "type": "boolean",
+            "description": "Provenance flag; true exactly when field_evaluation_method is trilinear_phi_gradient or native_fem. ring_rz also derives its field from the native potential."
           }
         },
         "required": ["file"],
+        "allOf": [{
+          "if": {"properties": {"field_evaluation_method": {"const": "native_fem"}}, "required": ["field_evaluation_method"]},
+          "then": {
+            "properties": {
+              "outside_grid_policy": {"const": "error"},
+              "scale_type": {"not": {"const": "TWIMS"}},
+              "field_derived_from_potential": {"const": true}
+            },
+            "not": {"required": ["potential_interpolation"]}
+          }
+        }, {
+          "if": {"properties": {"field_evaluation_method": {"const": "ring_rz"}}, "required": ["field_evaluation_method"]},
+          "then": {
+            "properties": {
+              "outside_grid_policy": {"const": "error"},
+              "twims_electrode_position_m": {"const": 0},
+              "field_derived_from_potential": {"const": true}
+            },
+            "not": {"required": ["potential_interpolation"]}
+          }
+        }],
         "additionalProperties": false
       }
     },
@@ -216,6 +300,10 @@
       "type": "object",
       "description": "RF field parameters",
       "properties": {
+        "reference_radius_m": {
+          "type": "number", "exclusiveMinimum": 0,
+          "description": "IMS/TWIMS analytical quadrupole reference radius [m]; defaults to domain radius. Set explicitly when enlarging numerical field coverage to preserve the original RF/DC quadrupole field."
+        },
         "voltage_V": {
           "oneOf": [
             {"$ref": "common-types.schema.json#/$defs/voltage"},

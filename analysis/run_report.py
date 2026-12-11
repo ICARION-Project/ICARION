@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """Create a compact run summary for ICARION HDF5 output.
 
 This script reads one trajectory or minimal-output HDF5 file and writes a
@@ -21,7 +24,7 @@ if __package__ is None or __package__ == "":
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from analysis.trajectory import decode_hdf5_string, read_domain_environment, read_species_ids
+from analysis.trajectory import decode_hdf5_string, read_domain_environment, read_species_ids, read_species_history, particle_is_active
 
 
 def parse_args() -> argparse.Namespace:
@@ -57,7 +60,7 @@ def _domain_rows(h5: h5py.File) -> list[dict[str, object]]:
 
 def build_report(path: Path) -> dict[str, object]:
     with h5py.File(path, "r") as h5:
-        if "trajectory/time" in h5 and "trajectory/species_ids" in h5:
+        if "trajectory/time" in h5 and ("trajectory/species_ids" in h5 or "trajectory/species_id_indices" in h5):
             traj = h5["trajectory"]
             time = np.asarray(traj["time"], dtype=float)
             species = read_species_ids(traj)
@@ -70,8 +73,31 @@ def build_report(path: Path) -> dict[str, object]:
         else:
             raise KeyError(f"{path} missing '/trajectory' and '/analysis/minimal_transport'")
         unique, counts = np.unique(species, return_counts=True)
-        death_times = np.asarray(h5["ions/death_time_s"], dtype=float) if "ions/death_time_s" in h5 else None
-        active = int(np.count_nonzero((death_times <= 0.0) | ~np.isfinite(death_times))) if death_times is not None else None
+        lifecycle = h5["analysis/minimal_transport"] if output_mode == "minimal_transport" else h5.get("ions")
+        active = None
+        if lifecycle is not None:
+            if output_mode == "minimal_transport" and "active" in lifecycle and "born" in lifecycle:
+                flags = [np.asarray(lifecycle[name]) for name in ("active", "born")]
+                if any(a.shape != species.shape or a.dtype.kind not in ("b", "i", "u") or not np.all((a == 0) | (a == 1)) for a in flags):
+                    raise ValueError("Invalid final active/born flag dimensions or values")
+                active = int(np.count_nonzero(flags[0] & flags[1]))
+            elif "metadata/completion/active_ions" in h5:
+                count = np.asarray(h5["metadata/completion/active_ions"])
+                if count.ndim != 0 or count.dtype.kind not in ("i", "u") or not 0 <= int(count) <= species.size:
+                    raise ValueError("Invalid recorded final active population")
+                active = int(count)
+            elif "death_time_s" in lifecycle:
+                death = np.asarray(lifecycle["death_time_s"], dtype=float)
+                birth = np.asarray(lifecycle["birth_time_s"], dtype=float) if "birth_time_s" in lifecycle else None
+                if death.shape != species.shape or (birth is not None and birth.shape != death.shape):
+                    raise ValueError("Lifecycle ion count differs from species")
+                if "metadata/completion/final_time_s" in h5:
+                    clock = float(h5["metadata/completion/final_time_s"][()])
+                elif time.size:
+                    clock = time if output_mode == "minimal_transport" else float(time[-1])
+                else:
+                    raise ValueError("Final lifecycle summary requires an observation time")
+                active = int(np.count_nonzero(particle_is_active(clock, death, birth)))
         optional = {
             "minimal_transport": "analysis/minimal_transport" in h5,
             "deep_collision": "analysis/deep_collision" in h5,
@@ -91,15 +117,7 @@ def build_report(path: Path) -> dict[str, object]:
 
 
 def _minimal_transport_species(mt: h5py.Group) -> np.ndarray:
-    if "species_id_indices" not in mt:
-        return np.array([], dtype=str)
-    indices = np.asarray(mt["species_id_indices"], dtype=int)
-    if "species_pool" not in mt:
-        return np.array([str(i) for i in indices])
-    pool_raw = np.asarray(mt["species_pool"])
-    pool = np.array([decode_hdf5_string(v) for v in pool_raw.reshape(-1)])
-    clipped = np.clip(indices, 0, max(0, pool.size - 1))
-    return pool[clipped]
+    return read_species_history(mt)
 
 
 def print_report(report: dict[str, object]) -> None:

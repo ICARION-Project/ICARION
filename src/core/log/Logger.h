@@ -24,7 +24,7 @@ namespace log {
  * - Console + File output (configurable)
  * - JSON format option for automated analysis
  * - Low overhead when disabled (compile-time checks on LOG_TIMER/LOG_DEBUG_IF)
- * - Thread-safe
+ * - Multithreaded sinks for concurrent message emission
  * - Rotating log files (prevents disk filling)
  * 
  * Usage:
@@ -70,6 +70,7 @@ public:
      * @return Shared logger instance
      * 
      * Categories are automatically created on first access.
+     * Create categories before starting logging threads; registry creation is not synchronized.
      * All loggers share the same sinks (console + file).
      */
     static std::shared_ptr<spdlog::logger> get(const std::string& category);

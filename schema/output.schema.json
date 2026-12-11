@@ -31,6 +31,16 @@
       "description": "Enable progress printing to console"
     },
 
+    "embed_field_arrays": {
+      "type": "boolean",
+      "default": false,
+      "description": "Embed complete external FieldArray bytes in trajectory HDF5, subject to ICARION_HDF5_MAX_EMBED_BYTES. Default false retains paths, sizes, SHA256 and configuration without payloads."
+    },
+    "space_charge_energy": {
+      "type": "boolean",
+      "default": false,
+      "description": "Record kinetic, direct-pair and induced-electrode energy subtotals at trajectory samples; requires enabled fem_reaction and full trajectories. Excludes applied fields, collisions and reactions."
+    },
     "buffer_byte_cap": {
       "type": "integer",
       "minimum": 0,

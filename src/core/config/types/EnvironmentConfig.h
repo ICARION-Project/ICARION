@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <algorithm>
 #include <cctype>
+#include <limits>
 
 namespace ICARION::config {
 
@@ -36,10 +37,18 @@ struct GasMixtureComponent {
     bool participates_in_collisions = true; ///< If false, ignored for collision rates
     bool participates_in_reactions = true;  ///< If false, ignored for reaction concentrations
 
+    // A pure reservoir contributes ideal-gas partial pressure/concentration but
+    // never needs, acquires, or supplies collision gas properties.
+    bool is_reaction_reservoir() const {
+        return !participates_in_collisions && participates_in_reactions;
+    }
+
     // Derived
     double mass_kg = 0.0;
     double radius_m = 0.0;
     double density_m3 = 0.0;
+    double resolved_mole_fraction = 0.0; ///< Normalized by the environment SSOT
+    double partial_pressure_Pa = 0.0;    ///< Includes the reservoir share of total pressure
     double polarizability_m3_derived = 0.0;
 };
 
@@ -73,6 +82,16 @@ struct EnvironmentConfig {
     double gas_mass_kg = 0.0;               ///< Molecular mass [kg]
     double gas_polarizability_m3 = 0.0;     ///< Polarizability [m³]
     double gas_radius_m = 0.0;              ///< Hard-sphere radius [m]
+
+    double collision_number_density_m3() const {
+        if (gas_mixture.empty()) return particle_density_m_3;
+        double total = 0.0, active = 0.0;
+        for (const auto& component : gas_mixture) {
+            total += component.mole_fraction;
+            if (component.participates_in_collisions) active += component.mole_fraction;
+        }
+        return total > 0.0 ? (active / total) * particle_density_m_3 : 0.0;
+    }
 
     bool has_dynamic_pressure() const {
         return pressure_Pa_waveform.is_time_varying();
@@ -147,18 +166,52 @@ struct EnvironmentConfig {
      * Must be called after loading from JSON.
      * Uses constants from utils/constants.h for gas properties.
      */
+    // Only these identities have complete built-in neutral properties. Cross-section
+    // overrides alone do not define a gas mass or a collision radius.
+    static bool supports_gas(const std::string& species, bool mixture = false) {
+        return species == "He" || species == "N2" || species == "Ar" ||
+               species == "O2" || species == "CO2" || species == "Ne" ||
+               (mixture ? species == "H2O" : species == "Air" || species == "Default");
+    }
+
     void compute_derived_properties() {
-        // Total number density from ideal gas law
+        if (!supports_gas(gas_species)) {
+            throw std::invalid_argument("Unsupported gas_species: '" + gas_species + "'");
+        }
+        for (const auto& comp : gas_mixture) {
+            if (!comp.is_reaction_reservoir() && !supports_gas(comp.species, true)) {
+                throw std::invalid_argument("Unsupported gas_mixture species: '" + comp.species + "'");
+            }
+        }
+        if (!std::isfinite(pressure_Pa) || pressure_Pa <= 0.0 ||
+            !std::isfinite(temperature_K) || temperature_K <= 0.0)
+            throw std::invalid_argument("Gas pressure and temperature must be finite and positive");
+        // pressure_Pa includes all mixture components, including reservoirs.
         particle_density_m_3 = pressure_Pa / (BOLTZMANN_CONSTANT * temperature_K);
 
         // Mixture handling
         if (!gas_mixture.empty()) {
             double frac_sum = 0.0;
+            double collision_fraction_sum = 0.0;
+            bool has_reservoir = false;
+            std::unordered_map<std::string, bool> identities;
             for (const auto& comp : gas_mixture) {
+                if (comp.species.empty() || !std::isfinite(comp.mole_fraction) || comp.mole_fraction < 0.0)
+                    throw std::invalid_argument("Gas mixture requires nonempty identities and finite nonnegative fractions");
+                if (!identities.emplace(comp.species, true).second)
+                    throw std::invalid_argument("Duplicate gas mixture species: " + comp.species);
                 frac_sum += comp.mole_fraction;
+                if (comp.participates_in_collisions) collision_fraction_sum += comp.mole_fraction;
+                has_reservoir = has_reservoir || comp.is_reaction_reservoir();
             }
-            // Normalize fractions if they don't sum to 1 (avoid divide by zero)
-            double norm = (frac_sum > 0.0) ? frac_sum : 1.0;
+            if (!std::isfinite(frac_sum) || frac_sum <= 0.0)
+                throw std::invalid_argument("Gas mixture requires a positive total fraction");
+            // Reservoir concentrations are explicit total-pressure mole fractions,
+            // not arbitrary legacy mixture weights. This is a roundoff-only check.
+            if (has_reservoir && std::abs(frac_sum - 1.0) >
+                64.0 * std::numeric_limits<double>::epsilon() * gas_mixture.size())
+                throw std::invalid_argument("Mixtures with reaction reservoirs must have mole fractions summing to one");
+            const double norm = frac_sum;
 
             // Derived mixture properties
             gas_mass_kg = 0.0;
@@ -167,8 +220,16 @@ struct EnvironmentConfig {
 
             for (auto& comp : gas_mixture) {
                 double f = comp.mole_fraction / norm;
+                comp.resolved_mole_fraction = f;
+                comp.partial_pressure_Pa = f * pressure_Pa;
                 comp.density_m3 = f * particle_density_m_3;
 
+                // Only collision-active components own collision gas properties.
+                // Zero means not applicable for a reservoir, never a physical gas.
+                comp.mass_kg = comp.radius_m = comp.polarizability_m3_derived = 0.0;
+                if (!comp.participates_in_collisions) continue;
+                const double collision_weight = collision_fraction_sum > 0.0
+                    ? comp.mole_fraction / collision_fraction_sum : 0.0;
                 // Lookup gas properties from constants.h
                 if (comp.species == "N2") {
                     comp.mass_kg = MOLAR_MASS_N2_KG;
@@ -199,19 +260,23 @@ struct EnvironmentConfig {
                     comp.radius_m = RADIUS_H2O_M;
                     comp.polarizability_m3_derived = POLARIZABILITY_H2O_SI;
                 } else {
-                    // Fallback to He-like properties
-                    comp.mass_kg = MOLAR_MASS_HE_KG;
-                    comp.radius_m = RADIUS_HE_M;
-                    comp.polarizability_m3_derived = POLARIZABILITY_HE_SI;
+                    throw std::invalid_argument("Unsupported gas_mixture species: '" + comp.species + "'");
                 }
 
                 if (comp.polarizability_m3 > 0.0) {
                     comp.polarizability_m3_derived = comp.polarizability_m3;
                 }
 
-                gas_mass_kg += f * comp.mass_kg;
-                gas_radius_m += f * comp.radius_m;
-                gas_polarizability_m3 += f * comp.polarizability_m3_derived;
+                gas_mass_kg += collision_weight * comp.mass_kg;
+                gas_radius_m += collision_weight * comp.radius_m;
+                gas_polarizability_m3 += collision_weight * comp.polarizability_m3_derived;
+            }
+
+            if (collision_fraction_sum == 0.0) {
+                // No collision bath. Values are explicitly not applicable; no
+                // invented fallback gas. Collision handlers see zero active density.
+                mean_thermal_velocity_m_s = mean_free_path_m = 0.0;
+                return;
             }
 
             // Mean thermal velocity using mixture-averaged mass
@@ -221,7 +286,7 @@ struct EnvironmentConfig {
 
             // Mean free path approximate with weighted radius (rough)
             mean_free_path_m = 1.0 / (
-                std::sqrt(2.0) * M_PI * gas_radius_m * gas_radius_m * particle_density_m_3
+                std::sqrt(2.0) * M_PI * gas_radius_m * gas_radius_m * collision_number_density_m3()
             );
 
             return;
@@ -263,9 +328,9 @@ struct EnvironmentConfig {
             gas_polarizability_m3 = 0.78084 * POLARIZABILITY_N2_SI +
                                     0.20946 * POLARIZABILITY_O2_SI +
                                     0.00934 * POLARIZABILITY_AR_SI;
-        } else if (gas_species == "Default" || gas_species.empty()) 
+        } else if (gas_species == "Default")
         {
-            // Default to He if unknown
+            // Retained explicit legacy alias for He; unknown names are rejected above.
             gas_mass_kg = MOLAR_MASS_HE_KG;
             gas_radius_m = RADIUS_HE_M;
             gas_polarizability_m3 = POLARIZABILITY_HE_SI;
@@ -303,8 +368,8 @@ struct EnvironmentConfig {
         if (temperature_K > 10000.0) {
             result.add_warning("Temperature unrealistically high (> 10000 K)");
         }
-        if (gas_species.empty()) {
-            result.add_error("Gas species cannot be empty");
+        if (!supports_gas(gas_species)) {
+            result.add_error("Unsupported gas_species: '" + gas_species + "'");
         }
         if (flow_model == FlowModelKind::AxialUniform && axial_flow_velocity_m_s < 0.0) {
             result.add_error("axial_flow_velocity_m_s must be >= 0 for axial_uniform flow");
@@ -314,8 +379,8 @@ struct EnvironmentConfig {
         }
         double frac_sum = 0.0;
         for (const auto& comp : gas_mixture) {
-            if (comp.species.empty()) {
-                result.add_error("Gas mixture component species cannot be empty");
+            if (!comp.is_reaction_reservoir() && !supports_gas(comp.species, true)) {
+                result.add_error("Unsupported gas_mixture species: '" + comp.species + "'");
             }
             if (comp.mole_fraction < 0.0) {
                 result.add_error("Gas mixture component mole_fraction must be >= 0");

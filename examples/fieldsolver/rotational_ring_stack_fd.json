@@ -1,0 +1,71 @@
+{
+  "fieldsolver": {
+    "backend": "rotational_symmetric_fd",
+    "geometry": {
+      "source": "inline",
+      "type": "rotational_symmetric",
+      "domain": {
+        "r_min_m": 0.0,
+        "r_max_m": 0.006,
+        "z_min_m": 0.0,
+        "z_max_m": 0.055
+      },
+      "embedded_electrodes": [
+        {"id": "ring_00", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0020, "z_max_m": 0.0060},
+        {"id": "ring_01", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0070, "z_max_m": 0.0110},
+        {"id": "ring_02", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0120, "z_max_m": 0.0160},
+        {"id": "ring_03", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0170, "z_max_m": 0.0210},
+        {"id": "ring_04", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0220, "z_max_m": 0.0260},
+        {"id": "ring_05", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0270, "z_max_m": 0.0310},
+        {"id": "ring_06", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0320, "z_max_m": 0.0360},
+        {"id": "ring_07", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0370, "z_max_m": 0.0410},
+        {"id": "ring_08", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0420, "z_max_m": 0.0460},
+        {"id": "ring_09", "type": "ring", "r_min_m": 0.0044, "r_max_m": 0.0054, "z_min_m": 0.0470, "z_max_m": 0.0510}
+      ]
+    },
+    "boundaries": [
+      {"target": "z_min", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "z_max", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "r_max", "type": "neumann", "normal_dphi_dn_V_per_m": 0.0},
+      {"target": "ring_00", "type": "dirichlet", "potential_V": 100.0},
+      {"target": "ring_01", "type": "dirichlet", "potential_V": 88.9},
+      {"target": "ring_02", "type": "dirichlet", "potential_V": 77.8},
+      {"target": "ring_03", "type": "dirichlet", "potential_V": 66.7},
+      {"target": "ring_04", "type": "dirichlet", "potential_V": 55.6},
+      {"target": "ring_05", "type": "dirichlet", "potential_V": 44.4},
+      {"target": "ring_06", "type": "dirichlet", "potential_V": 33.3},
+      {"target": "ring_07", "type": "dirichlet", "potential_V": 22.2},
+      {"target": "ring_08", "type": "dirichlet", "potential_V": 11.1},
+      {"target": "ring_09", "type": "dirichlet", "potential_V": 0.0}
+    ],
+    "outputs": [
+      {
+        "id": "runtime",
+        "kind": "cartesian_field_array",
+        "path": "tmp/fieldsolver_examples/rotational_ring_stack_fd.h5",
+        "grid": {
+          "x_min_m": -0.004,
+          "x_max_m": 0.004,
+          "nx": 31,
+          "y_min_m": -0.004,
+          "y_max_m": 0.004,
+          "ny": 31,
+          "z_min_m": 0.0,
+          "z_max_m": 0.055,
+          "nz": 111
+        }
+      },
+      {
+        "id": "diagnostic",
+        "kind": "rotational_symmetric_rz",
+        "path": "tmp/fieldsolver_examples/rotational_ring_stack_fd_rz.h5"
+      }
+    ],
+    "numerics": {
+      "tolerance": 1e-6,
+      "max_iterations": 20000,
+      "relaxation": 1.7,
+      "grid": {"r_nodes": 61, "z_nodes": 221}
+    }
+  }
+}

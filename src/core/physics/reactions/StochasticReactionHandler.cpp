@@ -125,8 +125,16 @@ StochasticReactionHandler::StochasticReactionHandler(bool enable_logging)
     : enable_logging_(enable_logging)
 {}
 
+ReactionStats StochasticReactionHandler::get_stats() const {
+    ReactionStats stats;
+    stats.total_reactions = total_reactions_.load(std::memory_order_relaxed);
+    stats.failed_lookups = failed_lookups_.load(std::memory_order_relaxed);
+    return stats;
+}
+
 void StochasticReactionHandler::reset_stats() {
-    stats_ = {};
+    total_reactions_.store(0, std::memory_order_relaxed);
+    failed_lookups_.store(0, std::memory_order_relaxed);
 }
 
 bool StochasticReactionHandler::handle_reaction(
@@ -260,7 +268,7 @@ bool StochasticReactionHandler::handle_reaction(
                         "reaction update aborted to avoid inconsistent ion state.",
                         ion.species_id);
                 }
-                stats_.failed_lookups++;
+                failed_lookups_.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
             view.kin.set_mass(ion.mass_kg);
@@ -270,7 +278,7 @@ bool StochasticReactionHandler::handle_reaction(
             view.set_CCS(ion.CCS_m2);
             view.set_mobility(ion.reduced_mobility_cm2_Vs);
 
-            stats_.total_reactions++;
+            total_reactions_.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
     }
@@ -289,7 +297,7 @@ bool StochasticReactionHandler::handle_reaction(
                 "reaction update aborted to avoid inconsistent ion state.",
                 ion.species_id);
         }
-        stats_.failed_lookups++;
+        failed_lookups_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
     view.kin.set_mass(ion.mass_kg);
@@ -298,7 +306,7 @@ bool StochasticReactionHandler::handle_reaction(
     view.kin.set_vel(ion.vel);
     view.set_CCS(ion.CCS_m2);
     view.set_mobility(ion.reduced_mobility_cm2_Vs);
-    stats_.total_reactions++;
+    total_reactions_.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -426,7 +434,7 @@ void StochasticReactionHandler::update_ion_species(
             "[StochasticReactionHandler] WARNING: Product species '" + product_id + 
             "' not found in database - keeping reactant"
         );
-        stats_.failed_lookups++;
+        failed_lookups_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     

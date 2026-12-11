@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Compute mean arrival times and mobilities for an IMS E/N sweep.
 
@@ -18,6 +21,13 @@ from typing import Dict, List, Tuple
 
 import h5py
 import numpy as np
+
+import sys
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from analysis.trajectory import read_species_ids as load_species_ids
 
 KB = 1.380649e-23  # J/K
 LOSCHMIDT_N0 = 2.686780111e25  # m^-3 at 273.15 K, 1 atm
@@ -55,11 +65,6 @@ def parse_en_td(path: Path) -> float:
         raise ValueError(f"Cannot parse E/N from filename: {path.name}")
     return float(m.group("en"))
 
-
-def load_species_ids(traj_group) -> np.ndarray:
-    species_ds = traj_group["species_ids"]
-    first_row = species_ds[0]
-    return np.array([s.decode("utf-8") if isinstance(s, (bytes, bytearray)) else str(s) for s in first_row])
 
 
 def select_indices(species_ids: np.ndarray, species_filter: set | None) -> np.ndarray:

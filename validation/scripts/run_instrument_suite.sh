@@ -1,4 +1,7 @@
 #!/bin/bash
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # Sequentially (or concurrently) execute the instrument validation runners.
 
 set -euo pipefail
@@ -192,9 +195,20 @@ if [[ ! -x "$RUNNER" ]]; then
   exit 1
 fi
 
-if [[ -n "$BINARY" ]]; then
-  BINARY="$(abs_path "$BINARY")"
+if $BASELINE_OUTPUT; then
+  echo "Error: --baseline-output is disabled to protect historical results; use --run-dir." >&2
+  exit 1
 fi
+if [[ -n "$OUTPUT_ROOT" && -e "$OUTPUT_ROOT" ]]; then
+  echo "Error: output root already exists: $OUTPUT_ROOT" >&2
+  exit 1
+fi
+BINARY="${BINARY:-${ICARION_BIN:-$VALIDATION_DIR/../build/src/icarion_main}}"
+if [[ ! -x "$BINARY" ]]; then
+  echo "Error: ICARION binary not executable: $BINARY" >&2
+  exit 1
+fi
+BINARY="$(abs_path "$BINARY")"
 if [[ -n "$CONFIG_ROOT" ]]; then
   CONFIG_ROOT="$(abs_path "$CONFIG_ROOT")"
 fi
@@ -210,14 +224,21 @@ if [[ -z "$RUN_DIR" ]]; then
   RUN_DIR="$VALIDATION_DIR/runs/$RUN_ID"
 fi
 
-RUN_DIR_ABS=$(cd "$(dirname "$RUN_DIR")" && pwd)/"$(basename "$RUN_DIR")"
+if [[ -e "$RUN_DIR" ]]; then
+  echo "Error: run directory already exists: $RUN_DIR" >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$RUN_DIR")"
+mkdir "$RUN_DIR"
+RUN_DIR_ABS=$(cd "$RUN_DIR" && pwd)
 mkdir -p "$RUN_DIR_ABS/logs" "$RUN_DIR_ABS/figures" "$RUN_DIR_ABS/results"
 export ICARION_VALIDATION_RUN_DIR="$RUN_DIR_ABS"
 
 write_manifest() {
   local out_file="$1"
   if ! command -v python3 >/dev/null 2>&1; then
-    return 0
+    echo "ERROR: Python is required for the provenance manifest" >&2
+    return 1
   fi
   local cmd
   cmd=$(printf '%q ' "$0" "${ORIGINAL_ARGS[@]}")
@@ -231,10 +252,12 @@ write_manifest() {
   COMMAND_LINE="$cmd" \
   python3 - "$out_file" <<'PY'
 import json
+import hashlib
 import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 out_file = sys.argv[1]
 
@@ -260,14 +283,26 @@ data = {
 data["git_commit"] = _cmd(["git", "-C", repo_root, "rev-parse", "HEAD"]) if repo_root else None
 git_status = _cmd(["git", "-C", repo_root, "status", "--porcelain"]) if repo_root else None
 data["git_dirty"] = bool(git_status)
+binary = Path(data["icarion_bin"]).resolve() if data["icarion_bin"] else None
+if binary:
+    data["icarion_bin"] = str(binary)
+    data["icarion_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+data["configuration_sha256"] = {
+    str(path.relative_to(repo_root)): hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in sorted((Path(repo_root) / "validation/configs").rglob("*.json"))
+}
+data["run_json_sha256"] = {
+    str(path.relative_to(Path(data["run_dir"]))): hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in sorted((Path(data["run_dir"]) / "results").rglob("*.json"))
+}
 
 os.makedirs(os.path.dirname(out_file), exist_ok=True)
-with open(out_file, "w", encoding="utf-8") as handle:
+with open(out_file, "x", encoding="utf-8") as handle:
     json.dump(data, handle, indent=2)
 PY
 }
 
-write_manifest "$RUN_DIR_ABS/manifest.instruments.json" || true
+write_manifest "$RUN_DIR_ABS/manifest.instruments.json"
 
 if [[ -z "$OUTPUT_ROOT" ]]; then
   if $BASELINE_OUTPUT; then
@@ -284,7 +319,7 @@ FAILED=0
 FAILED_LIST=()
 SKIPPED_LIST=()
 
-STATUS_LOG="$(mktemp "$VALIDATION_DIR/suite_status_XXXX.tsv")"
+STATUS_LOG="$(mktemp "$RUN_DIR_ABS/suite_status_XXXX.tsv")"
 declare -a RUNNING_PIDS=()
 ACTIVE_JOBS=0
 
@@ -292,7 +327,6 @@ cleanup() {
   if [[ ${#RUNNING_PIDS[@]} -gt 0 ]]; then
     kill "${RUNNING_PIDS[@]}" 2>/dev/null || true
   fi
-  rm -f "$STATUS_LOG"
 }
 trap cleanup EXIT INT TERM
 
@@ -405,12 +439,14 @@ while IFS=$'\t' read -r instrument status; do
     FAILED=$((FAILED + 1))
     FAILED_LIST+=("$instrument")
   fi
-done <"$STATUS_LOG" || true
+done <"$STATUS_LOG"
 
-rm -f "$STATUS_LOG"
+# Retain per-instrument exit codes, including failed/missing cases.
+write_manifest "$RUN_DIR_ABS/manifest.instruments.final.json"
 
 printf '\n==============================================\n'
 printf 'Suite summary\n'
+printf 'Execution status only; PHYSICAL_VALIDATION_NOT_ESTABLISHED by this umbrella.\n'
 printf '==============================================\n'
 printf 'Total instruments : %d\n' "$TOTAL"
 printf 'Succeeded         : %d\n' "$PASSED"
@@ -425,7 +461,7 @@ fi
 printf 'Finished          : %s\n' "$(date)"
 printf '==============================================\n'
 
-if [[ $FAILED -gt 0 ]]; then
+if [[ $FAILED -gt 0 || $SKIPPED -gt 0 || $TOTAL -eq 0 || $PASSED -ne $TOTAL ]]; then
   exit 1
 fi
 

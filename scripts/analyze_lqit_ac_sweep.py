@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Aggregate LQIT AC sweep results into per-species heatmaps:
 - For each (pressure, frequency) point: compute max over time of mean radial position per species.
@@ -20,6 +23,13 @@ from typing import Dict, List, Tuple
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+
+import sys
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from analysis.trajectory import read_species_ids as load_species_ids
 
 
 FILENAME_RE = re.compile(r"p(?P<p>[-\deE\.]+)Pa_f(?P<f>\d+)Hz\.h5$")
@@ -50,11 +60,6 @@ def parse_pf_from_name(path: Path) -> Tuple[float, float]:
         raise ValueError(f"Cannot parse pressure/frequency from filename: {path.name}")
     return float(m.group("p")), float(m.group("f"))
 
-
-def load_species_ids(traj_group) -> np.ndarray:
-    species_ds = traj_group["species_ids"]
-    first_row = species_ds[0]
-    return np.array([s.decode("utf-8") if isinstance(s, (bytes, bytearray)) else str(s) for s in first_row])
 
 
 def max_mean_radial_for_file(path: Path, species_filter: set | None, chunk_size: int) -> Tuple[float, float, Dict[str, float]]:

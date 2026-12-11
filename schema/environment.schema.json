@@ -85,13 +85,25 @@
       "items": {
         "type": "object",
         "properties": {
-          "species": { "type": "string" },
+          "species": { "type": "string", "minLength": 1 },
           "mole_fraction": { "type": "number", "minimum": 0.0 },
           "cross_section_m2": { "type": "number" },
           "polarizability_m3": { "type": "number" },
           "participates_in_collisions": { "type": "boolean", "default": true },
           "participates_in_reactions": { "type": "boolean", "default": true }
         },
+        "allOf": [{
+          "if": {
+            "properties": {
+              "participates_in_collisions": { "const": false },
+              "participates_in_reactions": { "const": true }
+            },
+            "required": ["participates_in_collisions", "participates_in_reactions"]
+          },
+          "else": {
+            "properties": { "species": { "enum": ["He", "N2", "O2", "Ar", "CO2", "Ne", "H2O"] } }
+          }
+        }],
         "required": ["species", "mole_fraction"],
         "additionalProperties": false
       },

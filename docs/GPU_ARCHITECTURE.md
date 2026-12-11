@@ -1,177 +1,130 @@
-# GPU Architecture Details
+# Experimental CUDA architecture
 
-**Purpose:** Detailed GPU implementation documentation for ICARION
+CUDA code exists for selected integration, collision and reaction operations. Its
+presence and successful compilation do not establish hardware qualification or
+CPU/GPU equivalence. CPU scientific support and configuration restrictions remain
+as described in [architecture](ARCHITECTURE.md), [collisions](COLLISION_MODELS.md),
+[reactions](../rtd/reactions.md) and [space charge](../rtd/space-charge.md).
+This reference describes actual dispatch and implementation limits, not performance
+or accuracy guarantees.
 
-This document contains the detailed GPU architecture information for ICARION. For high-level overview, see [ARCHITECTURE.md](ARCHITECTURE.md).
+## Build and initialization
 
-## GPU Acceleration Implementation
+`USE_GPU_ACCEL=ON` requests CUDA compilation and defines `ICARION_USE_GPU`.
+Host C++ remains C++20; CUDA translation units use the configured C++17 standard.
+The build requires the CUDA toolkit and cuFFT. NCCL is optional and its absence
+excludes the associated multi-GPU source. Architecture defaults are supplied only
+when `CMAKE_CUDA_ARCHITECTURES` is unset. Use
+[the build reference](PACKAGING.md#windows-source-builds-and-cuda) for dependencies
+and options; no universal minimum toolkit or hardware acceptance follows from them.
 
-**Status:** Core GPU paths are implemented with CPU fallback. Space charge can use `SpaceChargeGPUModel` when enabled; the boundary-check helper exists but is not wired into the main loop.
+`simulation.enable_gpu` influences compiled factories. Integration, collision and
+reaction wrappers create their own `GPUContext`/helper paths. Their application
+constructors request device 0; there is no general CLI device-selector interface.
+`GPUContext::create` checks availability and device range, sets the CUDA device and
+creates a stream. Failed creation returns no context/helper or is caught by the
+wrapper, allowing its CPU path where implemented.
 
-### Hybrid CPU/GPU Architecture
+`SimulationEngine::initialize_gpu` is a separate legacy path that returns early.
+Its diagnostic identifies only the disabled engine-owned initialization and states
+that independently selected GPU wrappers retain their own dispatch and CPU fallback
+rules. Inspect the selected strategy/handlers and dispatch conditions to identify
+the actual backend; a strategy name containing “GPU” does not establish GPU use.
 
-ICARION uses automatic dispatch inside `SimulationEngine::process_timestep()` via the strategy/handler interfaces:
+## Dispatch boundaries
 
-- Integration: `IntegrationStrategyFactory` wraps the selected CPU strategy in `GPUIntegrationStrategy` when `simulation.enable_gpu` is true and ICARION is built with CUDA. Batch dispatch happens inside `SimulationEngine::perform_integration()` when all active ions share the same `dt`. The GPU path requires a single domain with exactly one `ElectricFieldForce` and a field provider; it falls back on space charge, magnetic forces, damping unless GPU damping is enabled, unsupported force mixes, or missing field providers. `GridFieldProvider` + `FieldArray` is required for non-zero fields; non-grid or snapshot-based providers run with zero fields, so avoid GPU dispatch in those cases. GPU damping must be enabled explicitly via `GPUIntegrationStrategy` setters (not wired from config).
-- Collisions: `CollisionHandlerFactory` can return a `GPUCollisionHandler` for HSS when `simulation.enable_gpu` is true. Strict multi-site GR-HSS remains on the reference CPU handler in v1.1.3 and records a whole-handler fallback when GPU execution was requested. Eligible HSS batches still use threshold-based dispatch and automatic CPU fallback.
-- Reactions: `ReactionHandlerFactory` can return a `GPUReactionHandler` (wrapper around `GPUReactionBackend`) when GPU is enabled; `SimulationEngine::perform_reactions()` uses the batch hook when available and `dt` is uniform across active ions.
-- Space charge: `SpaceChargeModelFactory` may construct `SpaceChargeGPUModel` when `physics.enable_space_charge_gpu` is set and CUDA is available; `SimulationEngine::update_space_charge_models()` calls `update_fields()` on the chosen model.
-- Boundary checks: A helper exists for absorption/cylindrical domains but is not currently dispatched in the main loop.
+| Operation | Implemented path | Restrictions and qualification limits |
+| --- | --- | --- |
+| Integration | `IntegrationStrategyFactory` can wrap RK4/RK45/Boris in `GPUIntegrationStrategy`. Batch helpers and kernels exist. | Engine needs compatible uniform dt. Wrapper checks a single participating domain, threshold, one electric force, provider and force mix. Per-ion calls use the CPU strategy. Kernel availability is not parity evidence. |
+| Electric field | Eligible grid-backed `FieldArray` can be uploaded to CUDA textures. | Only a `GridFieldProvider` with a real uploadable array passes the wrapper. Analytical, composite/native and snapshot-only providers fall back to CPU. Texture sampling is a separate numerical contract. |
+| Magnetic/damping | Kernels/helpers expose constant-field or damping operations. | Wrapper rejects a magnetic force; damping needs explicit helper/strategy setters not wired from normal configuration. Do not equate helper APIs with supported application combinations. |
+| HSS collisions | `GPUCollisionHandler` gathers a batch for `GPUCollisionHelper`. | Threshold/availability/handler rules apply. GPU and CPU RNG streams and diagnostics differ. |
+| GR-HSS | Strict multi-site production factory keeps the reference CPU handler and records whole-handler fallback when CUDA was requested. | Legacy EHSS device geometry plumbing is not an implemented/qualified strict GR-HSS kernel. |
+| Reactions | `GPUReactionHandler` delegates eligible uniform-dt batches to `GPUReactionBackend`; per-ion calls use its CPU handler. | Device species updates and host property updates exist, but batch events are omitted from the CPU statistics exposed by the wrapper. No complete event-history/equivalence claim. |
+| Space charge | Legacy GPU/P3M helpers exist in source. | Runtime `gpu`/`enable_space_charge_gpu` requests are rejected by the factory. They do not automatically fall back to an equivalent electrostatic model. |
+| Boundaries | Cylindrical absorption helper exists. | It is not the production engine boundary dispatcher. Native contact and Cartesian absorb have their own CPU configuration restrictions. |
 
-### GPU Memory Management
+Default integration/collision thresholds are 5000 ions in their wrapper interfaces;
+other paths have their own parameters. Small batches or unsupported cases can use
+CPU. A fallback retains that CPU implementation's semantics; it does not prove that
+a previously eligible GPU batch produced the same result.
 
-**Host-side layout (current implementation):**
-- The simulation state lives in `IonEnsemble` (SoA). GPU integration/collision paths gather active ions into temporary `std::vector<IonState>` (AoS) before upload. GPU reactions operate directly on the SoA ensemble.
-- Device buffers use `IonStateGPU` (SoA). There is no direct SoA upload from `IonEnsemble` yet.
+## Particle storage and transfers
 
-**Implications:**
-- Coalescing is limited by AoS layout; future SoA upload would improve bandwidth.
-- The GPU integration helper is passed the selected domain’s field provider; only `GridFieldProvider` with a `FieldArray` is supported. Non-grid providers are treated as unsupported and result in zero-field integration, so GPU dispatch should be avoided in those cases.
+The accepted simulation state lives on the host in `IonEnsemble` arrays. Integration
+and collision wrappers gather selected active ions into temporary `IonState` vectors
+and map returned values to their ensemble indices. Device `IonStateGPU` stores
+separate arrays, including double positions, velocities, mass and charge, and integer
+identity/state fields. There is no universal direct upload of the ensemble itself.
+Reaction batches instead upload species/domain indices and active/born flags, then
+copy back species indices and update host mass/charge/CCS/mobility as available.
 
-### GPU Integration Kernels
+Contexts own streams. Helpers own or manage their device buffers, capacity and field
+textures, releasing them in cleanup/destructors; wrappers retain CPU fallbacks.
+Async transfers and kernel launches use streams, and helpers synchronize before
+using downloaded results. Allocation/transfer/synchronization and error handling
+are path-specific; not every raw CUDA call is checked in the same way. This is not
+a general transactional rollback or multi-stream concurrency guarantee.
 
-**Integration Helpers:**
-- Batch kernels exist for RK4, RK45 (adaptive), and Boris. Dispatch is selected by the `GPUIntegrationStrategy::Kind` set at construction.
-- Kernel signatures are helper-specific; refer to `GPUIntegrationHelper` for exact interfaces and parameter defaults.
+Host/device gathering, uploads, downloads and synchronization can dominate a small
+batch. No speedup or optimal threshold is promised. Measure an independently
+qualified configuration rather than using a general scaling table.
 
-### GPU Collision Implementation
+## FieldArray numerical contract
 
-**Collision Helper (HSS; legacy GR-HSS plumbing):**
-- Uses active ion count threshold (default 5000).
-- The legacy geometry upload path remains buildable, but v1.1.3 does not claim a real multi-site GR-HSS CUDA implementation or event-level parity.
+The upload validator requires a consistent finite Cartesian array, uniform spacing
+and an all-valid mask. It rejects masked/nonuniform/incomplete maps rather than
+uploading them as supported fields. The conversion uploads stored Ex/Ey/Ez into
+single-precision textures. It does not upload potential coefficients, native geometry
+or magnetic components from a Cartesian FieldArray.
 
-### Field Array GPU Implementation
+The device interpolator uses texture coordinates and its own bound test, returning
+zero when no field is present or beyond that device bound. This is not the CPU
+checked-sampling `FieldSampleStatus`, mask or `error`/`zero`/`absorb` policy mechanism.
+It does not reproduce the CPU `trilinear_phi_gradient` choice by uploading phi.
+The wrapper's provider/upload guards must be distinguished from low-level helpers,
+which can operate without an uploaded field. Unsupported providers do not cause the
+application wrapper to deliberately dispatch a zero-field trajectory.
 
-- GPU integration helper accepts a field provider pointer from the selected domain. Only `GridFieldProvider` + `FieldArray` are uploaded; providers using snapshots are skipped and non-grid providers are treated as unsupported (zero fields).
+Do not use the device's zero return to conceal invalid field support or assume it
+implements physical conductor contact. CPU field-boundary absorption is restricted
+to the supported CPU RK4 configuration. Use the qualified CPU path for contracts
+not established on CUDA. Even inside supported grid bounds, float textures and
+hardware interpolation do not imply double-precision CPU interpolation parity.
 
-### GPU Error Handling
+## Integrators, randomness and statistics
 
-**Automatic Fallback Strategy:**
-```cpp
-bool GPUIntegrationHelper::integrate_batch(std::vector<IonState>& ions, double dt, double t) {
-    try {
-        // 1. Copy data to GPU
-        copy_ions_to_gpu(ions);
-        
-        // 2. Launch integration kernel
-        launch_integration_kernel(ions.size(), dt, t);
-        
-        // 3. Check for errors
-        CUDA_CHECK(cudaDeviceSynchronize());
-        
-        // 4. Copy results back
-        copy_ions_from_gpu(ions);
-        
-        return true;
-        
-    } catch (const std::exception& e) {
-        // Log and fall back to CPU
-        return false;  // Caller will use CPU path
-    }
-}
-```
+RK4, adaptive RK45 and Boris kernels are separate implementations. CUDA RK45 has
+its own parameters, error calculation, accepted-solution and maximum-substep logic;
+it is not the CPU strategy executed on another processor. A batch interface does
+not itself establish that every adaptive path reaches the requested horizon.
+Finite-step/horizon behavior needs configuration-specific evidence before a
+scientific claim.
 
-### Performance Characteristics
+Collision helpers own device cuRAND states, initialized from the supplied seed and
+index. Reaction batches own XORWOW states and do not consume the supplied host RNG
+pool; growth can reinitialize device states. CPU per-ion RNG continuation, particle
+compaction/order and GPU streams are not automatically identical. Equal seeds are
+not a cross-backend reproducibility certificate.
 
-**GPU Benefits:**
-- Parallel processing of thousands of ions simultaneously
-- Coalesced memory access patterns reduce bandwidth requirements
-- Texture memory acceleration for field array interpolation
+GPU reaction kernels apply their implemented reaction selection and return species
+updates. `GPUReactionHandler::get_stats`/`reset_stats` forward to the wrapped CPU
+handler; GPU batch events are not accumulated there. CPU fallback statistics and
+GPU batch activity must not be conflated. The corrected CPU reaction counters do
+not repair this omission. Collision monitoring also has explicit incomplete-batch
+accounting. Neither diagnostic logs nor these counters provide a full GPU event
+history.
 
-**When GPU Helps:**
-- Large ion populations (threshold-based dispatch)
-- Compute-bound simulations (complex force calculations)
-- Long simulation times where setup overhead amortizes
+## Tests and interpretation
 
-**When GPU May Not Help:**
-- Small ion populations (overhead dominates)
-- Memory-bound simulations (frequent data transfer)
-- Simple analytical fields (CPU already fast)
+Conditional CMake tests cover integration, field interpolation, HSS/mixtures,
+reactions and device helpers. Some expect a CUDA device; helper tests can cover
+features rejected in the production factory. CPU-only availability tests are not
+GPU executions. See [the test inventory](../tests/README.md) for registration and
+the distinction between discovery and completed runs.
 
-**Performance varies significantly with:**
-- GPU hardware (compute capability, memory bandwidth)
-- Simulation complexity (force models, field types)
-- Problem size (ion count, integration steps)
-- System configuration (PCIe bandwidth, CPU performance)
-
-Benchmark your specific use case to determine optimal settings.
-
-### GPU Memory Layout
-
-**Optimization Strategies:**
-1. **Coalesced Access**: All threads in warp access consecutive memory
-2. **Bank Conflict Avoidance**: Shared memory layout optimized
-3. **Register Usage**: Minimize register spilling to local memory
-4. **Occupancy**: Balance threads/block vs. shared memory usage
-
-### CUDA Kernel Launch Configuration
-
-**Block/Grid Sizing:**
-```cpp
-// Kernel launch sizing is helper-specific; 256 threads/block is a common default.
-```
-
-### GPU Debugging and Profiling
-
-**CUDA Error Checking:**
-```cpp
-#define CUDA_CHECK(call) do { \
-    cudaError_t error = call; \
-    if (error != cudaSuccess) { \
-        throw CudaException(cudaGetErrorString(error), __FILE__, __LINE__); \
-    } \
-} while(0)
-```
-
-**Profiling Tools:**
-- `nvprof`: Legacy CUDA profiler
-- `nsys`: Nsight Systems timeline profiler
-- `ncu`: Nsight Compute kernel profiler
-- Custom timing: `cudaEventRecord()` for kernel timing
-
-### Testing Strategy
-
-**GPU Validation Tests:**
-- **Correctness**: CPU/GPU result parity within tolerance
-- **Performance**: Speedup measurement vs. CPU baseline
-- **Robustness**: Error handling and fallback mechanisms
-- **Memory**: Leak detection and proper cleanup
-
-**Example Test:**
-```cpp
-using Catch::Matchers::WithinAbs;
-
-TEST_CASE("RK4: CPU/GPU parity - Free particle", "[gpu][rk4][parity]") {
-    if (!GPUContext::is_cuda_available()) {
-        SKIP("CUDA not available");
-    }
-
-    std::vector<IonState> ions_cpu = create_test_ions(10000);
-    std::vector<IonState> ions_gpu = ions_cpu;
-
-    // CPU integration (per-ion)
-    RK4Strategy cpu_integrator;
-    auto ensemble_cpu = core::IonEnsemble::from_legacy(ions_cpu);
-    for (size_t i = 0; i < ensemble_cpu.size(); ++i) {
-        cpu_integrator.step(ensemble_cpu, i, 0.0, dt, force_registry);
-    }
-
-    // GPU integration
-    auto context = GPUContext::create(0);
-    auto helper = GPUIntegrationHelper::create(*context, 100);
-    REQUIRE(helper);
-    helper->integrate_batch_rk4(ions_gpu, dt, 0.0);
-
-    // Compare results
-    for (size_t i = 0; i < ions_cpu.size(); ++i) {
-        REQUIRE_THAT(ions_gpu[i].pos.x, WithinAbs(ions_cpu[i].pos.x, 1e-6));
-    }
-}
-```
-
----
-
-For more GPU implementation details, see:
-- `src/core/gpu/` - GPU implementation files
-- `tests/gpu/` - GPU-specific tests
-- `docs/DEVELOPERS_GUIDE.md` - GPU development guide
+Before using CUDA evidence scientifically, identify the actual GPU, compiler/toolkit,
+source, executable, selected path, field contract, precision, seed and fallback
+behavior. Apply the model's existing numerical/statistical acceptance criteria.
+No universal CPU/GPU equivalence, complete GPU reaction statistics, strict GR-HSS
+CUDA scattering or production GPU space charge is established by this architecture.

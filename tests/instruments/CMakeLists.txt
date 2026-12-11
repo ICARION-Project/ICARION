@@ -21,7 +21,7 @@ target_include_directories(test_instrument_basic
 )
 
 set_target_properties(test_instrument_basic PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -50,7 +50,7 @@ target_include_directories(test_ims_drift
 )
 
 set_target_properties(test_ims_drift PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -80,7 +80,7 @@ target_include_directories(test_tof_flight_time
 )
 
 set_target_properties(test_tof_flight_time PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -109,7 +109,7 @@ target_include_directories(test_lqit_stability
 )
 
 set_target_properties(test_lqit_stability PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -138,7 +138,7 @@ target_include_directories(test_orbitrap_frequency
 )
 
 set_target_properties(test_orbitrap_frequency PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -167,7 +167,7 @@ target_include_directories(test_domain_transition
 )
 
 set_target_properties(test_domain_transition PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -196,7 +196,7 @@ target_include_directories(test_fticr_cyclotron
 )
 
 set_target_properties(test_fticr_cyclotron PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 
@@ -225,7 +225,7 @@ target_include_directories(test_quadrupole_filter
 )
 
 set_target_properties(test_quadrupole_filter PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
 

@@ -1,4 +1,7 @@
 #!/bin/bash
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # Orchestrator for the core physics validation drivers.
 
 set -euo pipefail
@@ -15,7 +18,7 @@ THERMALIZATION_RUNNER_DIR="$(dirname "$THERMALIZATION_RUNNER")"
 PYTHON_BIN=${PYTHON_BIN:-python3}
 # Default to full sweep to cover all thermalization configs
 THERMALIZATION_MODE="full"
-ICARION_BIN=""
+ICARION_BIN="${ICARION_BIN:-}"
 DRY_RUN=false
 CONFIG_JOBS=${CONFIG_JOBS:-8}
 SELECTED_TARGETS=()
@@ -32,6 +35,7 @@ AVAILABLE_TARGETS=(
   reactions
   ipm
   tims
+  twims_fieldsolver
   multi_event
   output_diagnostics
   diffusion
@@ -48,6 +52,7 @@ declare -A TARGET_LABELS=(
   [reactions]="Reaction kinetics scenarios"
   [ipm]="InteractionPotentialModel validation gates"
   [tims]="TIMS mobility-sorted elution"
+  [twims_fieldsolver]="TWIMS FieldSolver preprocessing and runtime scaling"
   [multi_event]="Collision multi-event mode"
   [output_diagnostics]="Minimal output and deep collision diagnostics"
   [diffusion]="Einstein diffusion relation"
@@ -61,7 +66,7 @@ Usage: ./run_physics_suite.sh [options] [target ...]
 Options:
   --python PATH              Python interpreter to use (default: $PYTHON_BIN)
   --thermalization-mode MODE Mode passed to run_thermalization_tests.sh (quick|subset|full)
-  --icarion-bin PATH         Forward PATH to validate_reaction_kinetics.py
+  --icarion-bin PATH         Use PATH for every ICARION subprocess in this suite
   --run-id ID                Run identifier (default: YYYYmmdd_HHMMSS)
   --run-dir PATH             Output directory for this run (default: validation/runs/<run-id>)
   --dry-run                  Show the commands without executing them
@@ -79,6 +84,7 @@ Targets (default: all):
   reactions                  ${TARGET_LABELS[reactions]}
   ipm                        ${TARGET_LABELS[ipm]}
   tims                       ${TARGET_LABELS[tims]}
+  twims_fieldsolver          ${TARGET_LABELS[twims_fieldsolver]}
   multi_event                ${TARGET_LABELS[multi_event]}
   output_diagnostics         ${TARGET_LABELS[output_diagnostics]}
   diffusion                  ${TARGET_LABELS[diffusion]}
@@ -118,6 +124,9 @@ normalize_target() {
       ;;
     tims|tims-elution|tims_elution)
       printf '%s\n' "tims"
+      ;;
+    twims|twims-fieldsolver|twims_fieldsolver|travelling-wave|traveling-wave)
+      printf '%s\n' "twims_fieldsolver"
       ;;
     multi-event|multi_event|multi)
       printf '%s\n' "multi_event"
@@ -162,6 +171,7 @@ Available targets:
   reactions              ${TARGET_LABELS[reactions]}
   ipm                    ${TARGET_LABELS[ipm]}
   tims                   ${TARGET_LABELS[tims]}
+  twims_fieldsolver      ${TARGET_LABELS[twims_fieldsolver]}
   multi_event            ${TARGET_LABELS[multi_event]}
   output_diagnostics     ${TARGET_LABELS[output_diagnostics]}
   diffusion              ${TARGET_LABELS[diffusion]}
@@ -253,12 +263,11 @@ if [[ ! -x "$THERMALIZATION_RUNNER" ]]; then
   exit 1
 fi
 
-NEED_ICARION=false
+NEED_ICARION=true
 NEED_IPM_PRECOMPUTE=false
 for tgt in "${SELECTED_TARGETS[@]}"; do
-  if [[ "$tgt" == "spacecharge" || "$tgt" == "reactions" || "$tgt" == "ipm" || "$tgt" == "tims" || "$tgt" == "multi_event" || "$tgt" == "output_diagnostics" || "$tgt" == "diffusion" || "$tgt" == "ou_comparison" ]]; then
+  if [[ "$tgt" == "spacecharge" || "$tgt" == "reactions" || "$tgt" == "ipm" || "$tgt" == "tims" || "$tgt" == "twims_fieldsolver" || "$tgt" == "multi_event" || "$tgt" == "output_diagnostics" || "$tgt" == "diffusion" || "$tgt" == "ou_comparison" ]]; then
     NEED_ICARION=true
-    break
   fi
   if [[ "$tgt" == "ipm" ]]; then
     NEED_IPM_PRECOMPUTE=true
@@ -276,8 +285,11 @@ if $NEED_ICARION; then
   fi
 fi
 
+ICARION_BIN=$(realpath "$ICARION_BIN")
+export ICARION_BIN
+
 if $NEED_IPM_PRECOMPUTE; then
-  IPM_PRECOMPUTE_BIN="$REPO_ROOT/build/src/interaction_potential_precompute"
+  IPM_PRECOMPUTE_BIN="$(dirname "$ICARION_BIN")/interaction_potential_precompute"
   if [[ ! -x "$IPM_PRECOMPUTE_BIN" ]]; then
     echo "Error: IPM precompute binary not found or not executable: $IPM_PRECOMPUTE_BIN" >&2
     echo "Hint: build it with: cmake --build build --target interaction_potential_precompute" >&2
@@ -293,7 +305,13 @@ if [[ -z "$RUN_DIR" ]]; then
   RUN_DIR="$VALIDATION_DIR/runs/$RUN_ID"
 fi
 
-RUN_DIR_ABS=$(cd "$(dirname "$RUN_DIR")" && pwd)/"$(basename "$RUN_DIR")"
+if [[ -e "$RUN_DIR" ]]; then
+  echo "Error: run directory already exists: $RUN_DIR" >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$RUN_DIR")"
+mkdir "$RUN_DIR"
+RUN_DIR_ABS=$(cd "$RUN_DIR" && pwd)
 mkdir -p "$RUN_DIR_ABS/logs" "$RUN_DIR_ABS/figures/physics" "$RUN_DIR_ABS/results"
 export ICARION_VALIDATION_RUN_DIR="$RUN_DIR_ABS"
 
@@ -312,10 +330,12 @@ write_manifest() {
   COMMAND_LINE="$cmd" \
   "$PYTHON_BIN" - "$out_file" <<'PY'
 import json
+import hashlib
 import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 out_file = sys.argv[1]
 
@@ -342,14 +362,26 @@ data = {
 data["git_commit"] = _cmd(["git", "-C", repo_root, "rev-parse", "HEAD"]) if repo_root else None
 git_status = _cmd(["git", "-C", repo_root, "status", "--porcelain"]) if repo_root else None
 data["git_dirty"] = bool(git_status)
+binary = Path(data["icarion_bin"]).resolve() if data["icarion_bin"] else None
+if binary:
+    data["icarion_bin"] = str(binary)
+    data["icarion_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+data["configuration_sha256"] = {
+    str(path.relative_to(repo_root)): hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in sorted((Path(repo_root) / "validation/configs").rglob("*.json"))
+}
+data["run_json_sha256"] = {
+    str(path.relative_to(Path(data["run_dir"]))): hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in sorted((Path(data["run_dir"]) / "results").rglob("*.json"))
+}
 
 os.makedirs(os.path.dirname(out_file), exist_ok=True)
-with open(out_file, "w", encoding="utf-8") as handle:
+with open(out_file, "x", encoding="utf-8") as handle:
     json.dump(data, handle, indent=2)
 PY
 }
 
-write_manifest "$RUN_DIR_ABS/manifest.physics.json" || true
+write_manifest "$RUN_DIR_ABS/manifest.physics.json"
 
 run_in_repo() {
   (cd "$REPO_ROOT" && "$@")
@@ -358,17 +390,20 @@ run_in_repo() {
 run_spacecharge_configs() {
   local bin="${ICARION_BIN:-$REPO_ROOT/build/src/icarion_main}"
   local cfg_dir="$REPO_ROOT/validation/configs/physics/spacecharge"
+  shopt -s nullglob
   local -a cfgs=("$cfg_dir"/*.json)
+  shopt -u nullglob
   local out_root="${ICARION_VALIDATION_RUN_DIR:-}"
   local out_dir=""
 
   if [[ -n "$out_root" ]]; then
     out_dir="$out_root/results/physics/spacecharge"
   else
-    # Fallback (kept for compatibility): write into the frozen baseline.
-    out_dir="$REPO_ROOT/validation/results/v1.0.0_test/physics/spacecharge"
+    echo "[spacecharge] An isolated run directory is required" >&2
+    return 1
   fi
-  mkdir -p "$out_dir"
+  mkdir -p "$(dirname "$out_dir")"
+  mkdir "$out_dir" || return 1
 
   if [[ ! -x "$bin" ]]; then
     echo "[spacecharge] icarion_main not found or not executable at '$bin'" >&2
@@ -381,49 +416,92 @@ run_spacecharge_configs() {
 
   local -a pids=()
   local failures=0
+  "$PYTHON_BIN" "$SCRIPT_DIR/check_required_configs.py" "$cfg_dir" || return 1
 
   for cfg in "${cfgs[@]}"; do
-    [[ ! -f "$cfg" ]] && continue
+    [[ -f "$cfg" ]] || return 1
 
     # Write a per-run copy of the config with an overridden output folder so we
     # do not clobber the committed v1.0.0_test baseline outputs.
     local cfg_base
     cfg_base=$(basename "$cfg")
     local tmp_cfg="$out_dir/${cfg_base%.json}.run_${RUN_ID}.config.json"
-    "$PYTHON_BIN" - "$cfg" "$tmp_cfg" "$out_dir" <<'PY'
+    "$PYTHON_BIN" - "$cfg" "$tmp_cfg" "$out_dir" "$REPO_ROOT" <<'PY'
 import json
 import sys
+from pathlib import Path
 
 src, dst, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(src, "r", encoding="utf-8") as handle:
     cfg = json.load(handle)
+sys.path.insert(0, str(Path(sys.argv[4]) / 'validation/scripts/instrumentation'))
+from prepare_config import migrate
+cfg = migrate(cfg, Path(src), 1)
 cfg.setdefault("output", {})["folder"] = out_dir
 with open(dst, "w", encoding="utf-8") as handle:
     json.dump(cfg, handle, indent=2)
 PY
 
     echo "[spacecharge] running $cfg_base"
-    ("$bin" "$tmp_cfg" --threads 1 >/dev/null 2>&1) &
+    (set +e
+     "$bin" "$tmp_cfg" --threads 1 >"$tmp_cfg.stdout.log" 2>"$tmp_cfg.stderr.log"
+     code=$?
+     printf '%s\n' "$code" >"$tmp_cfg.exitcode"
+     if [[ $code -eq 0 ]]; then
+       "$PYTHON_BIN" - "$tmp_cfg" "$PHYSICS_SCRIPT_DIR" >"$tmp_cfg.analysis.stdout" 2>"$tmp_cfg.analysis.stderr" <<'PY'
+import json
+import sys
+from pathlib import Path
+import numpy as np
+sys.path.insert(0, sys.argv[2])
+from analyze_spacecharge import read_trajectory_stats
+path = Path(sys.argv[1])
+config = json.loads(path.read_text())
+report = {"analysis_status": "ANALYSIS_FAIL", "physical_status": "PHYSICAL_VALIDATION_NOT_ESTABLISHED"}
+try:
+    times, mean, std, radial = read_trajectory_stats(Path(config["output"]["folder"]) / config["output"]["trajectory_file"])
+    if len(times) < 2 or not all(np.isfinite(a).all() for a in (times, mean, std, radial)):
+        raise ValueError("Missing or nonfinite cloud-width diagnostic")
+    report.update(analysis_status="ANALYSIS_PASS", frames=len(times), final_width_m=float(radial[-1]))
+except Exception as exc:
+    report["error"] = str(exc)
+with Path(str(path) + ".analysis.json").open("x") as handle:
+    json.dump(report, handle, indent=2)
+raise SystemExit(0 if report["analysis_status"] == "ANALYSIS_PASS" else 1)
+PY
+       code=$?
+     fi
+     exit "$code") &
     pids+=("$!")
 
     while [[ ${#pids[@]} -ge $CONFIG_JOBS && $CONFIG_JOBS -gt 0 ]]; do
-      if ! wait -n; then
+      if ! wait "${pids[0]}"; then
         failures=$((failures + 1))
       fi
-      # prune finished
-      local new_pids=()
-      for pid in "${pids[@]}"; do
-        if kill -0 "$pid" 2>/dev/null; then
-          new_pids+=("$pid")
-        fi
-      done
-      pids=("${new_pids[@]}")
+      # Reap every PID exactly once; pruning completed PIDs loses their failures.
+      pids=("${pids[@]:1}")
     done
   done
 
-  for pid in "${pids[@]:-}"; do
+  for pid in "${pids[@]}"; do
     wait "$pid" || failures=$((failures + 1))
   done
+
+  "$PYTHON_BIN" - "$out_dir" "${#cfgs[@]}" <<'PY'
+import json
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+expected = int(sys.argv[2])
+codes = [int(p.read_text()) for p in root.glob("*.exitcode")]
+analyses = [json.loads(p.read_text()) for p in root.glob("*.analysis.json")]
+analyzed = sum(row["analysis_status"] == "ANALYSIS_PASS" for row in analyses)
+report = dict(expected=expected, attempted=len(codes), executed=codes.count(0),
+              valid_output=analyzed, analyzed=analyzed, physically_validated=0,
+              failed=expected-analyzed, skipped=0, physical_status="PHYSICAL_VALIDATION_NOT_ESTABLISHED")
+with (root / "summary.json").open("x") as handle:
+    json.dump(report, handle, indent=2)
+PY
 
   if [[ $failures -gt 0 ]]; then
     echo "[spacecharge] $failures config(s) failed" >&2
@@ -470,6 +548,7 @@ build_command() {
       printf '%q ' "$PYTHON_BIN" "$PHYSICS_SCRIPT_DIR/validate_ipm.py"
       if [[ -n "$ICARION_BIN" ]]; then
         printf '%q ' --icarion-bin "$ICARION_BIN"
+        printf '%q ' --build-dir "$(dirname "$(dirname "$ICARION_BIN")")"
       fi
       if [[ -n "${IPM_PRECOMPUTE_BIN:-}" ]]; then
         printf '%q ' --precompute-bin "$IPM_PRECOMPUTE_BIN"
@@ -477,6 +556,12 @@ build_command() {
       ;;
     tims)
       printf '%q ' env ICARION_BIN="$ICARION_BIN" "$PYTHON_BIN" "$PHYSICS_SCRIPT_DIR/validate_tims_elution.py"
+      ;;
+    twims_fieldsolver)
+      printf '%q ' "$PYTHON_BIN" "$PHYSICS_SCRIPT_DIR/validate_twims_fieldsolver_example.py"
+      if [[ -n "$ICARION_BIN" ]]; then
+        printf '%q ' --icarion "$ICARION_BIN"
+      fi
       ;;
     multi_event)
       printf '%q ' "$PYTHON_BIN" "$PHYSICS_SCRIPT_DIR/validate_multi_event_mode.py"
@@ -579,17 +664,21 @@ for target in "${SELECTED_TARGETS[@]}"; do
   TOTAL=$((TOTAL + 1))
   if run_target "$target"; then
     PASSED=$((PASSED + 1))
+    printf '%s\t0\n' "$target" >>"$RUN_DIR_ABS/target_status.tsv"
   else
     FAILED=$((FAILED + 1))
     FAILED_TARGETS+=("$target")
+    printf '%s\t1\n' "$target" >>"$RUN_DIR_ABS/target_status.tsv"
   fi
   echo
 done
 
 END_TIME=$(date)
+write_manifest "$RUN_DIR_ABS/manifest.physics.final.json"
 
 echo "=============================================="
 echo "Suite summary"
+echo "Execution status only; PHYSICAL_VALIDATION_NOT_ESTABLISHED by this umbrella."
 echo "=============================================="
 echo "Requested targets : ${SELECTED_TARGETS[*]}"
 echo "Succeeded         : $PASSED"
@@ -600,7 +689,7 @@ if [[ $FAILED -gt 0 ]]; then
 fi
 echo "=============================================="
 
-if [[ $FAILED -gt 0 ]]; then
+if [[ $FAILED -gt 0 || $TOTAL -eq 0 || $PASSED -ne ${#SELECTED_TARGETS[@]} ]]; then
   exit 1
 fi
 

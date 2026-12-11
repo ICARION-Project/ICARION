@@ -1,8 +1,11 @@
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 # =====================================================================
-#   ICARION v1.1.5 - Core Build
+#   ICARION v1.2.0 - Core Build
 # =====================================================================
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.19)
 
 message(STATUS "Configuring ICARION Core...")
 
@@ -106,6 +109,55 @@ file(GLOB_RECURSE ICARION_SIMULATION_SRC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/simulation/*.h"
 )
 
+# FieldSolver utilities (for field update API only)
+set(ICARION_FIELDSOLVER_SRC
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/app/FieldSolverRunner.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/app/FieldSolverRunner.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/FemTetBackend.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/FemTetBackend.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/TetMeshIO.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/TetMeshIO.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/TetP2.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/fem_tet/TetP2.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/GridRZ.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/GridRZ.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricFieldSampler.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricFieldSampler.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricFiniteDifferenceBackend.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricFiniteDifferenceBackend.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricPoissonSolver.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fd/RotationalSymmetricPoissonSolver.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fem/RotationalSymmetricFemBackend.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/backends/rotational_symmetric_fem/RotationalSymmetricFemBackend.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverConfigBridge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverConfigBridge.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverConfigLoader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverConfigLoader.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverDefaults.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/config/FieldSolverPublicConfig.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/FieldSolverPipeline.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/FieldSolverPipeline.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/FieldSolverTypes.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/IFieldSolverBackend.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/PreparedFieldProblem.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/core/PreparedFieldProblem.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/RotationalSymmetricRZWriter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/RotationalSymmetricRZWriter.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/fieldWriter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/NativeTetFieldArtifact.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/geometry/NativePhysicalGeometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/utils/NativeTetFieldProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/FieldSolverProvenance.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/io/fieldWriter.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/utils/field_update_api.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fieldsolver/utils/field_update_api.h"
+)
+if(ICARION_BUILD_CORE_ONLY)
+    set(ICARION_FIELDSOLVER_SRC "")
+    # The reaction model owns a FEM solver; it is a full-build implementation.
+    list(FILTER ICARION_PHYSICS_SRC EXCLUDE REGEX "/SpaceChargeFemReactionModel\\.cpp$")
+endif()
+
 # ---------------------------------------------------------------------
 # Add sources to library
 # ---------------------------------------------------------------------
@@ -117,6 +169,7 @@ target_sources(icarion_core PRIVATE
     ${ICARION_CONFIG_SRC}
     ${ICARION_UTILS_SRC}
     ${ICARION_SIMULATION_SRC}
+    ${ICARION_FIELDSOLVER_SRC}
     # Explicit new field models to avoid glob reconfigure misses
     core/config/types/FieldProviderModel.cpp
     core/io/UserAnnotation.cpp
@@ -143,11 +196,16 @@ endif()
 # Build example main (optional)
 # ---------------------------------------------------------------------
 
-add_executable(icarion_main 
+set(ICARION_MAIN_SRC
     main/main.cpp
     main/setup/PhysicsSetup.cpp
 )
+if(NOT ICARION_BUILD_CORE_ONLY)
+    list(APPEND ICARION_MAIN_SRC main/setup/FieldSolverPreprocessor.cpp)
+endif()
+add_executable(icarion_main ${ICARION_MAIN_SRC})
 target_link_libraries(icarion_main PRIVATE icarion_core)
+target_compile_definitions(icarion_main PRIVATE ICARION_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # CCS precompute tool
 # CCS precompute tool
@@ -174,16 +232,32 @@ add_executable(interaction_potential_precompute
 )
 target_link_libraries(interaction_potential_precompute PRIVATE icarion_core)
 
+# Standalone electrostatic field solve
+if(NOT ICARION_BUILD_CORE_ONLY)
+    add_executable(fieldsolver
+        ../tools/fieldsolver.cpp
+    )
+    target_link_libraries(fieldsolver PRIVATE icarion_core)
+endif()
+
 # ---------------------------------------------------------------------
 # Installable runtime package
 # ---------------------------------------------------------------------
 
-install(TARGETS
-        icarion_main
-        ccs_precompute
-        ehss_samples_precompute
-        ehss_offline_precompute
-        interaction_potential_precompute
+set(ICARION_RUNTIME_TARGETS
+    ccs_precompute
+    ehss_samples_precompute
+    ehss_offline_precompute
+    interaction_potential_precompute
+)
+if(NOT ICARION_BUILD_CORE_ONLY)
+    list(APPEND ICARION_RUNTIME_TARGETS
+        fieldsolver
+    )
+endif()
+list(APPEND ICARION_RUNTIME_TARGETS icarion_main)
+
+install(TARGETS ${ICARION_RUNTIME_TARGETS}
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         COMPONENT runtime)
 

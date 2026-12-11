@@ -33,6 +33,8 @@ struct OutputConfig {
     // === Output control ===
     std::string trajectory_mode = "full";      ///< Trajectory output mode: full|minimal
     bool print_progress = true;                 ///< Print simulation progress
+    bool embed_field_arrays = false;            ///< Include external field bytes, subject to the embedding limit
+    bool space_charge_energy = false;           ///< Opt-in FEM-SC energy subtotal at trajectory samples
     size_t buffer_byte_cap = 0;                 ///< Optional memory cap for trajectory buffer (bytes, 0=disabled)
     DeepAnalysisConfig deep_analysis;           ///< Optional collision diagnostics output
     

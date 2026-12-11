@@ -499,6 +499,7 @@ TEST_CASE("HDF5Writer v2 writes reaction metadata correctly", "[hdf5][io]") {
     rxn.reactant = "H3O+";
     rxn.product = "NO2+";
     rxn.rate_constant = 1.5e-15;
+    rxn.order_terms.push_back({"neutral", 1, -1.0});
     config.reaction_db.reactions.push_back(rxn);
     
     io::HDF5Writer::create_file(test_file, config, to_ensemble(ions), "test", "test");
@@ -730,3 +731,27 @@ TEST_CASE("HDF5Writer v2 SHA256 hashing with ConfigLoader integration", "[hdf5][
     // Cleanup
     std::filesystem::remove(config_path);
 }
+
+#ifdef ICARION_BUILD_CORE_ONLY
+TEST_CASE("Core-only FEM provenance rejection preserves existing output", "[hdf5][core-only]") {
+    const auto file = std::filesystem::temp_directory_path() / "icarion-core-only-fem-rejection.h5";
+    const std::string sentinel = "preserve existing output";
+    { std::ofstream stream(file, std::ios::binary); stream << sentinel; }
+    auto cfg = create_minimal_config();
+    cfg.physics.enable_space_charge = true;
+    cfg.physics.space_charge_model_type = config::SpaceChargeModel::FemReaction;
+    cfg.physics.space_charge_fieldsolver_config = "must-not-be-opened.json";
+    try {
+        io::HDF5Writer::create_file(file.string(), cfg, to_ensemble(create_test_ions()), "test", "test");
+        FAIL("Core-only wrote unavailable FEM provenance");
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string(error.what()) ==
+              "fem_reaction requires a full build; unavailable in core-only");
+    }
+    std::ifstream stream(file, std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(stream)), {});
+    CHECK(contents == sentinel);
+    stream.close();
+    std::filesystem::remove(file);
+}
+#endif

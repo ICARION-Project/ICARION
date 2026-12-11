@@ -1,0 +1,16 @@
+{
+  "description": "Predeclared spherical-capacitor acceptance; straight-sided geometry, interior samples, not arbitrary-device accuracy.",
+  "geometry_spec": "examples/fieldsolver/geometry_build/spherical_capacitor_occ.json",
+  "mesh_sizes_m": [0.004, 0.0028, 0.002, 0.0014, 0.001, 0.0007, 0.0005],
+  "inner_potential_V": 1.0,
+  "outer_potential_V": 0.0,
+  "sample_gap_fractions": [0.25, 0.5, 0.75],
+  "angular_mu_count": 10,
+  "angular_phi_count": 20,
+  "finest_limits": {
+    "1": {"phi_voltage_nLinf": 0.015, "E_rel_L2": 0.05, "transverse_rel_L2": 0.04, "charge_rel_error_max": 0.02},
+    "2": {"phi_voltage_nLinf": 0.005, "E_rel_L2": 0.015, "transverse_rel_L2": 0.01, "charge_rel_error_max": 0.01}
+  },
+  "convergence_min_orders": {"phi_voltage_L2": 1.0, "E_rel_L2": 0.5},
+  "flux_quadrature_relative_change_max": 0.01
+}

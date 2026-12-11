@@ -1,0 +1,18 @@
+{
+  "fieldsolver": {
+    "path_base": "config",
+    "backend": "fem_tet",
+    "element_order": 1,
+    "geometry": {"source": "file", "path": "results/geometry.json"},
+    "boundaries": [
+      {"target": "bottom", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "top", "type": "dirichlet", "potential_V": 0.0},
+      {"target": "side_walls", "type": "dirichlet", "potential_V": 0.0}
+    ],
+    "outputs": [{
+      "id": "grounded_box", "kind": "cartesian_field_array", "path": "results/field.h5",
+      "grid": {"x_m": [0.25, 0.5, 0.75], "y_m": [0.25, 0.5, 0.75], "z_m": [0.25, 0.5, 0.75]}
+    }],
+    "numerics": {"tolerance": 1e-10, "max_iterations": 10000}
+  }
+}

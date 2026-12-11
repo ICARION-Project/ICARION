@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""ICARION Physics Validation: Friction+OU vs HSD+OU Thermalization Comparison.
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
+"""Friction+OU physical gate and explicit unsupported OU rejection contracts.
 
-Both models use deterministic damping + Ornstein-Uhlenbeck thermal noise.
-Starting from cold (0.1 K), ions should thermalize to the gas temperature (300 K).
-
-Tolerance: final ion temperature within ±20% of T_gas.
-Fixed seed: 42 (reproducibility).
-
-Test species: H3O+ in He
-Conditions: P=100 Pa, T=300 K, E=0 V/m
-Duration: 5 µs (~38 collision times for H3O+/He at 100 Pa)
+The existing cold-start Friction case and +/-20% temperature bound are unchanged.
+HSD/HardSphere/Langevin and stochastic+OU are negative configuration contracts.
+Historical two-positive suite failures are not reclassified by this runner.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
+import os
 import sys
 from pathlib import Path
 
 import h5py
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from execution_evidence import case_counts, case_evidence, negative_case_evidence, run_recorded
 
 COMMON_DIR = Path(__file__).resolve().parents[1] / "common"
 if str(COMMON_DIR) not in sys.path:
@@ -43,8 +43,24 @@ TOLERANCE_PCT = 20.0  # documented tolerance
 
 MODELS = [
     {"label": "Friction+OU", "collision_model": "Friction", "enable_ou_thermalization": True},
-    {"label": "HSD+OU",      "collision_model": "HSD",      "enable_ou_thermalization": True},
 ]
+REJECTION_MODELS = ["HSD", "HardSphere", "Langevin", "HSS", "GR-HSS", "InteractionPotentialModel"]
+
+
+def expected_rejection(code, output):
+    """A nonzero process alone is not a successful negative contract."""
+    return (type(code) is int and code > 0 and code not in (124, 127) and any(message in output for message in (
+        "HSD/Langevin relaxation law", "OU requires Friction",
+        "enable_ou_thermalization cannot be true when using stochastic collision models",
+        "Production OU is supported only with mobility-based Friction")))
+
+
+def aggregate_contracts(rows):
+    expected = {"Friction+OU", *[m + "+OU" for m in REJECTION_MODELS]}
+    if len(rows) != len(expected) or {r["label"] for r in rows} != expected:
+        return "INCOMPLETE"
+    return "PASS" if all(r["status"] in ("PHYSICAL_VALIDATION_PASS", "EXPECTED_REJECTION")
+                         for r in rows) else "FAIL"
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -53,14 +69,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ICARION_BIN = Path(os.environ.get("ICARION_BIN", PROJECT_ROOT / "build" / "src" / "icarion_main"))
 SPECIES_DB = PROJECT_ROOT / "data" / "species_database_v1.json"
 
-import os
-_RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR")
+from time import time_ns
+
+_RUN_DIR = os.environ.get("ICARION_VALIDATION_RUN_DIR", str(PROJECT_ROOT / "validation/runs" / f"ou-{time_ns()}"))
 if _RUN_DIR:
     RESULTS_DIR = Path(_RUN_DIR) / "results" / "ou_comparison"
 else:
     RESULTS_DIR = PROJECT_ROOT / "validation" / "results" / "ou_thermalization_comparison"
 
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
 # Physical constants
@@ -118,12 +134,9 @@ def _build_config(model_cfg: dict, h5_name: str) -> dict:
                 "environment": {
                     "pressure_Pa": P_PA,
                     "temperature_K": T_GAS_K,
-                    "gas_species": ["He"],
+                    "gas_species": "He",
                 },
-                "fields": {
-                    "electric": {"type": "none"},
-                    "magnetic": {"type": "none"},
-                },
+                "fields": {},
             }
         ],
     }
@@ -154,120 +167,63 @@ def _analyze(h5_path: Path) -> dict:
 
 
 def main() -> int:
-    if not ICARION_BIN.exists():
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
         print(f"ERROR: ICARION binary not found: {ICARION_BIN}", file=sys.stderr)
         return 1
-
-    print("=" * 60)
-    print("Friction+OU vs HSD+OU Thermalization Comparison")
-    print("=" * 60)
-    print(f"  Ion:       {ION_SPECIES}  (mass {ION_MASS_AMU} amu)")
-    print(f"  Gas:       He,  P={P_PA} Pa,  T={T_GAS_K} K")
-    print(f"  Ions:      {N_IONS},  dt={DT_S:.0e} s,  total={TOTAL_TIME_S:.0e} s")
-    print(f"  Seed:      {RNG_SEED} (fixed)")
-    print(f"  Tolerance: final T within ±{TOLERANCE_PCT:.0f}% of T_gas")
-    print()
-
-    results: list[dict] = []
-
-    for model_cfg in MODELS:
-        label = model_cfg["label"]
-        slug = label.replace("+", "_plus_")
-        h5_name = f"ou_comparison_{slug}.h5"
-        h5_path = RESULTS_DIR / h5_name
-        cfg_path = RESULTS_DIR / f"ou_comparison_{slug}.json"
-
-        cfg = _build_config(model_cfg, h5_name)
-        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-
-        print(f"Running {label} …")
-        proc = subprocess.run(
-            [str(ICARION_BIN), str(cfg_path)],
-            capture_output=True,
-            text=True,
-            cwd=PROJECT_ROOT,
-        )
-        if proc.returncode != 0:
-            print(f"  FAILED (exit {proc.returncode})")
-            print(proc.stderr[-500:])
-            results.append({"label": label, "status": "failed", "T_final": float("nan"),
-                            "T_std": float("nan"), "error_pct": float("nan")})
-            continue
-
-        analysis = _analyze(h5_path)
-        ok = analysis["error_pct"] <= TOLERANCE_PCT
-        status = "ok" if ok else "fail"
-        symbol = "✅" if ok else "❌"
-        print(f"  {symbol} T_final = {analysis['T_final']:.1f} ± {analysis['T_std']:.1f} K  "
-              f"(error {analysis['error_pct']:.1f}%,  tolerance ±{TOLERANCE_PCT:.0f}%)")
-        results.append({
-            "label": label,
-            "collision_model": model_cfg["collision_model"],
-            "enable_ou": model_cfg["enable_ou_thermalization"],
-            "status": status,
-            "T_final_K": analysis["T_final"],
-            "T_std_K": analysis["T_std"],
-            "T_expected_K": T_GAS_K,
-            "error_pct": analysis["error_pct"],
-            "tolerance_pct": TOLERANCE_PCT,
-            "h5": str(h5_path),
-        })
-
-    # Write report
-    report_lines = [
-        "# Friction+OU vs HSD+OU Thermalization Comparison\n",
-        f"- Ion: `{ION_SPECIES}` ({ION_MASS_AMU} amu)",
-        f"- Gas: `He`,  P=`{P_PA} Pa`,  T=`{T_GAS_K} K`",
-        f"- Ions: `{N_IONS}`,  dt=`{DT_S:.0e} s`,  total=`{TOTAL_TIME_S:.0e} s`",
-        f"- Seed: `{RNG_SEED}` (fixed for reproducibility)",
-        f"- Tolerance: final T within ±`{TOLERANCE_PCT:.0f}%` of T_gas\n",
-        "| Model | T_final [K] | ±σ [K] | Error [%] | Tolerance [%] | Status |",
-        "|---|---:|---:|---:|---:|---|",
-    ]
-    for r in results:
-        if r["status"] == "failed":
-            report_lines.append(f"| {r['label']} | — | — | — | ±{TOLERANCE_PCT:.0f}% | ❌ FAILED |")
+    RESULTS_DIR.mkdir(parents=True, exist_ok=False)
+    results = []
+    evidence = []
+    for model in [*MODELS, *[dict(label=m + "+OU", collision_model=m,
+                                enable_ou_thermalization=True) for m in REJECTION_MODELS]]:
+        negative = model["collision_model"] in REJECTION_MODELS
+        stem = "ou_comparison_" + model["label"].replace("+", "_plus_")
+        h5_path = RESULTS_DIR / (stem + ".h5")
+        cfg_path = RESULTS_DIR / (stem + ".json")
+        cfg_path.write_text(json.dumps(_build_config(model, h5_path.name), indent=2))
+        command = [str(ICARION_BIN), str(cfg_path)] + (["--dry-run"] if negative else [])
+        code, _, output = run_recorded(command, cwd=PROJECT_ROOT,
+                                      log_path=RESULTS_DIR / (stem + ".log"), timeout=300)
+        row = dict(label=model["label"], contract="negative" if negative else "physical",
+                   returncode=code, status="RUNTIME_FAILURE", physical_status="NOT_APPLICABLE"
+                   if negative else "PHYSICAL_VALIDATION_FAIL")
+        if negative:
+            if expected_rejection(code, output) and not h5_path.exists():
+                row["status"] = "EXPECTED_REJECTION"
+        elif code == 0:
+            try:
+                analysis = _analyze(h5_path)
+                if not np.isfinite([analysis["T_final"], analysis["T_std"], analysis["error_pct"]]).all():
+                    raise ValueError("Nonfinite required OU observable")
+                ok = analysis["error_pct"] <= TOLERANCE_PCT
+                row.update(status="PHYSICAL_VALIDATION_PASS" if ok else "PHYSICAL_VALIDATION_FAIL",
+                           physical_status="PHYSICAL_VALIDATION_PASS" if ok else "PHYSICAL_VALIDATION_FAIL",
+                           T_final_K=analysis["T_final"], T_std_K=analysis["T_std"],
+                           error_pct=analysis["error_pct"], tolerance_pct=TOLERANCE_PCT)
+            except (OSError, ValueError, KeyError) as error:
+                row.update(status="ANALYSIS_FAILURE", error=str(error))
+        results.append(row)
+        log_path = RESULTS_DIR / (stem + ".log")
+        if negative:
+            evidence.append(negative_case_evidence(model["label"], log_path, h5_path,
+                                                  expected_rejection(code, output)))
         else:
-            sym = "✅ ok" if r["status"] == "ok" else "❌ fail"
-            report_lines.append(
-                f"| {r['label']} | {r['T_final_K']:.1f} | {r['T_std_K']:.1f} | "
-                f"{r['error_pct']:.1f} | ±{r['tolerance_pct']:.0f}% | {sym} |"
-            )
-
-    report_lines += [
-        "",
-        "## Interpretation",
-        "",
-        "Both Friction+OU and HSD+OU should thermalize H3O+ ions from a 0.1 K cold start to the gas temperature (300 K).",
-        "The two models use different damping mechanisms:",
-        "- **Friction+OU**: damping gamma derived from ion reduced mobility K0, OU adds thermal noise.",
-        "  Thermalizes via the fluctuation-dissipation relation anchored to K0.",
-        "- **HSD+OU**: damping gamma from hard-sphere collision cross-section, OU adds thermal noise.",
-        "  Thermalizes via momentum-transfer rate across CCS.",
-        "",
-        "Discrepancies between the two final temperatures are expected at short simulation times because",
-        "the thermalization time constant differs (Friction: governed by τ = m/(qγ); HSD: governed by",
-        "τ = 1/(n·CCS·v_th)). Both converge to T_gas given sufficient run length.",
-        "",
-        f"Documented tolerance: ±{TOLERANCE_PCT:.0f}% of T_gas at t={TOTAL_TIME_S:.0e} s, P={P_PA} Pa, seed={RNG_SEED}.",
-    ]
-
-    report_path = RESULTS_DIR / "ou_comparison_report.md"
-    report_path.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
-
-    summary_path = RESULTS_DIR / "ou_comparison_summary.json"
-    summary_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
-
-    print()
-    print(f"Report: {report_path}")
-    print(f"JSON:   {summary_path}")
-
-    failures = [r for r in results if r["status"] != "ok"]
-    if failures:
-        print(f"\nFailed: {[r['label'] for r in failures]}", file=sys.stderr)
-        return 1
-    print("\nAll models passed.")
-    return 0
+            evidence.append(case_evidence(model["label"], log_path, h5_path, "T_final_K" in row,
+                                          row["status"] == "PHYSICAL_VALIDATION_PASS"))
+    status = aggregate_contracts(results)
+    report = dict(**case_counts(evidence), policy="approved-D2-v1", status=status,
+                  physical_passes=sum(r["status"] == "PHYSICAL_VALIDATION_PASS" for r in results),
+                  contract_results=results,
+                  historical_two_positive_result="Preserved separately; not reclassified")
+    for name in ["summary.json", "ou_comparison_summary.json"]:
+        with (RESULTS_DIR / name).open("x") as stream:
+            json.dump(report, stream, indent=2, allow_nan=False)
+    (RESULTS_DIR / "ou_comparison_report.md").write_text(
+        "# Friction/local OU and unsupported configuration contracts\n\n"
+        "Friction retains the original +/-20% temperature criterion. Expected rejection is not "
+        "physical validation. HSD/Langevin relaxation laws remain unestablished.\n\n"
+        + "\n".join(f"- {r['label']}: {r['status']}" for r in results) + "\n")
+    print(json.dumps(report, indent=2))
+    return 0 if status == "PASS" else 1
 
 
 if __name__ == "__main__":

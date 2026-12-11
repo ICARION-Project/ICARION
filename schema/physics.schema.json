@@ -27,15 +27,19 @@
     "enable_space_charge_gpu": {
       "type": "boolean",
       "default": false,
-      "description": "Request the GPU implementation of the space-charge solver when space_charge_model is auto and CUDA is available"
+      "description": "Experimental GPU request; rejected by the validated Runtime until its boundary contract and CUDA parity are validated."
     },
 
     "space_charge_model": {
       "type": "string",
-      "enum": ["auto", "direct", "grid", "gpu"],
+      "enum": ["auto", "direct", "grid", "gpu", "fem_reaction"],
       "default": "auto",
-      "description": "Space charge backend selection. auto uses Direct for small ion counts, Grid for larger ion counts, and may use GPU when enable_space_charge_gpu is true and CUDA is available. direct and grid force the corresponding CPU backend; gpu requires an available CUDA backend."
+      "description": "Physical model selection: direct is a fixed regularized free-space Coulomb-like pair kernel with documented close-pair exclusion and no electrode response; grid uses homogeneous-Dirichlet cylindrical transport walls (no FieldArray or Orbitrap coupling). Experimental fem_reaction uses unsoftened pairs plus fixed-electrode P1 FEM response and requires a provenance-matched FieldSolver reference. auto uses direct below 1000 particles and requires explicit selection above. gpu is currently rejected."
     },
+    "space_charge_grid_nodes": {"type": "integer", "minimum": 8, "default": 64, "description": "Target node count along the largest grid extent, including both endpoints."},
+    "space_charge_fieldsolver_config": {"type": "string", "minLength": 1, "description": "FieldSolver config path for experimental fem_reaction; its mesh and fixed-electrode contract must match every FieldArray's embedded provenance."},
+    "space_charge_relative_tolerance": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 1e-8, "description": "Relative L2 residual of the reduced Dirichlet Poisson system; independent of particle count."},
+    "space_charge_max_iterations": {"type": "integer", "minimum": 1, "default": 5000, "description": "PCG iteration limit; failure to converge aborts the solve."},
 
     "collision_multi_event_mode": {
       "type": "boolean",
@@ -121,13 +125,13 @@
     "enable_ou_thermalization": {
       "type": "boolean",
       "default": false,
-      "description": "Enable global thermalization (e.g. Langevin/friction)"
+      "description": "Enable exact local OU damping and thermal noise for Friction only. The mobility-derived rate, local gas temperature and resolved gas-flow frame are shared with deterministic friction; damping is not applied twice. HSD/Langevin rate laws and production damping are unsupported, with or without OU."
     },
     
     "force_ou_for_stochastic": {
       "type": "boolean",
       "default": false,
-      "description": "Force Ornstein-Uhlenbeck style thermalization for stochastic models"
+      "description": "Legacy flag; cannot override incompatibility with stochastic HSS, GR-HSS or IPM thermalization."
     }
   },
   
@@ -153,6 +157,29 @@
     }
   },
 
+  "allOf": [
+    {"not": {"required": ["collision_model"], "properties": {
+      "collision_model": {"enum": ["HSD", "HardSphere", "Langevin"]}
+    }}},
+    {
+      "if": {"required": ["enable_ou_thermalization"], "properties": {
+        "enable_ou_thermalization": {"const": true}
+      }},
+      "then": {"properties": {"collision_model": {"const": "Friction"}}}
+    },
+    {
+      "if": {"required": ["enable_space_charge", "space_charge_model"], "properties": {
+        "enable_space_charge": {"const": true}, "space_charge_model": {"const": "fem_reaction"}
+      }},
+      "then": {"required": ["space_charge_fieldsolver_config"]}
+    },
+    {
+      "if": {"required": ["space_charge_fieldsolver_config"]},
+      "then": {"required": ["space_charge_model"], "properties": {
+        "space_charge_model": {"const": "fem_reaction"}
+      }}
+    }
+  ],
   "required": ["collision_model"],
   "additionalProperties": false
 }

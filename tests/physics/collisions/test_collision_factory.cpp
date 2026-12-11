@@ -118,7 +118,7 @@ TEST_CASE("CollisionHandlerFactory: OU handler with Friction", "[collision][fact
     auto handler = CollisionHandlerFactory::create(
         fixture.config_,
         nullptr,
-        fixture.gamma_test_,
+        0.0,
         false,
         nullptr
     );
@@ -127,6 +127,19 @@ TEST_CASE("CollisionHandlerFactory: OU handler with Friction", "[collision][fact
     
     auto* ou = dynamic_cast<OUCollisionHandler*>(handler.get());
     REQUIRE(ou != nullptr);
+    REQUIRE(ou->uses_local_mobility());
+    REQUIRE_THROWS_AS(ou->gamma(), std::logic_error);
+    REQUIRE_THROWS_AS(CollisionHandlerFactory::create(
+        fixture.config_, nullptr, fixture.gamma_test_, false), std::invalid_argument);
+}
+
+TEST_CASE("CollisionHandlerFactory rejects double stochastic thermalization", "[collision][factory][ou]") {
+    for (auto model : {CollisionModel::HSS, CollisionModel::GRHSS, CollisionModel::InteractionPotentialModel}) {
+        PhysicsConfig config;
+        config.collision_model = model;
+        config.enable_ou_thermalization = true;
+        REQUIRE_THROWS_AS(CollisionHandlerFactory::create(config, nullptr, 0., false), std::invalid_argument);
+    }
 }
 
 TEST_CASE("CollisionHandlerFactory: OU requires positive gamma", "[collision][factory]") {
@@ -162,20 +175,12 @@ TEST_CASE("CollisionHandlerFactory: Deterministic without OU returns null", "[co
     REQUIRE(handler == nullptr);
 }
 
-TEST_CASE("CollisionHandlerFactory: HSD without OU returns null", "[collision][factory]") {
-    CollisionFactoryTestFixture fixture;
-    fixture.config_.collision_model = ICARION::config::CollisionModel::HSD;
-    fixture.config_.enable_ou_thermalization = false;
-    
-    auto handler = CollisionHandlerFactory::create(
-        fixture.config_,
-        nullptr,
-        0.0,
-        false,
-        nullptr
-    );
-    
-    REQUIRE(handler == nullptr);
+TEST_CASE("CollisionHandlerFactory rejects unwired deterministic models without OU", "[collision][factory]") {
+    for (auto model:{ICARION::config::CollisionModel::HSD,ICARION::config::CollisionModel::Langevin}) {
+        ICARION::config::PhysicsConfig config;config.collision_model=model;
+        REQUIRE_FALSE(config.validate().valid);
+        REQUIRE_THROWS_AS(CollisionHandlerFactory::create(config),std::invalid_argument);
+    }
 }
 
 TEST_CASE("CollisionHandlerFactory: NoCollisions returns null", "[collision][factory]") {
@@ -203,23 +208,12 @@ TEST_CASE("CollisionHandlerFactory: Unknown model throws", "[collision][factory]
     );
 }
 
-TEST_CASE("CollisionHandlerFactory: OU with HSD is valid", "[collision][factory]") {
+TEST_CASE("CollisionHandlerFactory: HSD OU refuses an unestablished relaxation law", "[collision][factory]") {
     CollisionFactoryTestFixture fixture;
     fixture.config_.collision_model = ICARION::config::CollisionModel::HSD;
     fixture.config_.enable_ou_thermalization = true;
-    
-    auto handler = CollisionHandlerFactory::create(
-        fixture.config_,
-        nullptr,
-        fixture.gamma_test_,
-        false,
-        nullptr
-    );
-    
-    REQUIRE(handler != nullptr);
-    
-    auto* ou = dynamic_cast<OUCollisionHandler*>(handler.get());
-    REQUIRE(ou != nullptr);
+    REQUIRE_THROWS_AS(CollisionHandlerFactory::create(
+        fixture.config_, nullptr, fixture.gamma_test_, false, nullptr), std::invalid_argument);
 }
 
 TEST_CASE("CollisionHandlerFactory: Logging enabled works", "[collision][factory]") {
@@ -236,4 +230,15 @@ TEST_CASE("CollisionHandlerFactory: Logging enabled works", "[collision][factory
     );
     
     REQUIRE(handler != nullptr);
+}
+
+TEST_CASE("Unsupported OU combinations reject during validation and construction", "[collision][factory][ou]") {
+    using ICARION::config::CollisionModel;
+    for (auto model:{CollisionModel::NoCollisions,CollisionModel::HSD,CollisionModel::Langevin,
+                    CollisionModel::HSS,CollisionModel::GRHSS,CollisionModel::InteractionPotentialModel}) {
+        ICARION::config::PhysicsConfig config;
+        config.collision_model=model;config.enable_ou_thermalization=true;
+        REQUIRE_FALSE(config.validate().valid);
+        REQUIRE_THROWS_AS(CollisionHandlerFactory::create(config),std::invalid_argument);
+    }
 }

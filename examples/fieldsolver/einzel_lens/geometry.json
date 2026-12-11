@@ -1,0 +1,52 @@
+{
+  "source": "inline",
+  "type": "rotational_symmetric",
+  "domain": {
+    "r_min_m": 0,
+    "r_max_m": 0.006,
+    "z_min_m": 0,
+    "z_max_m": 0.03
+  },
+  "electrodes": [
+    {
+      "id": "entrance_tube",
+      "region": {
+        "surface": "r_max",
+        "z_min_m": 0,
+        "z_max_m": 0.01
+      }
+    },
+    {
+      "id": "gap_0",
+      "region": {
+        "surface": "r_max",
+        "z_min_m": 0.01,
+        "z_max_m": 0.012
+      }
+    },
+    {
+      "id": "center_lens",
+      "region": {
+        "surface": "r_max",
+        "z_min_m": 0.012,
+        "z_max_m": 0.018
+      }
+    },
+    {
+      "id": "gap_1",
+      "region": {
+        "surface": "r_max",
+        "z_min_m": 0.018,
+        "z_max_m": 0.02
+      }
+    },
+    {
+      "id": "exit_tube",
+      "region": {
+        "surface": "r_max",
+        "z_min_m": 0.02,
+        "z_max_m": 0.03
+      }
+    }
+  ]
+}

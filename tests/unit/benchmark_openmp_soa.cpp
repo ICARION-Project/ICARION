@@ -3,10 +3,10 @@
 // Copyright (c) 2026 Christoph Schaefer
 /**
  * @file benchmark_openmp_soa.cpp
- * @brief Benchmark OpenMP performance with SoA vs AoS (Phase 6)
+ * @brief OpenMP timings for two input paths into the same SoA engine.
  * 
- * Tests that SoA eliminates false sharing and achieves near-linear scaling.
- * Compares with AoS (which has severe false sharing on multi-core).
+ * Compares conversion inside/outside the timed interval. Neither arm is an AoS
+ * solver; these timings do not demonstrate elimination of false sharing.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -110,7 +110,7 @@ static double benchmark_soa_threads(size_t n_ions, int n_threads) {
     return duration.count();
 }
 
-// Benchmark AoS with specific thread count
+// Legacy input conversion plus the same SoA engine, at a given thread count.
 static double benchmark_aos_threads(size_t n_ions, int n_threads) {
     omp_set_num_threads(n_threads);
     
@@ -161,7 +161,7 @@ TEST_CASE("OpenMP SoA Scaling", "[soa][openmp][.performance]") {
     }
     
     // Test AoS for comparison
-    std::cout << "\nAoS Performance (for comparison):" << std::endl;
+    std::cout << "\nLegacy input conversion + SoA engine:" << std::endl;
     double aos_1 = benchmark_aos_threads(N_IONS, 1);
     std::cout << "  1 thread:  " << aos_1 << " ms" << std::endl;
     
@@ -181,14 +181,12 @@ TEST_CASE("OpenMP SoA Scaling", "[soa][openmp][.performance]") {
     
     // Analysis
     std::cout << "Analysis:" << std::endl;
-    std::cout << "  SoA vs AoS (4 threads): " << (speedup_4 / aos_speedup_4) << "x better scaling" << std::endl;
-    std::cout << "  Expected: roughly parity or better; benchmark is informational only" << std::endl;
-    std::cout << "  SoA scaling is " << ((speedup_4 >= aos_speedup_4) ? "BETTER or equal" : "WORSE") << " than AoS" << std::endl;
+    std::cout << "  Ratio of input-path scaling factors (same SoA solver): " << (speedup_4 / aos_speedup_4) << std::endl;
+    std::cout << "  Hardware-dependent speedup checks are retained below" << std::endl;
     
     std::cout << "\n================================\n" << std::endl;
     
-    // Verify SoA scales better than AoS - this is the KEY requirement
-    // Informational guardrails: ensure the benchmark is not pathologically slow
+    // Existing hardware-dependent performance gates; no AoS solver comparison.
     REQUIRE(speedup_4 > 0.8);   // Avoid pathological slowdown
     REQUIRE(eff_4 > 20.0);      // At least modest efficiency
 }

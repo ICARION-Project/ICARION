@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <optional>
+#include <sstream>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 
@@ -164,7 +165,9 @@ constexpr double REJECTION_EXPONENT =
     0.2; // 1/order for rejected steps (1/5 for order 5)
 
 // Step control parameters
-constexpr int MAX_REJECT_ATTEMPTS = 10;
+// P1 force jumps can require more than ten trials even well above dt_min.
+// Keep retries bounded without accepting a step that misses the error target.
+constexpr int MAX_REJECT_ATTEMPTS = 32;
 constexpr double SAFETY_MARGIN = 0.9;
 constexpr double MIN_ERROR_THRESHOLD =
     1e-10; // Below this, error estimate unreliable
@@ -995,8 +998,13 @@ RK45Strategy::BatchAdaptiveResult RK45Strategy::step_batch_adaptive(
   }
 
   restore_base();
-  throw std::runtime_error("RK45Strategy: batch adaptive step failed to converge after " +
-                           std::to_string(MAX_REJECT_ATTEMPTS) + " attempts");
+  std::ostringstream message;
+  message.precision(17);
+  message << "RK45Strategy: batch adaptive step failed to converge after "
+          << MAX_REJECT_ATTEMPTS << " attempts; time=" << t
+          << "; scaled_error=" << error << "; next_dt=" << dt_work
+          << "; dt_min=" << dt_min;
+  throw std::runtime_error(message.str());
 }
 
 void RK45Strategy::step_adaptive(IonState &ion, double t, double &dt_inout,

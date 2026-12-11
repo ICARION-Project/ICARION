@@ -19,6 +19,7 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#include "core/physics/spacecharge/SpaceChargeEnergy.h"
 
 namespace ICARION::physics { struct CollisionProvenance; }
 namespace ICARION::io {
@@ -99,6 +100,8 @@ public:
      * @param velocities Flattened velocities [n_steps * n_ions * 3]
      * @param domain_indices Flattened domain indices [n_steps * n_ions]
      * @param species_indices Flattened species pool indices [n_steps * n_ions]
+     * @param energies Optional per-snapshot SC energy components. Required when
+     * the file configuration enables energy output; never inferred from velocities.
      *
      * Faster path for buffered SoA output without IonEnsemble copies.
      * Species indices correspond to the pool written in /ions/.
@@ -112,7 +115,8 @@ public:
         const std::vector<int>& domain_indices,
         const std::vector<uint32_t>& species_indices,
         const std::vector<std::string>* species_pool = nullptr,
-        const std::vector<double>& per_ion_times = {}
+        const std::vector<double>& per_ion_times = {},
+        const std::vector<physics::SpaceChargeEnergy>& energies = {}
     );
     
     /**
@@ -195,6 +199,9 @@ public:
         const std::vector<double>& event_v_rel_before_ms,
         const std::vector<double>& event_sigma_event_m2,
         const std::vector<double>& event_sigma_mt_m2,
+        const std::vector<double>& event_x_m,
+        const std::vector<double>& event_y_m,
+        const std::vector<double>& event_z_m,
         const std::vector<double>& event_radius_m,
         const std::vector<double>& event_vr_before_ms,
         const std::vector<uint8_t>& event_ejected_flag

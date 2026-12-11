@@ -1,76 +1,93 @@
 # Installation
 
-ICARION can be used either from prebuilt release packages or by building the source code.
+Use a prebuilt package for the intended version when one is provided for your
+operating system and architecture. Read its release notes and follow
+[release packages](release-packages.md). If no suitable package is provided, build
+from the source for that version. The project repository is linked from the
+[README](../README.md); a supplied source archive also contains the build files.
 
-## Prebuilt releases
+Choose **Full** when you need to calculate fields, run FieldSolver preprocessing
+or use native FEM/FEM-reaction features. **Core-only** is sufficient for supported
+trajectory calculations with analytical fields or Cartesian FieldArray files
+prepared elsewhere. It omits the field-solving and mesh-building tools. Shared
+examples may include settings that need Full.
 
-For most users, the easiest starting point is the latest release package from the GitHub repository:
+Linux x86-64 CPU builds are demonstrated. Windows x64 has build/install code, but
+native Windows checks must be established for the release you use. Other platform
+support cannot be inferred from these paths. CUDA remains experimental and is not
+needed for the first simulation.
 
-<https://github.com/ICARION-Project/ICARION/releases/latest>
+## Build on Ubuntu or WSL
 
-Download the package for your operating system and follow the release notes and the 
-`ICARION-Launcher-Guide.md`. The package layouts and launcher 
-entry points are summarized in
-[Release packages and launcher](release-packages.md).
-
-## Build from source
-
-A source build is recommended for developers, for users who want to inspect or modify the code, and for systems where no prebuilt package is available.
-
-### Requirements
-
-A typical CPU build requires:
-
-- a C++17 compiler,
-- CMake,
-- HDF5,
-- Eigen3,
-- jsoncpp,
-- nlohmann_json,
-- OpenSSL,
-- BLAS,
-- spdlog,
-- cxxopts,
-- and optionally OpenMP.
-
-On Ubuntu or WSL, the basic dependencies can be installed with:
+Open a terminal in the source directory that contains `CMakeLists.txt`. A working
+C++20 compiler and CMake 3.19 or later are required; see the
+[technical requirements](../docs/PACKAGING.md#build-requirements) for versions and
+optional dependencies. Ubuntu/WSL package names used for a CPU build are:
 
 ```bash
 sudo apt update
-sudo apt install -y \
-  build-essential cmake git pkg-config \
-  libeigen3-dev libjsoncpp-dev nlohmann-json3-dev libhdf5-dev \
-  libssl-dev libopenblas-dev libspdlog-dev libcxxopts-dev
+sudo apt install build-essential cmake git pkg-config libjsoncpp-dev libhdf5-dev libssl-dev libopenblas-dev libspdlog-dev libcxxopts-dev python3 python3-venv
 ```
 
-Then clone and build ICARION:
+Configure and build Full:
 
 ```bash
-git clone https://github.com/ICARION-Project/ICARION.git
-cd ICARION
-
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_GPU_ACCEL=OFF -DICARION_BUILD_TESTS=OFF
+cmake --build build --parallel 2
 ```
 
-Run a basic example:
+Compiling the test suite is optional. Enable `ICARION_BUILD_TESTS` and provide
+Catch2 version 3 or later and the nlohmann-json headers to build it.
+To choose Core-only, use the separate
+configuration in [the packaging reference](../docs/PACKAGING.md#cpu-build-and-private-installation).
+For Windows source builds and experimental CUDA options, use that reference rather
+than translating these Ubuntu package commands.
+
+## Check the executable and run a short example
+
+From the source root:
 
 ```bash
-./build/src/icarion_main examples/ims/ims_basic.json
+./build/src/icarion_main --version
+./build/src/icarion_main --dump-build-info
+./build/src/icarion_main --dry-run examples/ims/ims_basic.json
+./build/src/icarion_main examples/ims/ims_basic.json --set simulation.total_time_s=3e-9 --output-dir ./results/installation-check
 ```
+
+The last command uses the existing IMS example but shortens its duration to three
+base timesteps. It should write
+`results/installation-check/ims_trajectories.h5` and its adjacent configuration
+snapshot. Check the process status, log and HDF5 completion marker. This short run
+checks startup and output; its duration is not suitable for measuring mobility.
+See [output files](output-files.md) before scientific analysis.
 
 ## Optional GPU build
 
-GPU-related code can be compiled if CUDA is available:
+CUDA is experimental and is unnecessary for the first run. The
+[technical build reference](../docs/PACKAGING.md#windows-source-builds-and-cuda)
+explains the option, dependencies and architecture settings. Compiling CUDA does
+not establish hardware or model qualification; retain the documented restrictions.
+
+## Optional installation
+
+You can use the build-tree executable directly. To install into a private directory:
 
 ```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DUSE_GPU_ACCEL=ON
-cmake --build build -j"$(nproc)"
+cmake --install build --prefix "$HOME/.local/icarion"
+"$HOME/.local/icarion/bin/icarion" --version
 ```
 
-!!! warning
-    GPU support should be treated as experimental unless the release notes for the version you are using explicitly state otherwise.
+Use the CLI with explicit example/resource paths for a custom prefix. The Linux
+installed launcher assumes the standard `/usr` resource layout; its portable root
+variant has a different layout. [Release packages](release-packages.md) explains
+those entry points and writable output locations.
 
-After installation, continue with [First simulation](first-simulation.md). For
-command-line flags, see [CLI reference](cli-reference.md). To verify a build, see
-[Validation](validation.md).
+Python is needed for schema checking, analysis and mesh construction, not for a
+basic trajectory run. Install the relevant shipped requirements in a virtual
+environment; [the packaging reference](../docs/PACKAGING.md#build-requirements)
+separates those tasks. Gmsh is needed when building geometry, not for every
+precomputed-field simulation.
+
+Continue with [First simulation](first-simulation.md), [configuration](configuration.md)
+and [CLI workflows](cli-reference.md). Use [troubleshooting](troubleshooting.md)
+if a command fails. Full scientific validation is separate from this installation check.

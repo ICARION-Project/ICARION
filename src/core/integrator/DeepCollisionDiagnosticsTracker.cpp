@@ -55,6 +55,9 @@ void DeepCollisionDiagnosticsTracker::reset(size_t n_ions) {
         event_v_rel_before_ms_.clear();
         event_sigma_event_m2_.clear();
         event_sigma_mt_m2_.clear();
+        event_x_m_.clear();
+        event_y_m_.clear();
+        event_z_m_.clear();
         event_radius_m_.clear();
         event_vr_before_ms_.clear();
         event_ejected_flag_.clear();
@@ -90,6 +93,9 @@ void DeepCollisionDiagnosticsTracker::reset(size_t n_ions) {
     event_v_rel_before_ms_.clear();
     event_sigma_event_m2_.clear();
     event_sigma_mt_m2_.clear();
+    event_x_m_.clear();
+    event_y_m_.clear();
+    event_z_m_.clear();
     event_radius_m_.clear();
     event_vr_before_ms_.clear();
     event_ejected_flag_.clear();
@@ -185,6 +191,9 @@ void DeepCollisionDiagnosticsTracker::note_collision(size_t ion_idx,
     event_v_rel_before_ms_.push_back(v_rel_before_m_s);
     event_sigma_event_m2_.push_back(sigma_event_m2);
     event_sigma_mt_m2_.push_back(sigma_mt_m2);
+    event_x_m_.push_back(pos_m.x);
+    event_y_m_.push_back(pos_m.y);
+    event_z_m_.push_back(pos_m.z);
     event_radius_m_.push_back(radius_m);
     event_vr_before_ms_.push_back(radial_velocity_before_ms);
     event_ejected_flag_.push_back(ion_ejected ? 1u : 0u);
@@ -247,6 +256,9 @@ void DeepCollisionDiagnosticsTracker::write_hdf5(const std::string& hdf5_filenam
         event_v_rel_before_ms_,
         event_sigma_event_m2_,
         event_sigma_mt_m2_,
+        event_x_m_,
+        event_y_m_,
+        event_z_m_,
         event_radius_m_,
         event_vr_before_ms_,
         event_ejected_flag_);

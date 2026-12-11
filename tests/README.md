@@ -1,95 +1,168 @@
-# ICARION Test Suite
+# Software regression tests
 
-**IMPORTANT: CTests vs Validation Suite**
+CMake/CTest and Python tests check defined software and numerical contracts.
+[Scientific validation](../validation/README.md) additionally needs physical references,
+observables, uncertainty and applicable criteria. A test source, a registered CTest,
+a Catch2 case, a pytest parameter expansion, an assertion and a completed run are
+different inventory units. No test-count total alone establishes acceptance.
 
-This directory contains **CTests** - regression tests for CI/CD (generally short; some benchmarks/GPU tests can run longer).
+## Configure, discover and run
 
-For scientific validation (long, high-fidelity tests for publications), see `validation/` directory.
+Use C++20, CMake >=3.19 and the build dependencies in
+[the developer guide](../docs/DEVELOPERS_GUIDE.md#source-and-build-environment).
+Enable `ICARION_BUILD_TESTS`; Catch2 >=3 and the instrument test's nlohmann-json
+headers are required. Python regressions need their corresponding requirements.
+Full is the default; `ICARION_BUILD_CORE_ONLY=ON` selects a separate Core build.
+CUDA tests require a CUDA-enabled build and suitable hardware where assumed.
 
-## CTests vs Validation Suite
+After building the relevant targets, inspect and run from the source root:
 
-| Aspect | CTests (`tests/`) | Validation Suite (`validation/`) |
-|--------|-------------------|----------------------------------|
-| **Purpose** | Regression testing, CI/CD | Scientific validation for papers |
-| **Runtime** | Seconds to minutes (varies; benchmarks/GPU tests can be longer) | Up to ~30 minutes per test |
-| **Ensemble Size** | Varies (10-50k ions depending on test) | Large (1k-10k ions typical) |
-| **Output** | Pass/Fail | Plots, tables, quantitative metrics |
-| **Frequency** | In CI when configured | Before releases/publications |
-
----
-
-Test organization and quick pointers for the current v1.1.0 branch.
-
-## Layout
-
-```
-tests/
-├── instruments/    # Instrument physics (IMS, Orbitrap, TOF, LQIT, Quadrupole, FTICR, domain transitions)
-├── physics/        # Forces, collisions, reactions, space charge
-├── integrator/     # RK4/RK45/Boris, SimulationEngine, domains, boundaries, RNG
-├── config/         # Loaders/validators for config, species/reactions, waveforms, field arrays
-├── io/             # HDF5 writer tests
-├── integration/    # End-to-end main.cpp pipeline
-├── gpu/            # GPU-specific kernels (boundaries, space charge, interpolation)
-├── unit/           # SoA benchmarks/tests (IonEnsemble, SimulationEngine SoA, OpenMP benchmarks)
-├── utils/          # Hashing utilities
-├── helpers/        # Test utilities (headers only)
-```
-
-## CTests by Area
-
-Current CPU-only build (`ctest -N`) exposes 76 tests. Each entry lists the CTest name followed by the source file.
-
-- **Unit/SoA/benchmarks:** `test_ion_ensemble` (`test_ion_ensemble.cpp`), `test_simulation_engine_soa` (`test_simulation_engine_soa.cpp`), `benchmark_soa_performance` (`benchmark_soa_performance.cpp`), `benchmark_openmp_soa` (`benchmark_openmp_soa.cpp`), `test_domain_manager_lookup` (`test_domain_manager_lookup.cpp`), `benchmark_domain_lookup` (`benchmark_domain_lookup.cpp`)
-- **Config:** `ConfigLoader` (`test_config_loader.cpp`), `ConfigOverride` (`test_config_override.cpp`), `WaveformTypes` (`test_waveform_types.cpp`), `WaveformLoader` (`test_waveform_loader.cpp`), `SpeciesLoaderSmoke` (`test_species_loader.cpp`), `SpeciesLoaderUnit` (`test_species_loader_unit.cpp`), `ReactionLoaderUnit` (`test_reaction_loader_unit.cpp`), `ReactionValidation` (`test_reaction_validation.cpp`), `DatabaseIntegration` (`test_database_integration.cpp`), `IonLoader` (`test_ion_loader.cpp`), `FieldArrayTermsLoader` (`test_field_array_terms_loader.cpp`), `FieldArrayE2E` (`test_field_array_e2e.cpp`)
-- **I/O and utils:** `HDF5Writer` (`test_hdf5_writer.cpp`), `HDF5WriterV2` (`test_hdf5_writer_v2.cpp`), `test_hash` (`test_hash.cpp`)
-- **Forces and fields:** `ForceRegistry` (`test_force_registry.cpp`), `ElectricFieldForce` (`test_electric_field_force.cpp`), `TIMSAxialFieldModel` (`test_tims_axial_field_model.cpp`), `FieldModelParity` (`test_field_model_parity.cpp`), `FieldModelProvider` (`test_field_model_provider.cpp`), `MagneticAndDampingForces` (`test_magnetic_damping_forces.cpp`), `ForceIntegration` (`test_force_integration.cpp`), `GasFlowTransport` (`test_gas_flow_transport.cpp`)
-- **Collisions:** `CollisionGeometry` (`core/test_collision_geometry.cpp`), `VelocitySampling` (`core/test_velocity_sampling.cpp`), `CollisionKernels` (`test_collision_kernels.cpp`), `CollisionFactory` (`test_collision_factory.cpp`), `GrHssCollisionHandler` (`test_gr_hss_collision_handler.cpp`), `HSSCollisionHandler` (`test_hss_collision_handler.cpp`), `OUCollisionHandler` (`test_ou_collision_handler.cpp`), `GeometryUtils` (`test_geometry_utils.cpp`), `CollisionEnergyConservation` (`test_collision_energy_conservation.cpp`), `LegacyEhssSamplesLoader` (`test_legacy_ehss_samples_loader.cpp`), `InteractionPotentialCollisionHandler` (`test_interaction_potential_collision_handler.cpp`), `InteractionPotentialPrecomputeSmoke` (`test_ipm_precompute_smoke.py`), `TemperatureScaling` (`test_temperature_scaling.cpp`), `MultiGasCollision` (`test_multi_gas_collision.cpp`), `CollisionSoAParity` (`test_collision_soa_parity.cpp`)
-- **Reactions:** `StochasticReactionHandler` (`test_stochastic_reaction_handler.cpp`), `ReactionFactory` (`test_reaction_factory.cpp`), `MultiGasReaction` (`test_multi_gas_reaction.cpp`), `ReactionSoAParity` (`test_reaction_soa_parity.cpp`)
-- **Space charge:** `PoissonSolver` (`test_poisson_solver.cpp`), `ChargeDeposition` (`test_charge_deposition.cpp`), `SpaceChargeIntegration` (`test_space_charge_integration.cpp`), `SpaceChargeDirectModel` (`test_space_charge_model_direct.cpp`), `SpaceChargeFactory` (`test_space_charge_factory.cpp`), `SpaceChargeGridModelParity` (`test_space_charge_model_parity.cpp`), `SpaceChargeGPUModelTest` (`test_space_charge_gpu_model.cpp`)
-- **Integrator/engine:** `test_rk4_strategy` (`test_rk4_strategy.cpp`), `test_rk45_strategy` (`test_rk45_strategy.cpp`), `test_boris_strategy` (`test_boris_strategy.cpp`), `test_domain_manager` (`test_domain_manager.cpp`), `test_output_manager` (`test_output_manager.cpp`), `test_simulation_engine` (`test_simulation_engine.cpp`), `test_simulation_engine_per_ion_dt` (`test_simulation_engine_per_ion_dt.cpp`), `test_rk45_per_ion_dt` (`test_rk45_per_ion_dt.cpp`), `test_simulation_engine_adaptive_sc` (`test_simulation_engine_adaptive_sc.cpp`), `test_domain_geometry` (`test_domain_geometry.cpp`), `test_boundary_actions` (`test_boundary_actions.cpp`), `test_engine_rng_compaction` (`test_engine_rng_compaction.cpp`)
-- **Integration:** `test_main_integration` (`test_main_integration.cpp`)
-- **Instruments:** `InstrumentBasic` (`test_instrument_basic.cpp`), `IMSDrift` (`test_ims_drift.cpp`), `TOFFlightTime` (`test_tof_flight_time.cpp`), `LQITStability` (`test_lqit_stability.cpp`), `OrbitrapFrequency` (`test_orbitrap_frequency.cpp`), `DomainTransition` (`test_domain_transition.cpp`), `FTICRCyclotron` (`test_fticr_cyclotron.cpp`), `QuadrupoleFilter` (`test_quadrupole_filter.cpp`)
-- **GPU-only tests:** additional CUDA tests are built only with `-DUSE_GPU_ACCEL=ON`; examples include `test_gpu_collision_parity.cpp`, `test_gpu_reaction_parity.cpp`, `test_gpu_boundaries.cpp`, `test_gpu_space_charge.cpp`, and `test_gpu_field_interpolation.cpp`.
-- **Quarantined source:** `tests/integrator/quarantined/test_integration_batch_dt.cpp` is not part of CTest because it white-boxed the private `SimulationEngine::perform_integration()` method.
-
-## Coverage Snapshot (v1.1.0 branch)
-
-- **Instruments:** IMS, TIMS axial ramp fields, LQIT, Orbitrap, TOF, Quadrupole, FTICR, multi-domain transitions
-- **Integrators:** RK4, RK45 adaptive/fixed behavior, RK45 per-ion dt handling, Boris, adaptive space-charge stage refresh, boundary actions, RNG/compaction determinism
-- **Forces:** Electric and field-model providers, magnetic, damping, gas-flow transport, space charge, registry superposition
-- **Collisions:** HSS, GR-HSS, OU, interaction-potential collisions, legacy EHSS offline-sample loading, geometry kernels, velocity sampling, energy diagnostics, temperature scaling, multi-gas cases, CPU SoA parity
-- **Reactions:** Stochastic handler, factory setup, multi-gas mixtures, loader/validation rules, CPU SoA parity
-- **Space Charge:** Direct/grid model selection, Poisson solver, charge deposition, integration tests, CPU/GPU-model availability behavior
-- **Config:** Loaders/validators for configs, species, reactions, ions, waveforms, field-array terms, field-array E2E, database integration
-- **I/O:** HDF5 writer and HDF5 v2 regression coverage
-- **SoA/Unit:** IonEnsemble, SimulationEngine SoA, OpenMP/SoA benchmarks, domain lookup benchmarks
-
-## Running Tests
-
-From `build/`:
 ```bash
-ctest --output-on-failure
+ctest --test-dir build -N
+ctest --test-dir build --output-on-failure -R '^(AnalysisContracts|NumericSpeciesReader)$'
 ```
 
-Run a specific binary:
+For structured discovery:
+
 ```bash
-./tests/instruments/test_ims_drift
-./tests/physics/forces/test_electric_field_force
+ctest --test-dir build --show-only=json-v1
 ```
 
-Catch2 tags (where present):
+Discovery can succeed in a configured tree whose executables have not been built.
+It is not a test pass. Build the required targets before execution. CTest also invokes
+Python/scripts and fixtures; its entries are not all standalone C++ binaries.
+`ctest -j` runs independent test processes concurrently; it does not enable OpenMP
+inside a simulation. Check output ownership, memory and shared fixtures before
+parallel execution. Preserve fresh logs and process statuses.
+
+## Current registration and layout
+
+With tests ON, CUDA OFF and Python available, the current source graph discovers
+104 Full and 96 Core CTests. The JsonLogging registration contains 19 internal logging cases. The separate
+standalone Python acceptance inventory contains 484 distinct nodes; those logging
+cases are not added to that count. These are configuration-specific discovery counts,
+not executed-case or assertion totals. Reconfigure and discover after a change;
+do not carry these numbers into a different source/build identity.
+
+| Directory | Representative registered coverage |
+| --- | --- |
+| `unit/` | IonEnsemble, engine SoA, domain lookup and SoA/OpenMP benchmarks. Benchmarks can take longer than unit tests. |
+| `config/` | Loaders, overrides, waveforms, species/reactions/ions, schemas, FieldArray terms, analytical fixture and Full-only FieldSolver loader. |
+| `io/`, `utils/` | HDF5 writer/full-minimal compatibility, annotations, hashes and Full-only field writer. |
+| `physics/forces/` | Force composition, analytical/provider fields, RF/reduced-field behavior and documentation/audit regressions. |
+| `physics/collisions/` | HSS/GR-HSS geometry, kinematics, sampling, precompute/schema contracts, energy, mixture and IPM tests. |
+| `physics/reactions/` | Stochastic handler/factory, mixtures and CPU SoA parity; conditional GPU parity. |
+| `physics/spacecharge/` | Direct/grid/factory, deposition/Poisson, synchronized coupling and hardening. Full-only fixture sections are conditional. |
+| `physics/fieldsolver/` | Full-only public/backend/artifact/native/P1/P2 analytical contracts. A single executable can contain many cases. |
+| `integrator/` | RK4/RK45/Boris, engine clocks, domains, lifecycle, boundary actions, RNG compaction, switching and ring contact. |
+| `integration/` | Main/config/output/preprocessor workflows, Python readers, endpoint absorption, output contracts and examples. |
+| `gpu/` | Conditional CUDA helper/kernel tests; these do not add a general supported production GPU model. |
+
+The eight additional Full registrations are `FieldSolverConfigLoader`,
+`FieldSolverContracts`, `FieldWriter`, `FieldSolverPreprocessor`, `TwimsFieldDomain`,
+`FieldSolverPortableProject`, `NativeTetFieldWorkflow` and
+`FieldSolverEinzelLensExample`. Core also has `SpaceChargeGPUModelTest` for
+availability behavior; that does not make runtime GPU space charge supported.
+Other tests may compile different internal sections under Full/Core even when
+the CTest name is the same.
+
+CMake under collision, reaction, integrator and GPU directories conditionally adds
+CUDA tests, including integration/interpolation, collision/reaction parity and helper
+boundaries/space-charge/damping. The CPU discovery counts exclude those branches.
+Some tests assume a device rather than skip; hardware absence is not parity evidence.
+
+## Fixtures and recent regressions
+
+`FieldArrayE2EFixture` generates and verifies the analytical map under the test build
+directory; `FieldArrayE2E` declares that fixture dependency. It is not a requirement
+to overwrite the source examples. Other integration tests generate private fields,
+configurations or HDF5 data and need a matching built main/fieldsolver executable.
+
+Keep these registered contracts in the inventory when changing related components:
+
+- `DocumentationCorrections` and `ReleaseAuditRegressions`: supported/rejected
+  configuration, waveform/phase and analytical/interface regressions.
+- `ConfigLoader`, `ConfigOverride` and loader tests: database selection, snapshots,
+  semantic validation and invalid schedule/configuration handling.
+- `test_rk4_strategy`, `FieldModelProvider`, `AbsorbRk4Endpoint`: stages/endpoint,
+  typed field-support failures, initial-state rejection, retained state/time/reason
+  and unaffected ions. The endpoint integration case exercises serial and OpenMP.
+- `StochasticReactionHandler`: concurrent CPU reaction statistics and existing
+  reaction behavior; no universal CUDA statistics claim.
+- `HDF5Writer`, `HDF5WriterV2`, `FieldArrayEmbedding`, `CollisionResultContract`:
+  output metadata/species pools, compatibility and input/diagnostic contracts.
+- `AnalysisContracts` and `NumericSpeciesReader`: shared numeric/string species
+  histories, malformed mappings, birth/death semantics and analysis populations.
+- `WaveformRK4`, `RingContacts`, `NativeTetFieldWorkflow` and native FieldSolver
+  cases: scheduling, connected segment support and physical-contact restrictions.
+
+Standalone reader checks use an explicit source root:
+
 ```bash
-./tests/instruments/test_instrument_basic "[fast]"
-ctest -E "slow|performance"   # skip marked slow/perf tests if any
+PYTHONDONTWRITEBYTECODE=1 python3 tests/integration/test_analysis_contracts.py .
+PYTHONDONTWRITEBYTECODE=1 python3 tests/integration/test_species_reader.py .
 ```
 
-If CTest times out in constrained environments, run the desired binary directly (all CTests are standalone executables under `build/tests/...`). Some SimulationEngine tests write HDF5 files to `/tmp`.
+These do not replace end-to-end producer, installed-resource or scientific tests.
+Packaging checks live partly in `.github/workflows/release-packages.yml`; installed
+resource layouts, launchers and platforms require actual package checks outside the
+basic CTest count. The FieldSolver workflow is path-filtered and has additional
+scientific stages. A CI workflow file is a plan, not an execution receipt.
 
-## Notes and Known Status
+## Python tests and source-only diagnostics
 
-- GPU-specific tests are only built with `-DUSE_GPU_ACCEL=ON` (defines `ICARION_USE_GPU`); some assume a CUDA device and do not skip if none is available. `SpaceChargeGPUModelTest` is present in CPU-only builds because it validates CPU-side availability/fallback behavior.
-- GR-HSS/HSS mobility and thermalization tests have stochastic tolerance; occasional seed sensitivity may appear—rerun if needed.
-- Space-charge GPU model is opt-in (`physics.enable_space_charge_gpu`) and falls back automatically; GPU tests validate helper behavior while CPU-only builds exercise the stub.
+FieldSolver pytest includes contract, gate, schema, analytical/reference and mock
+regressions. Collection requires the scientific dependencies in
+`requirements-fieldsolver-validation.txt` as well as pytest and the configured
+repository-owned JUnit plugin. Read `pyproject.toml`; disabling third-party plugin
+autoload does not remove that explicit plugin requirement.
 
-For full test intent/details, see the individual test files.
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest validation/scripts/fieldsolver/tests --collect-only -q
+```
+
+Current collection expands 458 pytest cases with the required environment. It
+executes none. A different dependency/source identity can change or fail collection.
+A full run can invoke substantial field/reference fixtures; choose a bounded subset
+when answering a specific regression question.
+
+The additional `validation/scripts/tests/test_framework_contracts.py` is outside
+that FieldSolver directory and outside CTest registration. Other diagnostic collision
+sources and `integrator/quarantined/test_integration_batch_dt.cpp` are not automatically
+CTest runs. Consult actual `add_executable` and `add_test` declarations rather than
+assuming a file is registered. Some targets are build-only diagnostics.
+
+<a id="known-test-inconsistency"></a>
+
+### Framework and validation-helper regressions
+
+The framework field-method regression evaluates both `enum` and `const` schema
+constraints. It checks that default/legacy Cartesian selectors do not select native
+FEM implicitly, and that explicit native selection rejects legacy-only options.
+It does not require production schema changes to match an outdated enum inventory.
+
+`validation/scripts/tests/test_validation_helpers.py` checks analytical Orbitrap
+frequencies, species/mass selection and equivalent string/numeric histories, import
+and standalone behavior, singular-analyzer compatibility, negative/zero/positive TIMS
+terminations, unchanged positive-proxy gates and schema mutation controls.
+These 18 cases are outside the 458-case FieldSolver directory collection and are
+not additional CTest registrations. Run the complete focused Python group with:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest validation/scripts/fieldsolver/tests/test_scientific_claims.py validation/scripts/tests/test_framework_contracts.py validation/scripts/tests/test_validation_helpers.py -q
+```
+
+This selects 47 existing claim/framework cases and 18 helper regressions. None of
+these discovery numbers counts the full scientific acceptance campaign as executed.
+
+## Evidence and scientific acceptance
+
+Keep commands, return codes, discovered names, actual testcase nodes and source/
+executable/input hashes. Release evidence helpers require nonempty, consistent JUnit
+inventories and reject failures/errors/skips; a console “passed” line is insufficient.
+Catch2 hidden or may-fail cases and unregistered diagnostics need explicit accounting.
+Use new CTest control/log directories when reusing immutable historical build evidence.
+
+Reconcile a changed source/test graph with source/import, test-list and model-specific
+evidence bindings. Do not change those bindings implicitly or substitute successful
+smoke tests for required scientific, platform/package or strict documentation checks.

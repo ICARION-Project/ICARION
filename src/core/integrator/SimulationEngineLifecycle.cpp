@@ -79,6 +79,7 @@ std::vector<int> SimulationEngine::prepare_ions_for_integration(core::IonEnsembl
     auto* active = ensemble.active_data();
     auto* born = ensemble.born_data();
     const bool use_omp = parallel_enabled_;
+    const bool synchronized_sc = has_space_charge_model();
 
     #pragma omp parallel if(use_omp)
     {
@@ -87,6 +88,7 @@ std::vector<int> SimulationEngine::prepare_ions_for_integration(core::IonEnsembl
             if (!born[i] && current_time_ >= ensemble.birth_time(i)) {
                 born[i] = 1;
                 active[i] = 1;
+                if (synchronized_sc) ensemble.set_time(i, current_time_);
             }
 
             if (!active[i] || !born[i]) {
@@ -140,6 +142,14 @@ void SimulationEngine::finalize_ions_after_integration(core::IonEnsemble& ensemb
             }
 
             const Vec3 pos_after(pos_x[i], pos_y[i], pos_z[i]);
+            if (static_cast<size_t>(i) < localized_absorption_.size() && localized_absorption_[i]) {
+                // Collisions used only the elapsed time up to this accepted
+                // event. A boundary point itself is not an exterior RK trial.
+                ensemble.set_time(i, ensemble.time(i) + dt_used_per_ion[static_cast<size_t>(i)]);
+                ensemble.set_death_time(i, ensemble.time(i));
+                active[i] = 0;
+                continue;
+            }
             int new_domain_idx;
             {
                 PROFILE_SCOPE_IF_ENABLED("Boundary Checks");
@@ -150,7 +160,10 @@ void SimulationEngine::finalize_ions_after_integration(core::IonEnsemble& ensemb
                 new_domain_idx = domain_manager_->forward_axial_bridge_domain(prev_dom, pos_after);
                 if (new_domain_idx < 0) {
                     active[i] = 0;
-                    ensemble.set_death_time(i, current_time_);
+                    // Boundary detection is at the accepted endpoint, not the
+                    // beginning of the step (no continuous impact localization).
+                    ensemble.set_time(i, ensemble.time(i) + dt_used_per_ion[static_cast<size_t>(i)]);
+                    ensemble.set_death_time(i, ensemble.time(i));
                     continue;
                 }
             } else {
@@ -183,7 +196,7 @@ void SimulationEngine::finalize_ions_after_integration(core::IonEnsemble& ensemb
 
             if (!position_valid || !velocity_valid) {
                 active[i] = 0;
-                ensemble.set_death_time(i, current_time_);
+                ensemble.set_death_time(i, ensemble.time(i));
 
                 if (!config_.simulation.enable_safety_logging) {
                     std::cerr << "Warning: Ion " << i << " has invalid state at t = "

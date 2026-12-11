@@ -29,7 +29,9 @@ double thermal_energy_eV(double T_K) {
 }
 
 GeometryMap load_h3o_geometry() {
-    return ICARION::physics::load_geometry_map({"H3O+"}, "../../../../data/molecules");
+    // Strict loading rejects missing/empty geometry rather than using a CCS fallback.
+    return ICARION::physics::load_geometry_map(
+        {"H3O+"}, ICARION_TEST_DATA_DIR "/molecules", true);
 }
 
 static bool run_collision(GrHssCollisionHandler& handler,

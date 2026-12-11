@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 Adaptive SC vs. fixed-step RK4 parity test (CPU, Direct SC)
 
@@ -18,15 +21,19 @@ Outputs:
     - Summary: RMS pos/vel error and acceptance stats
 """
 
+import argparse
+import hashlib
 import json
+import os
 import subprocess
+from datetime import datetime
+from pathlib import Path
+
 import h5py
 import numpy as np
-from pathlib import Path
-from datetime import datetime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-ICARION_BIN = REPO_ROOT / "build" / "src" / "icarion_main"
+ICARION_BIN = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 VALIDATION_DIR = REPO_ROOT / "validation"
 RESULTS_DIR = VALIDATION_DIR / "results" / "adaptive_sc_parity"
 LOGS_DIR = VALIDATION_DIR / "logs"
@@ -81,7 +88,7 @@ def config_template(integrator: str, dt_s: float, traj_name: str):
                 }
             }]
         },
-        "species_database_path": str(SPECIES_DB_PATH),
+        "species_database": str(SPECIES_DB_PATH),
         "domains": [{
             "name": "sc_parity",
             "instrument": "IMS",
@@ -106,14 +113,21 @@ def run(config: dict, name: str, log_handle):
         json.dump(config, f, indent=2)
 
     log(f"▶ Running {name} ({config['simulation']['integrator']} dt={config['simulation']['dt_s']})", log_handle)
-    res = subprocess.run(
-        [str(ICARION_BIN), str(config_path)],
-        capture_output=True,
-        text=True,
-        timeout=300
-    )
+    command = [str(ICARION_BIN), str(config_path)]
+    record = {"command": command,
+              "binary_sha256": hashlib.sha256(ICARION_BIN.read_bytes()).hexdigest(),
+              "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest()}
+    with config_path.with_suffix(".stdout").open("x") as stdout, config_path.with_suffix(".stderr").open("x") as stderr:
+        try:
+            res = subprocess.run(command, stdout=stdout, stderr=stderr, timeout=300)
+            record["returncode"] = res.returncode
+        except subprocess.TimeoutExpired:
+            record["status"] = "TIMEOUT"
+            raise
+        finally:
+            config_path.with_suffix(".process.json").write_text(json.dumps(record, indent=2) + "\n")
     if res.returncode != 0:
-        log(f"  ❌ failed (rc={res.returncode}) stderr tail:\n{res.stderr[-400:]}", log_handle)
+        log(f"  failed (rc={res.returncode}); see retained stderr", log_handle)
         raise RuntimeError(f"{name} failed")
     log(f"  ✓ done", log_handle)
     return RESULTS_DIR / config["output"]["trajectory_file"]
@@ -122,10 +136,25 @@ def load_state(h5_path: Path):
     with h5py.File(h5_path, "r") as f:
         pos = f["/trajectory/positions"][-1]  # last step
         vel = f["/trajectory/velocities"][-1]
+    if (pos.ndim != 2 or pos.shape != (NUM_IONS, 3) or vel.shape != pos.shape
+            or not np.isfinite(pos).all() or not np.isfinite(vel).all()):
+        raise ValueError("Missing or nonfinite final particle state")
     return pos, vel
 
-def main():
-    LOGS_DIR.mkdir(exist_ok=True)
+def main(argv=None):
+    global ICARION_BIN, RESULTS_DIR, LOGS_DIR
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--icarion-bin", type=Path, default=ICARION_BIN)
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args(argv)
+    ICARION_BIN = args.icarion_bin.resolve()
+    if not ICARION_BIN.is_file() or not os.access(ICARION_BIN, os.X_OK):
+        parser.error(f"ICARION binary is not executable: {ICARION_BIN}")
+    parent = Path(os.environ.get("ICARION_VALIDATION_RUN_DIR", VALIDATION_DIR / "runs"))
+    output = args.output_dir or parent / ("adaptive-sc-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    output.mkdir(parents=True, exist_ok=False)
+    RESULTS_DIR, LOGS_DIR = output / "results", output / "logs"
+    LOGS_DIR.mkdir()
     log_path = LOGS_DIR / "ADAPTIVE_SC_PARITY.txt"
     with open(log_path, "w") as log_handle:
         log(f"Adaptive SC parity run {datetime.utcnow().isoformat()}Z", log_handle)
@@ -153,10 +182,11 @@ def main():
         log(f"RMS velocity error: {rms_vel:.3e} m/s", log_handle)
 
         # Simple acceptance criteria: errors should be small relative to cloud size/thermal speeds
-        if rms_pos > 1e-5 or rms_vel > 1e-1:
+        if not np.isfinite([rms_pos, rms_vel]).all() or rms_pos > 1e-5 or rms_vel > 1e-1:
             log(f"❌ Parity FAILED (errors too large)", log_handle)
             raise SystemExit(1)
         log(f"✅ Parity PASSED", log_handle)
+        log("Integrator parity only; PHYSICAL_VALIDATION_NOT_ESTABLISHED", log_handle)
 
 if __name__ == "__main__":
     main()

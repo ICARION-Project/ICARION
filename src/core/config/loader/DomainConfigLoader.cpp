@@ -5,6 +5,7 @@
 #include "WaveformLoader.h"
 #include "../conversion/UnitConverter.h"
 #include "core/log/Logger.h"
+#include "utils/constants.h"
 #include <stdexcept>
 #include <iostream>
 
@@ -80,6 +81,9 @@ DomainConfig DomainConfigLoader::load(
     if (json.isMember("boundary")) {
         config.boundary = load_boundary(json["boundary"], config.environment.temperature_K);
     }
+    if(config.fields.rf.reference_radius_m && config.instrument!=Instrument::IMS &&
+       config.instrument!=Instrument::TWIMS)
+        throw std::runtime_error("RF reference_radius_m currently requires IMS/TWIMS");
     // Boundary actions are optional (default: absorption)
     
     // === Solver ===
@@ -165,13 +169,23 @@ EnvironmentConfig DomainConfigLoader::load_environment(
     }
     
     // Gas species
-    if (json.isMember("gas_species") && json["gas_species"].isString()) {
+    if (json.isMember("gas_species")) {
+        if (!json["gas_species"].isString())
+            throw std::runtime_error("gas_species must be a string");
         env.gas_species = json["gas_species"].asString();
     }
 
     // Gas mixture
-    if (json.isMember("gas_mixture") && json["gas_mixture"].isArray()) {
+    if (json.isMember("gas_mixture")) {
+        if (!json["gas_mixture"].isArray())
+            throw std::runtime_error("gas_mixture must be an array");
         for (const auto& comp_json : json["gas_mixture"]) {
+            if (!comp_json.isObject() || !comp_json["species"].isString() ||
+                !comp_json["mole_fraction"].isNumeric())
+                throw std::runtime_error("gas_mixture requires species and numeric mole_fraction");
+            for (const char* flag : {"participates_in_collisions", "participates_in_reactions"})
+                if (comp_json.isMember(flag) && !comp_json[flag].isBool())
+                    throw std::runtime_error(std::string("Gas mixture flag must be boolean: ") + flag);
             GasMixtureComponent comp;
             if (comp_json.isMember("species") && comp_json["species"].isString()) {
                 comp.species = comp_json["species"].asString();
@@ -191,6 +205,10 @@ EnvironmentConfig DomainConfigLoader::load_environment(
             if (comp_json.isMember("participates_in_reactions") && comp_json["participates_in_reactions"].isBool()) {
                 comp.participates_in_reactions = comp_json["participates_in_reactions"].asBool();
             }
+            if (!EnvironmentConfig::supports_gas(comp.species, true) && comp.is_reaction_reservoir() &&
+                (!comp_json["participates_in_collisions"].isBool() ||
+                 !comp_json["participates_in_reactions"].isBool()))
+                throw std::runtime_error("A reaction-only reservoir must explicitly set both participation flags");
             env.gas_mixture.push_back(comp);
         }
     }
@@ -311,6 +329,8 @@ FieldsConfig DomainConfigLoader::load_fields(const Json::Value& json, const std:
                     term.kind = FieldsConfig::FieldArrayTerm::ScaleKind::DC_Radial;
                 } else if (kind_str == "RF") {
                     term.kind = FieldsConfig::FieldArrayTerm::ScaleKind::RF;
+                } else if (kind_str == "TWIMS") {
+                    term.kind = FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS;
                 } else {
                     throw std::runtime_error("Unknown scale_type: " + kind_str);
                 }
@@ -325,6 +345,97 @@ FieldsConfig DomainConfigLoader::load_fields(const Json::Value& json, const std:
             }
             if (term_json.isMember("frequency_Hz") && term_json["frequency_Hz"].isNumeric()) {
                 term.frequency_Hz = term_json["frequency_Hz"].asDouble();
+            }
+            if (term_json.isMember("twims_amplitude_V") && term_json["twims_amplitude_V"].isNumeric()) {
+                term.twims_amplitude_V = term_json["twims_amplitude_V"].asDouble();
+            }
+            if (term_json.isMember("twims_offset_V") && term_json["twims_offset_V"].isNumeric()) {
+                term.twims_offset_V = term_json["twims_offset_V"].asDouble();
+            }
+            if (term_json.isMember("twims_frequency_Hz") && term_json["twims_frequency_Hz"].isNumeric()) {
+                term.twims_frequency_Hz = term_json["twims_frequency_Hz"].asDouble();
+            }
+            if (term_json.isMember("twims_wavelength_m") && term_json["twims_wavelength_m"].isNumeric()) {
+                term.twims_wavelength_m = term_json["twims_wavelength_m"].asDouble();
+            }
+            if (term_json.isMember("twims_electrode_position_m") && term_json["twims_electrode_position_m"].isNumeric()) {
+                term.twims_electrode_position_m = term_json["twims_electrode_position_m"].asDouble();
+            }
+            if (term_json.isMember("twims_phase_rad") && term_json["twims_phase_rad"].isNumeric()) {
+                term.twims_phase_rad = term_json["twims_phase_rad"].asDouble();
+            }
+            if (term_json.isMember("twims_waveform") && term_json["twims_waveform"].isString()) {
+                const std::string waveform = term_json["twims_waveform"].asString();
+                if (waveform == "sinusoidal") {
+                    term.twims_waveform = FieldsConfig::FieldArrayTerm::TwimsWaveformKind::Sinusoidal;
+                } else if (waveform == "asymmetric_square") {
+                    term.twims_waveform = FieldsConfig::FieldArrayTerm::TwimsWaveformKind::AsymmetricSquare;
+                } else {
+                    throw std::runtime_error("Unknown twims_waveform: " + waveform);
+                }
+            }
+            if (term_json.isMember("twims_duty_cycle") && term_json["twims_duty_cycle"].isNumeric()) {
+                term.twims_duty_cycle = term_json["twims_duty_cycle"].asDouble();
+                if (term.twims_duty_cycle < 0.0 || term.twims_duty_cycle > 1.0) {
+                    throw std::runtime_error("twims_duty_cycle must be in [0,1]");
+                }
+            }
+            if (term_json.isMember("outside_grid_policy") && term_json["outside_grid_policy"].isString()) {
+                const std::string policy = term_json["outside_grid_policy"].asString();
+                if (policy == "error") {
+                    term.outside_grid_policy = FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error;
+                } else if (policy == "zero") {
+                    term.outside_grid_policy = FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Zero;
+                } else if (policy == "absorb") {
+                    term.outside_grid_policy = FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Absorb;
+                } else {
+                    throw std::runtime_error("Unknown outside_grid_policy: " + policy);
+                }
+            }
+            if (term_json.isMember("field_evaluation_method") && term_json["field_evaluation_method"].isString()) {
+                const std::string method = term_json["field_evaluation_method"].asString();
+                if (method == "stored_field") {
+                    term.field_evaluation_method = FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::StoredField;
+                } else if (method == "trilinear_phi_gradient") {
+                    term.field_evaluation_method = FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::TrilinearPhiGradient;
+                } else if (method == "ring_rz") {
+                    term.field_evaluation_method = FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::RingRZ;
+                } else if (method == "native_fem") {
+                    term.field_evaluation_method =
+                        FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::NativeFem;
+                } else {
+                    throw std::runtime_error("Unknown field_evaluation_method: " + method);
+                }
+            }
+            const bool native = term.field_evaluation_method ==
+                                FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::NativeFem;
+            if (native && (term.kind == FieldsConfig::FieldArrayTerm::ScaleKind::TWIMS ||
+                           term.outside_grid_policy !=
+                               FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error ||
+                           term_json.isMember("potential_interpolation")))
+                throw std::runtime_error("native_fem requires error policy and forbids spatial "
+                                         "TWIMS/trilinear interpolation");
+            const bool ring_rz = term.field_evaluation_method == FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::RingRZ;
+            if (ring_rz && (term.outside_grid_policy != FieldsConfig::FieldArrayTerm::OutsideGridPolicy::Error ||
+                            term.twims_electrode_position_m != 0. || term_json.isMember("potential_interpolation")))
+                throw std::runtime_error("ring_rz requires error policy and forbids spatial shifts/interpolation overrides");
+            if (term_json.isMember("potential_interpolation")) {
+                if (!term_json["potential_interpolation"].isString()
+                    || term_json["potential_interpolation"].asString() != "trilinear") {
+                    throw std::runtime_error("potential_interpolation must be 'trilinear'");
+                }
+            }
+            if (term_json.isMember("field_derived_from_potential")) {
+                if (!term_json["field_derived_from_potential"].isBool()) {
+                    throw std::runtime_error("field_derived_from_potential must be boolean");
+                }
+                const bool expected =
+                    term.field_evaluation_method ==
+                        FieldsConfig::FieldArrayTerm::FieldEvaluationMethod::TrilinearPhiGradient ||
+                    native || ring_rz;
+                if (term_json["field_derived_from_potential"].asBool() != expected) {
+                    throw std::runtime_error("field_derived_from_potential is inconsistent with field_evaluation_method");
+                }
             }
             
             fields.field_array_terms.push_back(term);
@@ -421,8 +532,7 @@ DCFieldConfig DomainConfigLoader::load_dc_fields(const Json::Value& json, const 
                 
                 // Convert to axial_V: V = E × L where E = (E/N) × N
                 const double EN_Td = dc.EN_Td.constant_value.value();
-                const double k_B = 1.380649e-23;  // J/K
-                const double N = environment.pressure_Pa / (k_B * environment.temperature_K);  // m^-3
+                const double N = environment.pressure_Pa / (BOLTZMANN_CONSTANT * environment.temperature_K);  // m^-3
                 const double E_Vm = EN_Td * 1e-21 * N;  // 1 Td = 1e-21 V·m²
                 const double axial_V = E_Vm * geometry.length_m;
                 
@@ -433,6 +543,15 @@ DCFieldConfig DomainConfigLoader::load_dc_fields(const Json::Value& json, const 
                     log::Logger::config()->debug("  Converted EN_Td={:.1f} Td to axial_V={:.1f} V (E={:.0f} V/m, L={:.3f} m, N={:.2e} m⁻³)", 
                                                  EN_Td, axial_V, E_Vm, geometry.length_m, N);
                 }
+            } else if (!has_axial_V) {
+                if (environment.has_dynamic_pressure()) {
+                    throw std::runtime_error("Waveform EN_Td with time-dependent pressure requires explicit axial_V");
+                }
+                const double N = environment.pressure_Pa / (BOLTZMANN_CONSTANT * environment.temperature_K);
+                const double volts_per_td = UnitConverter::townsend_to_Vm(1.0, N) * geometry.length_m;
+                // The loader resolves named references to a private waveform copy.
+                dc.axial_V = dc.EN_Td;
+                dc.axial_V.waveform.value().scale_values(volts_per_td);
             }
         } catch (const std::exception& e) {
             throw std::runtime_error(std::string("Failed to load DC EN_Td: ") + e.what());
@@ -474,6 +593,12 @@ DCFieldConfig DomainConfigLoader::load_dc_fields(const Json::Value& json, const 
 
 RFFieldConfig DomainConfigLoader::load_rf_fields(const Json::Value& json, const std::map<std::string, Waveform>& local_library, const std::map<std::string, Waveform>& global_library) {
     RFFieldConfig rf;
+    if(json.isMember("reference_radius_m")) {
+        const auto& r=json["reference_radius_m"];
+        if(!r.isNumeric() || r.isBool() || !std::isfinite(r.asDouble()) || r.asDouble()<=0)
+            throw std::runtime_error("RF reference_radius_m must be finite and positive");
+        rf.reference_radius_m=r.asDouble();
+    }
     
     // v1.1: voltage_V (static or waveform)
     if (json.isMember("voltage_V")) {

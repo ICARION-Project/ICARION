@@ -70,8 +70,9 @@ Vec3 AnalyticalFieldModel::E(const Vec3& global_pos, double t) const {
         case Inst::LQIT:         return compute_lqit_field(global_pos, t);
         case Inst::IMS:          return compute_ims_field(global_pos, t);
         case Inst::TIMS:         return compute_ims_field(global_pos, t);
-        case Inst::TOF:          return compute_tof_field(global_pos);
-        case Inst::FTICR:        return compute_fticr_field(global_pos);
+        case Inst::TWIMS:        return compute_ims_field(global_pos, t);
+        case Inst::TOF:          return compute_tof_field(global_pos, t);
+        case Inst::FTICR:        return compute_fticr_field(global_pos, t);
         case Inst::Orbitrap:     return compute_orbitrap_field(global_pos, t);
         case Inst::QuadrupoleRF: return compute_quadrupole_rf_field(global_pos, t);
         default:                 return Vec3{0.0, 0.0, 0.0};
@@ -98,7 +99,7 @@ Vec3 AnalyticalFieldModel::compute_lqit_field(const Vec3& pos, double t) const {
         const double dc_quad = eval_value_or_zero(dc.quad_V, t, lib);
         const double r0_sq = geom.radius_m * geom.radius_m;
         const double omega = 2.0 * M_PI * rf_freq;
-        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t);
+        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t + rf.phase_rad);
         E_total.x = -2.0 * p.x * U_eff / r0_sq;
         E_total.y = 2.0 * p.y * U_eff / r0_sq;
     }
@@ -139,40 +140,41 @@ Vec3 AnalyticalFieldModel::compute_ims_field(const Vec3& pos, double t) const {
     const auto& rf = domain_->fields.rf;
     const auto& lib = domain_->fields.waveform_library;
 
-    const double dc_axial = (dc.axial_V.constant_value.has_value() || dc.axial_V.waveform_ref.has_value())
+    const double dc_axial = has_value_or_waveform(dc.axial_V)
                            ? eval_value(dc.axial_V, t, lib) : 0.0;
-    const double dc_quad = (dc.quad_V.constant_value.has_value() || dc.quad_V.waveform_ref.has_value())
+    const double dc_quad = has_value_or_waveform(dc.quad_V)
                           ? eval_value(dc.quad_V, t, lib) : 0.0;
-    const double rf_voltage = (rf.voltage_V.constant_value.has_value() || rf.voltage_V.waveform_ref.has_value())
+    const double rf_voltage = has_value_or_waveform(rf.voltage_V)
                              ? eval_value(rf.voltage_V, t, lib) : 0.0;
-    const double rf_freq = (rf.frequency_Hz.constant_value.has_value() || rf.frequency_Hz.waveform_ref.has_value())
+    const double rf_freq = has_value_or_waveform(rf.frequency_Hz)
                           ? eval_value(rf.frequency_Hz, t, lib) : 0.0;
 
     E_total.z = dc_axial / domain_->geometry.length_m;
 
     if (std::fabs(rf_voltage) > MIN_VOLTAGE_THRESHOLD) {
-        const double r0_sq = domain_->geometry.radius_m * domain_->geometry.radius_m;
+        const double reference_radius=rf.reference_radius_m.value_or(domain_->geometry.radius_m);
+        const double r0_sq = reference_radius * reference_radius;
         const double omega = 2.0 * M_PI * rf_freq;
-        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t);
+        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t + rf.phase_rad);
         E_total.x = -2.0 * pos.x * U_eff / r0_sq;
         E_total.y = 2.0 * pos.y * U_eff / r0_sq;
     }
     return E_total;
 }
 
-Vec3 AnalyticalFieldModel::compute_tof_field(const Vec3& pos) const {
+Vec3 AnalyticalFieldModel::compute_tof_field(const Vec3& pos, double t) const {
     const double z_local = pos.z - domain_->geometry.origin_m.z;
     const double acc_length = domain_->geometry.acc_length_m;
 
     if (z_local < acc_length) {
-        const double dc_axial = eval_value(domain_->fields.dc.axial_V, 0.0, domain_->fields.waveform_library);
+        const double dc_axial = eval_value(domain_->fields.dc.axial_V, t, domain_->fields.waveform_library);
         return Vec3{0.0, 0.0, dc_axial / acc_length};
     }
     return Vec3{0.0, 0.0, 0.0};
 }
 
-Vec3 AnalyticalFieldModel::compute_fticr_field(const Vec3& pos) const {
-    const double voltage = eval_value(domain_->fields.dc.radial_V, 0.0, domain_->fields.waveform_library);
+Vec3 AnalyticalFieldModel::compute_fticr_field(const Vec3& pos, double t) const {
+    const double voltage = eval_value(domain_->fields.dc.radial_V, t, domain_->fields.waveform_library);
     const double L = domain_->geometry.length_m;
     const double r = domain_->geometry.radius_m;
     const double d = std::sqrt((L * L / 8.0) + (r * r / 4.0));
@@ -186,7 +188,6 @@ Vec3 AnalyticalFieldModel::compute_fticr_field(const Vec3& pos) const {
 }
 
 Vec3 AnalyticalFieldModel::compute_orbitrap_field(const Vec3& global_pos, double t) const {
-    (void)t; // Orbitrap field currently uses DC only
     // Transform position from global to local coordinates
     const Vec3 pos_local = domain_->rotation_global_to_local * (global_pos - domain_->geometry.origin_m);
 
@@ -195,7 +196,7 @@ Vec3 AnalyticalFieldModel::compute_orbitrap_field(const Vec3& global_pos, double
     const double r_char_sq = r_char * r_char;
     const double C = 1.0 - r_char_sq / r_sq;
 
-    const double voltage = eval_value(domain_->fields.dc.radial_V, 0.0, domain_->fields.waveform_library);
+    const double voltage = eval_value(domain_->fields.dc.radial_V, t, domain_->fields.waveform_library);
     const double r_in = domain_->geometry.radius_in_m;
     const double r_out = domain_->geometry.radius_out_m;
     const double k = 2.0 * voltage / (r_char_sq * std::log(r_out / r_in)
@@ -223,19 +224,19 @@ Vec3 AnalyticalFieldModel::compute_quadrupole_rf_field(const Vec3& pos, double t
     const auto& geom = domain_->geometry;
     const auto& lib = domain_->fields.waveform_library;
 
-    const double rf_voltage = (rf.voltage_V.constant_value.has_value() || rf.voltage_V.waveform_ref.has_value())
+    const double rf_voltage = has_value_or_waveform(rf.voltage_V)
                              ? eval_value(rf.voltage_V, t, lib) : 0.0;
-    const double rf_freq = (rf.frequency_Hz.constant_value.has_value() || rf.frequency_Hz.waveform_ref.has_value())
+    const double rf_freq = has_value_or_waveform(rf.frequency_Hz)
                           ? eval_value(rf.frequency_Hz, t, lib) : 0.0;
-    const double dc_quad = (dc.quad_V.constant_value.has_value() || dc.quad_V.waveform_ref.has_value())
+    const double dc_quad = has_value_or_waveform(dc.quad_V)
                           ? eval_value(dc.quad_V, t, lib) : 0.0;
-    const double dc_axial = (dc.axial_V.constant_value.has_value() || dc.axial_V.waveform_ref.has_value())
+    const double dc_axial = has_value_or_waveform(dc.axial_V)
                            ? eval_value(dc.axial_V, t, lib) : 0.0;
 
     if (std::fabs(rf_voltage) > MIN_VOLTAGE_THRESHOLD) {
         const double r0_sq = geom.radius_m * geom.radius_m;
         const double omega = 2.0 * M_PI * rf_freq;
-        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t);
+        const double U_eff = dc_quad + rf_voltage * std::cos(omega * t + rf.phase_rad);
         E_total.x = -2.0 * pos.x * U_eff / r0_sq;
         E_total.y = 2.0 * pos.y * U_eff / r0_sq;
     }

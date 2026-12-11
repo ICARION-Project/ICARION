@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """InteractionPotentialModel validation gate runner.
 
 This runner validates the current IPM path with freshly generated
@@ -19,7 +22,6 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -29,12 +31,14 @@ from typing import Any
 import h5py
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from execution_evidence import case_counts, case_evidence, run_recorded
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_DIR = REPO_ROOT / "validation"
 DATA_SPECIES_DB = REPO_ROOT / "data" / "species_database_v1.json"
 EXAMPLE_CONFIG = REPO_ROOT / "examples" / "ims" / "ims_ipm_basic.json"
-DEFAULT_BIN = REPO_ROOT / "build" / "src" / "icarion_main"
+DEFAULT_BIN = Path(os.environ.get("ICARION_BIN", REPO_ROOT / "build" / "src" / "icarion_main"))
 DEFAULT_PRECOMPUTE_BIN = REPO_ROOT / "build" / "src" / "interaction_potential_precompute"
 DEFAULT_BUILD_DIR = REPO_ROOT / "build"
 
@@ -82,19 +86,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def run_cmd(cmd: list[str], cwd: Path, log_path: Path, timeout: int) -> tuple[int, float, str]:
-    start = time.perf_counter()
-    proc = subprocess.run(
-        cmd,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    elapsed = time.perf_counter() - start
-    output = (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path.write_text(output, encoding="utf-8")
-    return proc.returncode, elapsed, output
+    return run_recorded(cmd, cwd=cwd, log_path=log_path, timeout=timeout)
 
 
 def copy_data_tree_for_precompute(work_dir: Path) -> Path:
@@ -409,35 +401,40 @@ def write_summary(summary_path: Path, md_path: Path, payload: dict[str, Any]) ->
 
 def main() -> int:
     args = parse_args()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    OUT_DIR.mkdir(parents=True, exist_ok=False)
+    LOG_DIR.mkdir(parents=True, exist_ok=False)
 
     gates: list[GateResult] = []
     artifacts: dict[str, str] = {}
 
-    if not args.precompute_bin.exists():
+    if not args.precompute_bin.is_file() or not os.access(args.precompute_bin, os.X_OK):
         print(f"ERROR: precompute binary not found: {args.precompute_bin}", file=sys.stderr)
         return 2
-    if not args.icarion_bin.exists() and not args.skip_sim:
+    if (not args.icarion_bin.is_file() or not os.access(args.icarion_bin, os.X_OK)) and not args.skip_sim:
         print(f"ERROR: icarion binary not found: {args.icarion_bin}", file=sys.stderr)
         return 2
 
+    if args.repeat_ctest < 1:
+        raise ValueError("repeat-ctest must be positive")
     if args.skip_ctest:
         gates.append(GateResult("Gate A", "SKIPPED", "skipped via --skip-ctest"))
     else:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fieldsolver"))
+        from ctest_control import prepare_control
         repeat_ok = True
         repeat_notes: list[str] = []
         for idx in range(args.repeat_ctest):
             log_path = LOG_DIR / f"gateA_ctest_ipm_run{idx + 1}.log"
-            rc, elapsed, _ = run_cmd(
+            control = prepare_control(args.build_dir, LOG_DIR / f"ctest-control-{idx + 1}")
+            rc, elapsed, test_output = run_cmd(
                 ["ctest", "--output-on-failure", "-R", "InteractionPotentialCollisionHandler"],
-                cwd=args.build_dir,
+                cwd=control,
                 log_path=log_path,
                 timeout=args.timeout,
             )
             artifacts[f"gateA_ctest_run{idx + 1}_log"] = str(log_path)
             repeat_notes.append(f"run {idx + 1}: rc={rc} elapsed_s={elapsed:.2f}")
-            if rc != 0:
+            if rc != 0 or "No tests were found" in test_output:
                 repeat_ok = False
         status = "PASS" if repeat_ok else "FAIL"
         gates.append(GateResult("Gate A", status, "; ".join(repeat_notes)))
@@ -547,6 +544,11 @@ def main() -> int:
     artifacts["summary_json"] = str(summary_json)
     artifacts["summary_md"] = str(summary_md)
     payload["artifacts"] = artifacts
+    row = case_evidence('ipm_validation', LOG_DIR / 'gateC_simulation.log', traj_path,
+                        any(g.gate == 'Gate D' and g.status == 'PASS' for g in gates))
+    row['skipped'] = args.skip_sim
+    payload['completion'] = case_counts([row])
+    payload['physical_status'] = 'PHYSICAL_VALIDATION_NOT_ESTABLISHED'
     write_summary(summary_json, summary_md, payload)
 
     print(f"Wrote summary: {summary_json}")

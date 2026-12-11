@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# ICARION: Ion Collision And Reaction IntegratiON
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Christoph Schaefer
 """
 analyze_quad_stability.py
 
@@ -18,13 +21,11 @@ Outputs:
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
 import h5py
 import numpy as np
-
 from mathieu_utils import in_first_stability_region
 
 # Physical constants
@@ -129,6 +130,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Analyze quadrupole stability map validation results."
     )
+    parser.add_argument('--output-dir', type=Path, required=True, help='New directory for reports')
     parser.add_argument(
         "--results-dir",
         help="Directory containing quadrupole trajectory .h5 files",
@@ -138,6 +140,7 @@ def main():
         help="Directory containing quadrupole config JSON files",
     )
     args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=False)
 
     if args.results_dir:
         results_dir = Path(args.results_dir).expanduser().resolve()
@@ -284,8 +287,8 @@ def main():
     
 
     # Save results to JSON
-    output_path = results_dir / 'stability_analysis.json'
-    with open(output_path, 'w') as f:
+    output_path = args.output_dir / 'stability_analysis.json'
+    with open(output_path, 'x') as f:
         json.dump(results, f, indent=2)
     
     print()

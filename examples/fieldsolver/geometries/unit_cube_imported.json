@@ -1,0 +1,19 @@
+{
+  "source": "inline",
+  "type": "imported_mesh",
+  "mesh_file": "../meshes/unit_cube_tet.msh",
+  "electrodes": [
+    {"id": "bottom", "physical_group": "z_min_group"},
+    {"id": "top", "physical_group": "z_max_group"},
+    {"id": "side", "physical_group": "side_group"},
+    {"id": "x_max", "physical_group": "x_max_group"},
+    {"id": "y_min", "physical_group": "y_min_group"},
+    {"id": "y_max", "physical_group": "y_max_group"}
+  ],
+  "boundary_groups": [
+    {
+      "id": "side_walls",
+      "members": ["side", "x_max", "y_min", "y_max"]
+    }
+  ]
+}

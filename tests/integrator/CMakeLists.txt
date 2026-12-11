@@ -128,3 +128,23 @@ if (USE_GPU_ACCEL)
     add_test(NAME test_rk45_boris_parity COMMAND test_rk45_boris_parity)
     set_tests_properties(test_rk45_boris_parity PROPERTIES LABELS "gpu;parity;rk45;boris")
 endif()
+
+add_executable(test_waveform_rk4 test_waveform_rk4.cpp)
+target_link_libraries(test_waveform_rk4 PRIVATE icarion_core Catch2::Catch2WithMain)
+target_include_directories(test_waveform_rk4 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME WaveformRK4 COMMAND test_waveform_rk4)
+
+add_executable(test_ring_contacts test_ring_contacts.cpp)
+target_link_libraries(test_ring_contacts PRIVATE icarion_core Catch2::Catch2WithMain)
+target_include_directories(test_ring_contacts PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME RingContacts COMMAND test_ring_contacts)
+
+# Explicit small diagnostic, not a default physical campaign.
+add_executable(ring_rz_probe ring_rz_probe.cpp)
+target_link_libraries(ring_rz_probe PRIVATE icarion_core)
+target_include_directories(ring_rz_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+# Read-only provider contract validation; never launches a solve or trajectory.
+add_executable(field_artifact_validate field_artifact_validate.cpp)
+target_link_libraries(field_artifact_validate PRIVATE icarion_core)
+target_include_directories(field_artifact_validate PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -26,6 +26,43 @@ The suite runners fix this by invoking `icarion_main` from the **repo root**.
 
 ## Reproducible runs
 
+Use a new, unused run directory for each invocation. The repaired suite runners
+reject existing run directories; instrument and performance `--baseline-output`
+are disabled to protect historical evidence. Previously these options could
+write into the versioned baseline. Use `--run-dir` instead, and retain the
+configuration snapshots, process logs and explicit analysis status when
+exporting results. Execution-only reports must not be published as physical
+validation passes.
+
+The performance and space-charge configuration generators now require
+`--output-dir NEW_DIRECTORY` and do not generate files when imported. Their
+legacy geometry migration is incomplete; generated files require schema and
+effective-parameter review before use. This interface change prevents implicit
+overwrites of checked-in configurations and historical output directories.
+
+The thermalization generator also requires a new `--output-dir`. Its 90 generated
+configs pass the current schema and use the current-tree species database.
+The effective HSS/strict-GRHSS input-equivalence trace and sample identities are
+recorded in `audits/v1.2/B1_MIGRATION_REPORT.md`. This is not a claim of historical
+legacy-EHSS reproduction. The mandatory embedding-cap contract now passes its
+real E2E check; see `audits/v1.2/B1_FINAL_SCOPE.md` for scoped campaign coverage.
+
+Reaction, thermalization and instrument runners invoke the existing analyzers.
+Retain their JSON summaries and per-case process diagnostics. Counts distinguish
+execution, readable output and analysis where implemented; a diagnostic
+`ANALYSIS_PASS` is not `PHYSICAL_VALIDATION_PASS`. The default instrument and
+thermalization selections are checked against the B1 inventory for missing
+configurations. Custom directories define custom selections, not full-suite
+coverage. See `audits/v1.2/B1_REPAIR_STATUS.md` for remaining limitations.
+
+Standalone reaction plotting now requires `--output-dir NEW_DIRECTORY`; it
+reads the supplied scenario directory without writing beside historical HDF5
+inputs. Existing figure directories are rejected.
+
+Gas-mixture mobility and adaptive space-charge parity accept `--icarion-bin`
+and `--output-dir`. Their output directories must be new. Adaptive parity is
+an integrator comparison, not an independent physical reference.
+
 Run suites with a stable run id:
 
 ```bash

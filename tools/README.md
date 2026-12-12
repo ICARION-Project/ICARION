@@ -61,6 +61,10 @@ radii cover He, Ar, CO2, Ne, N2, O2 and H2O. CCS input/output uses Å²; interna
 areas use m². HSS derives an effective radius from the reference area, not an
 independent molecular transport calculation.
 
+Successful completion writes the complete species JSON to `--output`, including
+when existing maps or a selection with no processable species leave it unchanged.
+Input and output failures return a nonzero exit status.
+
 Legacy EHSS mode averages an enclosing projected disk from geometry, rather than
 computing the union of projected sites;
 missing/unloadable geometry can warn and retain HSS-derived entries under the

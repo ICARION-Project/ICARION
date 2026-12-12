@@ -369,6 +369,7 @@ jobs:
           solve_path = input_dir / "solve config with spaces.json"
           field_path = input_dir / "field output with spaces.h5"
           trajectory_path = workdir / "trajectory preprocessing smoke.json"
+          field_reference = rel(field_path)
 
           spec = {
               "fieldsolver_geometry_build_version": "1.0.0",
@@ -406,7 +407,7 @@ jobs:
                   "outputs": [{
                       "id": "runtime",
                       "kind": "cartesian_field_array",
-                      "path": field_path.name,
+                      "path": field_reference,
                       "grid": {"x_m": [-0.009, 0.0, 0.009], "y_m": [-0.009, 0.0, 0.009], "z_m": [0.001, 0.025, 0.049]},
                   }],
               }
@@ -431,7 +432,7 @@ jobs:
           }
           trajectory["domains"][0]["fields"] = {
               "field_array_terms": [{
-                  "file": rel(field_path),
+                  "file": field_reference,
                   "scale_type": "Constant",
                   "constant_V": 1.0,
                   "outside_grid_policy": "error",

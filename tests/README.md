@@ -166,3 +166,29 @@ Use new CTest control/log directories when reusing immutable historical build ev
 Reconcile a changed source/test graph with source/import, test-list and model-specific
 evidence bindings. Do not change those bindings implicitly or substitute successful
 smoke tests for required scientific, platform/package or strict documentation checks.
+
+## Ballistic OpenMP benchmark
+
+`benchmark_openmp_soa` propagates 20,000 noninteracting ions at 100 m/s for
+5 microseconds with a 1 ns timestep. The initial cloud is inside the configured
+10 mm radius, 100 mm long cylinder. No forces or collision handler are installed.
+This measures the SoA engine, including initialization and HDF5 output. The legacy
+input arm additionally times conversion into the same SoA engine.
+
+Elapsed intervals use `std::chrono::steady_clock` and double milliseconds. The
+three measured SoA rounds request [1,2,4], [2,4,1] and [4,1,2] workers. Every
+sample is reported; the median per count defines speedup and efficiency. Both
+strict requirements remain: four-worker speedup >0.8 and efficiency >20%.
+The legacy 1/4 comparison and conditional eight-worker diagnostic are retained.
+CTest registration and its 180-second timeout are unchanged.
+
+Outside each timer, the benchmark checks authoritative DomainManager membership,
+born/active flags, actual requested team size, final ballistic states, exact
+one-/multi-worker state equivalence, termination records and HDF5 completion.
+The nominal 5000 steps retain the qualified floating-point residual batch.
+Each arm retains its HDF5 file in a separate subdirectory of
+`/tmp/openmp_bench_<pid>`. This benchmark's temporary-path/process-ID convention
+currently targets POSIX execution; an OpenMP-enabled native Windows benchmark
+requires separately reviewed portability work. Performance samples require a
+quiescent host and remain hardware dependent. They are not collision-model or
+physical-contact validation.

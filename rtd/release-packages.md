@@ -11,6 +11,24 @@ space charge; shared input examples can still require Full.
 The [technical packaging reference](../docs/PACKAGING.md) defines dependencies,
 contents, platform limits and build options.
 
+## Windows v1.2.0 serial profile
+
+The native Windows x64 MSVC profile uses serial CPU execution for Full and
+Core-only. Its explicit build option is
+`-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE`; OpenMP 4.5 is unavailable with the
+selected compiler. Native acceptance therefore expects 103 Full and 95 Core
+CTest registrations. The OpenMP scaling benchmark is not applicable to this
+profile. Linux retains its 104/96 registrations and unchanged benchmark criteria.
+The complete applicable Python inventory and all other native numerical,
+configuration, HDF5, process, resource and package checks remain required.
+The 19 internal logging cases are not extra CTests. These inventory requirements
+do not establish that native execution has passed.
+
+Use explicit Release configuration and the qualified Release dependency/DLL
+bindings. An OpenMP-enabled native Windows distribution and portable benchmark
+temporary paths/process identifiers are recorded for v1.2.1; they are not
+qualified v1.2.0 distribution capabilities.
+
 ## Install or extract the asset
 
 For a supplied Debian package, use its actual filename:

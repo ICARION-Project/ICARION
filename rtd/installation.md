@@ -17,6 +17,16 @@ native Windows checks must be established for the release you use. Other platfor
 support cannot be inferred from these paths. CUDA remains experimental and is not
 needed for the first simulation.
 
+
+The v1.2.0 native Windows x64 MSVC profile is serial for both Full and Core-only.
+OpenMP 4.5 is unavailable with the selected MSVC configuration. For this profile,
+configure with `-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE` so optional diagnostic
+targets also remain serial. Keep `-DCMAKE_BUILD_TYPE=Release` and use
+`--config Release` for builds and installation. This preserves the qualified
+Release HDF5 dependency selection. Linux OpenMP support and its benchmark are
+unchanged. Native execution and package qualification are still required before
+claiming release acceptance.
+
 ## Build on Ubuntu or WSL
 
 Open a terminal in the source directory that contains `CMakeLists.txt`. A working

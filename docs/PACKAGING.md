@@ -114,6 +114,16 @@ be established for the actual release; Linux tests do not supply Windows evidenc
 Other operating systems or architectures are not established by these Linux/x64
 and Windows/x64 paths.
 
+
+The v1.2.0 native Windows x64 MSVC profile is serial for both Full and Core-only.
+OpenMP 4.5 is unavailable with the selected MSVC configuration. For this profile,
+configure with `-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE` so optional diagnostic
+targets also remain serial. Keep `-DCMAKE_BUILD_TYPE=Release` and use
+`--config Release` for builds and installation. This preserves the qualified
+Release HDF5 dependency selection. Linux OpenMP support and its benchmark are
+unchanged. Native execution and package qualification are still required before
+claiming release acceptance.
+
 `USE_GPU_ACCEL=ON` requests the experimental CUDA build. The current CUDA module
 sets CUDA translation units to standard 17, while host C++ remains C++20. It
 requires the CUDA toolkit and cuFFT; NCCL is optional and its absence disables the

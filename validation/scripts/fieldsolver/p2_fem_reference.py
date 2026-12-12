@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import math
-import resource
 import sys
 import time
 from dataclasses import dataclass
@@ -113,6 +112,44 @@ def _boundary_facets(mesh: GmshTetMesh, skmesh: MeshTet, physical_name: str) -> 
 
 
 def _peak_rss_mib() -> float:
+    """Peak resident memory of this process, in MiB."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        current_process = kernel32.GetCurrentProcess
+        current_process.argtypes = []
+        current_process.restype = wintypes.HANDLE
+        memory_info = kernel32.K32GetProcessMemoryInfo
+        memory_info.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD
+        ]
+        memory_info.restype = wintypes.BOOL
+        counters = ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if not memory_info(current_process(), ctypes.byref(counters), counters.cb):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if counters.PeakWorkingSetSize == 0:
+            raise OSError("K32GetProcessMemoryInfo returned a zero peak working set")
+        return float(counters.PeakWorkingSetSize) / (1024.0 * 1024.0)
+
+    import resource
+
     value = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     return value / (1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0)
 

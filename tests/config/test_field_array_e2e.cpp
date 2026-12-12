@@ -15,6 +15,7 @@
  *   - uniform_field.h5: Ez = 1000 V/m constant
  */
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -317,7 +318,8 @@ TEST_CASE("Field array E2E: Outside grid reports checked status", "[field_array]
 }
 
 TEST_CASE("Field array E2E: Dimension mismatch yields invalid field", "[field_array][e2e]") {
-    const std::string path = "/tmp/icarion_bad_field_dims.h5";
+    const ICARION::tests::TemporaryDirectory temporary;
+    const std::string path = (temporary.path() / "icarion_bad_field_dims.h5").string();
     {
         H5::H5File file(path, H5F_ACC_TRUNC);
         write_1d(file, "x", {0.0, 1.0});
@@ -332,7 +334,8 @@ TEST_CASE("Field array E2E: Dimension mismatch yields invalid field", "[field_ar
 }
 
 TEST_CASE("Field array E2E: Phi dimension mismatch yields invalid field", "[field_array][e2e]") {
-    const std::string path = "/tmp/icarion_bad_field_phi_dims.h5";
+    const ICARION::tests::TemporaryDirectory temporary;
+    const std::string path = (temporary.path() / "icarion_bad_field_phi_dims.h5").string();
     {
         H5::H5File file(path, H5F_ACC_TRUNC);
         write_1d(file, "x", {0.0, 1.0});

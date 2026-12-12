@@ -8,6 +8,8 @@
  * Verifies file structure, metadata writing, trajectory appending, and finalization.
  */
 
+#include "../helpers/TemporaryDirectory.h"
+#include "../helpers/Hdf5TestUtils.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -52,7 +54,7 @@ namespace {
     std::string read_text(H5::H5File& file, const std::string& path) {
         auto ds = file.openDataSet(path);
         std::string text;
-        ds.read(text, ds.getStrType());
+        text = ICARION::tests::read_hdf5_string(ds);
         return text;
     }
     std::string get_test_file() {
@@ -179,7 +181,7 @@ TEST_CASE("HDF5 energy batches reject incomplete or nonfinite diagnostic rows", 
 }
 
 TEST_CASE("HDF5 library is available and functional", "[hdf5][io][smoke]") {
-    std::string test_file = "/tmp/test_hdf5_smoke.h5";
+    std::string test_file = ICARION::tests::temporary_path("test_hdf5_smoke.h5");
     
     if (std::filesystem::exists(test_file)) {
         std::filesystem::remove(test_file);
@@ -317,7 +319,7 @@ TEST_CASE("HDF5Writer v2 writes simulation metadata correctly", "[hdf5][io]") {
     H5::DataSet ds_integ = cfg_group.openDataSet("integrator");
     H5::StrType str_type = ds_integ.getStrType();
     std::string integrator;
-    ds_integ.read(integrator, str_type);
+    integrator = ICARION::tests::read_hdf5_string(ds_integ);
     REQUIRE(integrator == "RK4");
     
     file.close();
@@ -454,7 +456,7 @@ TEST_CASE("HDF5Writer v2 writes reproducibility metadata", "[hdf5][io]") {
     H5::DataSet ds_git = repro.openDataSet("git_hash");
     H5::StrType str_type = ds_git.getStrType();
     std::string git_hash;
-    ds_git.read(git_hash, str_type);
+    git_hash = ICARION::tests::read_hdf5_string(ds_git);
     REQUIRE(git_hash == "abc123def");
     
     file.close();
@@ -491,7 +493,7 @@ TEST_CASE("HDF5Writer records portable GR-HSS provenance", "[hdf5][io][gr-hss]")
         auto dataset = file.openDataSet(path);
         auto type = dataset.getStrType();
         std::string value;
-        dataset.read(value, type);
+        value = ICARION::tests::read_hdf5_string(dataset);
         return value;
     };
     REQUIRE(read_string("/metadata/reproducibility/collision_model/canonical_model") == "GR-HSS");
@@ -552,7 +554,7 @@ TEST_CASE("HDF5Writer v2 writes domain configuration", "[hdf5][io]") {
     H5::DataSet ds_name = domain.openDataSet("name");
     H5::StrType str_type = ds_name.getStrType();
     std::string name;
-    ds_name.read(name, str_type);
+    name = ICARION::tests::read_hdf5_string(ds_name);
     REQUIRE(name == "test_domain");
     
     // Check geometry group exists
@@ -810,12 +812,12 @@ TEST_CASE("HDF5Writer v2 writes multiple domains correctly", "[hdf5][io]") {
     H5::DataSet ds_name = dom1.openDataSet("name");
     H5::StrType str_type = ds_name.getStrType();
     std::string name;
-    ds_name.read(name, str_type);
+    name = ICARION::tests::read_hdf5_string(ds_name);
     REQUIRE(name == "drift_region_2");
     
     H5::DataSet ds_instr = dom1.openDataSet("instrument");
     std::string instrument;
-    ds_instr.read(instrument, str_type);
+    instrument = ICARION::tests::read_hdf5_string(ds_instr);
     REQUIRE(instrument == "TOF");
     
     // Verify domain 2 geometry
@@ -845,12 +847,18 @@ TEST_CASE("HDF5Writer v2 writes system metadata correctly", "[hdf5][io]") {
     H5::DataSet ds_host = system.openDataSet("hostname");
     H5::StrType str_type = ds_host.getStrType();
     std::string hostname;
-    ds_host.read(hostname, str_type);
+    hostname = ICARION::tests::read_hdf5_string(ds_host);
     REQUIRE(hostname.length() > 0);
     
     // Check OS information exists
     REQUIRE(file.nameExists("/metadata/system/os"));
+#ifdef __linux__
     REQUIRE(file.nameExists("/metadata/system/cpu_model"));
+#endif
+    if (file.nameExists("/metadata/system/cpu_model")) {
+        REQUIRE_FALSE(ICARION::tests::read_hdf5_string(
+            file.openDataSet("/metadata/system/cpu_model")).empty());
+    }
     
     file.close();
 }
@@ -907,9 +915,9 @@ TEST_CASE("HDF5Writer v2 SHA256 hashing with ConfigLoader integration", "[hdf5][
     std::string test_file = get_test_file();
     
     // Create a real config file
-    std::string config_path = "/tmp/test_sha256_config.json";
+    std::string config_path = ICARION::tests::temporary_path("test_sha256_config.json");
     // Create a simple ion cloud file first
-    std::string ion_cloud_path = "/tmp/test_ion_cloud.json";
+    std::string ion_cloud_path = ICARION::tests::temporary_path("test_ion_cloud.json");
     std::ofstream ion_file(ion_cloud_path);
     ion_file << R"({"ions": [
         {"species": "test", "mass": 100, "charge": 1, "pos": [0,0,0], "vel": [0,0,0]}
@@ -921,7 +929,7 @@ TEST_CASE("HDF5Writer v2 SHA256 hashing with ConfigLoader integration", "[hdf5][
         "simulation": {"dt_s": 1e-9, "total_time_s": 1e-6, "integrator": "RK4", "write_interval": 100},
         "physics": {"collision_model": "NoCollisions"},
         "output": {"folder": "./output", "trajectory_file": "test.h5"},
-        "ions": {"from_file": "/tmp/test_ion_cloud.json"},
+        "ions": {"from_file": "test_ion_cloud.json"},
         "domains": [{
             "name": "test_domain",
             "domain_index": 0,
@@ -956,7 +964,7 @@ TEST_CASE("HDF5Writer v2 SHA256 hashing with ConfigLoader integration", "[hdf5][
     H5::DataSet ds_hash = hash_group.openDataSet("config_sha256");
     H5::StrType str_type = ds_hash.getStrType();
     std::string stored_hash;
-    ds_hash.read(stored_hash, str_type);
+    stored_hash = ICARION::tests::read_hdf5_string(ds_hash);
     
     // Should NOT be "N/A" or "ERROR" (should be actual hash)
     REQUIRE(stored_hash != "N/A");

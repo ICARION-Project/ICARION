@@ -4,6 +4,7 @@
 // LQIT Mathieu stability validation tests
 // Simple physics validation: ions should be trapped in stable region, escape in unstable region
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <cmath>
@@ -59,7 +60,7 @@ config::FullConfig make_lqit_config(double r0_m, double rf_voltage_V, double rf_
     cfg.domains.push_back(dom);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "lqit_test.h5";
     cfg.output.print_progress = false;
     

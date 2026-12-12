@@ -53,8 +53,8 @@ def test_ctest_fresh_control_preserves_build(tmp_path):
     build = tmp_path / 'frozen build'
     build.mkdir()
     (build/'CTestTestfile.cmake').write_text(
-        f'add_test(control "{sys.executable}" "-c" "from pathlib import Path; Path(\'owned.log\').write_text(\'ok\')")\n'
-        f'set_tests_properties(control PROPERTIES WORKING_DIRECTORY "{build}")\n')
+        f'add_test(control "{Path(sys.executable).as_posix()}" "-c" "from pathlib import Path; Path(\'owned.log\').write_text(\'ok\')")\n'
+        f'set_tests_properties(control PROPERTIES WORKING_DIRECTORY "{build.as_posix()}")\n')
     before = {p.name:p.read_bytes() for p in build.iterdir()}
     new = prepare_control(build, tmp_path/'new logs')
     proc = subprocess.run(['ctest','--test-dir',str(new),'--output-on-failure'],capture_output=True)
@@ -174,7 +174,7 @@ def test_actual_ctest_receipt_and_control_tamper(tmp_path, monkeypatch):
     import test_suite_evidence as suites
     build = tmp_path / 'immutable build'
     build.mkdir()
-    original = f'add_test(one "{sys.executable}" "-c" "pass")\n'
+    original = f'add_test(one "{Path(sys.executable).as_posix()}" "-c" "pass")\n'
     (build / 'CTestTestfile.cmake').write_text(original)
     monkeypatch.setattr(suites, 'ROOT', tmp_path)
     output = tmp_path / 'new receipt'

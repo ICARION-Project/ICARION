@@ -11,6 +11,7 @@ int run_process(const std::vector<std::string>& argv);
 #ifdef _WIN32
 namespace detail {
 std::wstring utf8_to_wide(const std::string& value);
+std::string wide_to_utf8(const std::wstring& value);
 std::wstring windows_quote_argument(const std::wstring& argument);
 std::wstring windows_build_command_line(const std::vector<std::wstring>& argv);
 std::wstring windows_cmd_quote_argument(const std::wstring& argument);

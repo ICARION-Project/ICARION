@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ def run_builder(tmp_path: Path, spec: dict) -> subprocess.CompletedProcess[str]:
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
     return subprocess.run(
         [
-            str(BUILDER),
+            sys.executable, str(BUILDER),
             str(spec_path),
             "--mesh-output",
             str(tmp_path / "mesh.msh"),

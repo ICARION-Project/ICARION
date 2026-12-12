@@ -4,6 +4,7 @@
 // Quadrupole mass filter validation tests
 // Test mass-selective transmission using Mathieu stability parameters
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -75,7 +76,7 @@ config::FullConfig make_quad_config(double r0_m, double length_m,
     cfg.domains.push_back(dom);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "quad_test.h5";
     cfg.output.print_progress = false;
     

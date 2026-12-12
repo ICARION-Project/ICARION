@@ -1,6 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "core/integrator/SimulationEngine.h"
@@ -37,6 +38,7 @@ public:
 }
 
 void ICARION::integrator::SimulationEngineTestAccess::check_compaction(bool all_inside) {
+    const ICARION::tests::TemporaryDirectory temporary;
     FullConfig cfg;
     cfg.simulation.total_time_s = 2e-5; // Both manually driven steps must fit.
     cfg.simulation.dt_s = 1e-5;
@@ -45,7 +47,7 @@ void ICARION::integrator::SimulationEngineTestAccess::check_compaction(bool all_
     cfg.physics.collision_model = config::CollisionModel::Friction;
     cfg.physics.enable_ou_thermalization = true;
     cfg.physics.enable_reactions = false;
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = temporary.path().string();
     DomainConfig domain;
     domain.name = "rng_compaction_domain";
     domain.instrument = Instrument::IMS;

@@ -4,6 +4,7 @@
 // Orbitrap frequency validation tests
 // Test that ions oscillate at the correct frequency: f = (1/2π) × sqrt(q × k / m)
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <cmath>
@@ -72,7 +73,7 @@ config::FullConfig make_orbitrap_config(double R_inner, double R_outer, double R
     cfg.domains.push_back(dom);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "orbitrap_test.h5";
     cfg.output.print_progress = false;
     

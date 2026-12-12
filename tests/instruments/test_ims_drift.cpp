@@ -63,6 +63,7 @@
  * - Related commits: 3868379, e00e8b0, b9a57f4, 320a784
  */
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <vector>
@@ -130,7 +131,7 @@ config::FullConfig make_ims_config(double length_m, double E_field_Vm,
     cfg.domains.push_back(dom);
     
     // Output (minimal)
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "ims_test.h5";
     cfg.output.print_progress = false;
     

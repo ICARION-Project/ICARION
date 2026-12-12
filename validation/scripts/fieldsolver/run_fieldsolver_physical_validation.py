@@ -14,6 +14,7 @@ import os
 import platform
 import signal
 import subprocess
+from script_process import executable_command
 import sys
 import time
 from dataclasses import dataclass, replace
@@ -235,7 +236,10 @@ def terminate_process_tree(process: subprocess.Popen[object]) -> None:
         except ProcessLookupError:
             return
     else:
-        process.terminate()
+        # taskkill is the native process-tree operation; killing only the parent
+        # leaves validation children alive after a timeout.
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         process.wait(timeout=2.0)
         return
@@ -270,7 +274,7 @@ def run_command(
     start = time.perf_counter()
     with stdout.open("w", encoding="utf-8") as out, stderr.open("w", encoding="utf-8") as err:
         process = subprocess.Popen(
-            argv,
+            executable_command(argv),
             cwd=cwd,
             env=env,
             stdout=out,

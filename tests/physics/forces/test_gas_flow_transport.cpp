@@ -68,6 +68,7 @@
  * - Related tests: test_ims_drift.cpp (mobility with E-field)
  */
 
+#include "../../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <vector>
@@ -142,7 +143,7 @@ config::FullConfig make_gas_flow_config(
     cfg.domains.push_back(dom);
     
     // Output (minimal)
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "gas_flow_test.h5";
     cfg.output.print_progress = false;
     

@@ -22,6 +22,7 @@
 #include "core/log/Logger.h"
 #include "core/utils/startupBanner.h"
 #include "core/utils/Profiler.h"
+#include "core/utils/Process.h"
 #include "utils/cli_parser.h"
 #include "main/setup/PhysicsSetup.h"
 #include "main/setup/FieldSolverPreprocessor.h"
@@ -79,7 +80,7 @@ static std::string write_config_snapshot(
     }
 }
 
-int main(int argc, char* argv[]) {
+static int run_main(int argc, char* argv[]) {
     using namespace ICARION;
     
     try {
@@ -438,3 +439,28 @@ int main(int argc, char* argv[]) {
     log::Logger::shutdown();
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t* argv[]) {
+    std::vector<std::string> arguments;
+    arguments.reserve(argc);
+    for (int i = 0; i < argc; ++i) {
+        const std::wstring argument(argv[i]);
+        auto utf8 = ICARION::utils::detail::wide_to_utf8(argument);
+        if (!argument.empty() && utf8.empty()) {
+            std::cerr << "Failed to convert command-line argument to UTF-8\n";
+            return 1;
+        }
+        arguments.push_back(std::move(utf8));
+    }
+    std::vector<char*> pointers;
+    pointers.reserve(arguments.size() + 1);
+    for (auto& argument : arguments) pointers.push_back(argument.data());
+    pointers.push_back(nullptr);
+    return run_main(argc, pointers.data());
+}
+#else
+int main(int argc, char* argv[]) {
+    return run_main(argc, argv);
+}
+#endif

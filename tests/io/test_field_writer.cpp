@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -123,7 +124,7 @@ void create_scalar_attr(H5::H5Object& object, const std::string& name, const H5:
 } // namespace
 
 TEST_CASE("Field writer round-trips runtime field array contract", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_roundtrip.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_roundtrip.h5");
     auto original = make_test_field(true);
 
     write_fieldarray_hdf5(path, original);
@@ -139,7 +140,7 @@ TEST_CASE("Field writer round-trips runtime field array contract", "[fieldsolver
 }
 
 TEST_CASE("Field loader ignores historical optional recovery attributes", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_historical_attributes.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_historical_attributes.h5");
     auto original = make_test_field(true);
     write_fieldarray_hdf5(path, original);
     {
@@ -161,7 +162,7 @@ TEST_CASE("Field loader ignores historical optional recovery attributes", "[fiel
 }
 
 TEST_CASE("Field writer allows optional phi to be omitted", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_without_phi.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_without_phi.h5");
     auto original = make_test_field(false);
 
     write_fieldarray_hdf5(path, original);
@@ -175,7 +176,7 @@ TEST_CASE("Field writer allows optional phi to be omitted", "[fieldsolver][io]")
 }
 
 TEST_CASE("Field writer stores v1 metadata, mask, and direct xyz C-order layout", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_v1_sentinel.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_v1_sentinel.h5");
     auto original = make_sentinel_field();
     original.metadata.source_backend = "sentinel";
 
@@ -215,7 +216,7 @@ TEST_CASE("Field writer stores v1 metadata, mask, and direct xyz C-order layout"
 }
 
 TEST_CASE("Field writer stores invalid nodes as NaN and loader accepts mask-zero NaNs", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_mask_nan.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_mask_nan.h5");
     auto field = make_test_field(true);
     field.valid_mask.assign(field.nx * field.ny * field.nz, 1);
     field.valid_mask[3] = 0;
@@ -336,7 +337,7 @@ TEST_CASE("Field interpolation ignores zero-weight masked boundary nodes", "[fie
 }
 
 TEST_CASE("Field loader rejects malformed v1 files", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_bad_v1.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_bad_v1.h5");
     auto field = make_test_field(true);
     write_fieldarray_hdf5(path, field);
     {
@@ -350,7 +351,7 @@ TEST_CASE("Field loader rejects malformed v1 files", "[fieldsolver][io]") {
 }
 
 TEST_CASE("Field loader rejects wrong v1 validity semantics", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_bad_mask_semantics.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_bad_mask_semantics.h5");
     auto field = make_test_field(true);
     write_fieldarray_hdf5(path, field);
     {
@@ -363,7 +364,7 @@ TEST_CASE("Field loader rejects wrong v1 validity semantics", "[fieldsolver][io]
 }
 
 TEST_CASE("Field loader rejects finite invalid v1 nodes", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_field_writer_finite_invalid_nodes.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_field_writer_finite_invalid_nodes.h5");
     auto field = make_test_field(true);
     field.valid_mask.assign(field.nx * field.ny * field.nz, 1);
     field.valid_mask[0] = 0;
@@ -426,7 +427,7 @@ TEST_CASE("GPU-compatible FieldArray validation rejects masks, non-finite data, 
 TEST_CASE("Field writer rejects valid-node NaN", "[fieldsolver][io]") {
     auto field = make_test_field(true);
     field.Ex[0] = std::numeric_limits<double>::quiet_NaN();
-    CHECK_THROWS_WITH(write_fieldarray_hdf5("/tmp/icarion_field_writer_valid_nan.h5", field),
+    CHECK_THROWS_WITH(write_fieldarray_hdf5(ICARION::tests::temporary_path("icarion_field_writer_valid_nan.h5"), field),
                       Catch::Matchers::ContainsSubstring("non-finite values at a valid node"));
 }
 
@@ -434,11 +435,11 @@ TEST_CASE("Field writer rejects inconsistent optional phi", "[fieldsolver][io]")
     auto original = make_test_field(true);
     original.phi.pop_back();
 
-    CHECK_THROWS_AS(write_fieldarray_hdf5("/tmp/icarion_bad_phi_write.h5", original), std::runtime_error);
+    CHECK_THROWS_AS(write_fieldarray_hdf5(ICARION::tests::temporary_path("icarion_bad_phi_write.h5"), original), std::runtime_error);
 }
 
 TEST_CASE("RZ diagnostic writer stores native rotationally symmetric grid", "[fieldsolver][io]") {
-    const std::string path = "/tmp/icarion_rz_diagnostic_writer.h5";
+    const std::string path = ICARION::tests::temporary_path("icarion_rz_diagnostic_writer.h5");
     auto field = make_test_rz_field();
 
     write_rotational_symmetric_rz_hdf5(path, field);
@@ -480,7 +481,7 @@ TEST_CASE("RZ diagnostic writer rejects inconsistent grid arrays", "[fieldsolver
     field.electric_r_V_per_m.pop_back();
 
     CHECK_THROWS_AS(
-        write_rotational_symmetric_rz_hdf5("/tmp/icarion_bad_rz_writer.h5", field),
+        write_rotational_symmetric_rz_hdf5(ICARION::tests::temporary_path("icarion_bad_rz_writer.h5"), field),
         std::runtime_error);
 }
 
@@ -488,13 +489,13 @@ TEST_CASE("RZ diagnostic writer rejects non-finite and non-monotonic data", "[fi
     auto nonfinite = make_test_rz_field();
     nonfinite.electric_z_V_per_m[0] = std::numeric_limits<double>::infinity();
     CHECK_THROWS_WITH(
-        write_rotational_symmetric_rz_hdf5("/tmp/icarion_bad_rz_writer_nonfinite.h5", nonfinite),
+        write_rotational_symmetric_rz_hdf5(ICARION::tests::temporary_path("icarion_bad_rz_writer_nonfinite.h5"), nonfinite),
         Catch::Matchers::ContainsSubstring("finite"));
 
     auto bad_axis = make_test_rz_field();
     bad_axis.r_m[1] = bad_axis.r_m[0];
     CHECK_THROWS_WITH(
-        write_rotational_symmetric_rz_hdf5("/tmp/icarion_bad_rz_writer_axis.h5", bad_axis),
+        write_rotational_symmetric_rz_hdf5(ICARION::tests::temporary_path("icarion_bad_rz_writer_axis.h5"), bad_axis),
         Catch::Matchers::ContainsSubstring("strictly increasing"));
 }
 

@@ -102,7 +102,7 @@ void Logger::init(
             sinks_.push_back(file_sink);
             
             std::cout << "Logging to file: " << log_file 
-                      << " (max size: " << max_file_size_mb << " MB, rotating)\n";
+                      << " (max size: " << max_file_size_mb << " MB, rotating)\n" << std::flush;
         } catch (const spdlog::spdlog_ex& ex) {
             std::cerr << "Failed to create log file sink: " << ex.what() << "\n";
         }

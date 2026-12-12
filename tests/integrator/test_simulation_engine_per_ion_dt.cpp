@@ -1,6 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include "core/integrator/SimulationEngine.h"
 #include "core/integrator/DomainManager.h"
@@ -41,7 +42,7 @@ TEST_CASE("SimulationEngine per-ion dt not clamped to min across ions", "[engine
     cfg.simulation.enable_openmp = false;
     cfg.physics.collision_model = config::CollisionModel::NoCollisions;
     cfg.physics.enable_reactions = false;
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
 
     DomainConfig dom;
     dom.name = "test";

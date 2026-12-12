@@ -4,7 +4,7 @@
 """Copy CTest control metadata, never executables, into a fresh log owner."""
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from test_suite_evidence import sha256
 
@@ -23,14 +23,14 @@ def prepare_control(build, destination):
             raise ValueError('Symlinked CTest control is unsupported')
         text = source.read_text()
         for subdir in re.findall(r'subdirs\("([^\"]+)"\)', text):
-            if Path(subdir).is_absolute() or '..' in Path(subdir).parts:
+            if Path(subdir).is_absolute() or PurePosixPath(subdir).is_absolute() or '..' in Path(subdir).parts:
                 raise ValueError('CTest subdirectories must remain in the copied control tree')
         def working(match):
             path = Path(match[2])
             if path.is_absolute() and path.is_relative_to(build):
                 new = destination / path.relative_to(build)
                 new.mkdir(parents=True, exist_ok=True)
-                return match[1] + str(new) + match[3]
+                return match[1] + new.as_posix() + match[3]
             return match[0]
         copied = re.sub(r'(\bWORKING_DIRECTORY\s+")([^\"]+)(")', working, text)
         target = destination / source.relative_to(build)

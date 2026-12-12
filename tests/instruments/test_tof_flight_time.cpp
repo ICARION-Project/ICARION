@@ -4,6 +4,7 @@
 // TOF flight time validation tests
 // Simple physics validation: ions with different m/z should have different flight times
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <cmath>
@@ -58,7 +59,7 @@ config::FullConfig make_tof_config(double length_m, double acceleration_V) {
     cfg.domains.push_back(dom);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "tof_test.h5";
     cfg.output.print_progress = false;
     

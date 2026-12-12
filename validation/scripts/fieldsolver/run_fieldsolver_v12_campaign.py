@@ -19,6 +19,7 @@ import csv
 import json
 import os
 import subprocess
+from script_process import executable_command
 import time
 from dataclasses import replace
 from datetime import datetime
@@ -65,7 +66,7 @@ def run_fieldsolver(binary: Path, config: Path, threads: int | None = None) -> t
     if threads is not None:
         env["OMP_NUM_THREADS"] = str(threads)
     start = time.perf_counter()
-    completed = subprocess.run([str(binary), "--config", str(config)], cwd=ROOT, env=env, check=False)
+    completed = subprocess.run(executable_command([str(binary), "--config", str(config)]), cwd=ROOT, env=env, check=False)
     return time.perf_counter() - start, completed.returncode
 
 

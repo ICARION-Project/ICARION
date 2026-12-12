@@ -4,6 +4,7 @@
 // FTICR cyclotron frequency validation tests
 // Test that ions rotate at correct cyclotron frequency: f_c = q·B / (2π·m)
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -73,7 +74,7 @@ config::FullConfig make_fticr_config(double B_field_T, double radius_m, double l
     cfg.domains.push_back(dom);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "fticr_test.h5";
     cfg.output.print_progress = false;
     

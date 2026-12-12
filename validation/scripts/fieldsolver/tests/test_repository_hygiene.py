@@ -65,25 +65,29 @@ def test_public_fieldsolver_header_is_self_contained(
 ) -> None:
     translation_unit = tmp_path / "header_check.cpp"
     translation_unit.write_text(f'#include "{header}"\nint main() {{ return 0; }}\n')
-    hdf5_cflags = shlex.split(
-        subprocess.check_output(
-            ["pkg-config", "--cflags", "hdf5"],
+    if os.name == "nt":
+        from native_compile_probe import compile_probe
+        compile_probe(translation_unit, ROOT)
+    else:
+        hdf5_cflags = shlex.split(
+            subprocess.check_output(
+                ["pkg-config", "--cflags", "hdf5"],
+                text=True,
+            )
+        )
+        subprocess.run(
+            [
+                os.environ.get("CXX", "c++"),
+                "-std=c++20",
+                "-fsyntax-only",
+                f"-I{ROOT / 'src'}",
+                *hdf5_cflags,
+                str(translation_unit),
+            ],
+            check=True,
+            capture_output=True,
             text=True,
         )
-    )
-    subprocess.run(
-        [
-            os.environ.get("CXX", "c++"),
-            "-std=c++20",
-            "-fsyntax-only",
-            f"-I{ROOT / 'src'}",
-            *hdf5_cflags,
-            str(translation_unit),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
 
 
 def test_rejected_recovery_is_not_an_active_feature() -> None:
@@ -148,12 +152,16 @@ def test_startup_banner_reports_compiled_gpu_support(
         'int main() { ICARION::utils::print_startup_banner("test", "test", "test", "info"); }\n'
     )
     binary = tmp_path / "banner"
-    subprocess.run(
-        [os.environ.get("CXX", "c++"), "-std=c++20", f"-I{ROOT / 'src'}",
-         *(["-DICARION_USE_GPU=1"] if gpu_enabled else []),
-         str(unit), "-o", str(binary)],
-        check=True, capture_output=True, text=True,
-    )
+    if os.name == "nt":
+        from native_compile_probe import compile_probe
+        binary = compile_probe(unit, ROOT, executable=True, gpu=gpu_enabled)
+    else:
+        subprocess.run(
+            [os.environ.get("CXX", "c++"), "-std=c++20", f"-I{ROOT / 'src'}",
+             *(["-DICARION_USE_GPU=1"] if gpu_enabled else []),
+             str(unit), "-o", str(binary)],
+            check=True, capture_output=True, text=True,
+        )
     output = subprocess.check_output([str(binary)], text=True)
     assert (" + CUDA" in output) == gpu_enabled
     assert ("CUDA enabled" in output) == gpu_enabled

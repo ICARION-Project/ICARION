@@ -159,8 +159,8 @@ TEST_CASE("Physics loader accepts exactly one GR-HSS parameter source", "[gr-hss
             physics::GrHssVdwParameterSource::File);
     REQUIRE(loaded.gr_hss_vdw_parameter_set.file ==
             std::filesystem::path("/publication/config/params.json"));
-    REQUIRE(loaded.gr_hss_neutral_geometries_file ==
-            "/publication/config/neutrals.json");
+    REQUIRE(std::filesystem::path(loaded.gr_hss_neutral_geometries_file) ==
+            std::filesystem::path("/publication/config/neutrals.json"));
     REQUIRE(loaded.collision_model == config::CollisionModel::GRHSS);
     REQUIRE(loaded.collision_model_input_token == "GR-HSS");
     REQUIRE_FALSE(loaded.collision_model_used_legacy_alias);

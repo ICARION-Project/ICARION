@@ -4,6 +4,9 @@
 """Adversarial synthetic owner proofs only; never run physical workloads."""
 
 import copy
+import os
+import subprocess
+import stat
 import importlib.util
 from pathlib import Path
 
@@ -166,7 +169,14 @@ def test_parent_symlink_rejected(context):
     outside = root / "outside"
     outside.mkdir()
     (outside / "owner.json").write_text("{}")
-    (root / "link").symlink_to(outside, target_is_directory=True)
+    link = root / "link"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                       check=True, capture_output=True)
+        assert link.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        assert link.resolve() == outside.resolve()
+    else:
+        link.symlink_to(outside, target_is_directory=True)
     identity = {"path": "link/owner.json", "sha256": claims.sha256(outside / "owner.json")}
     target = row(context, "hss_algorithm")
     target["evidence"][0].update(identity)

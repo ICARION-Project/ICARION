@@ -4,6 +4,7 @@
 // Domain transition tests
 // Test that ions correctly transition between domains (e.g., IMS → TOF)
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <cmath>
@@ -82,7 +83,7 @@ config::FullConfig make_two_domain_config() {
     cfg.domains.push_back(tof);
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "transition_test.h5";
     cfg.output.print_progress = false;
     

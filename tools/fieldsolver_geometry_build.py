@@ -571,6 +571,14 @@ def attach_element_counts(physical_groups: list[dict[str, Any]], mesh_output: Pa
             )
 
 
+def relative_or_absolute(path: Path, base: Path) -> str:
+    try:
+        return os.path.relpath(path.resolve(), base.resolve())
+    except ValueError:
+        # Cross-drive Windows references retain their resolved resource identity.
+        return str(path.resolve())
+
+
 def write_geometry_json(spec: dict[str, Any],
                         spec_path: Path,
                         mesh_output: Path,
@@ -578,7 +586,7 @@ def write_geometry_json(spec: dict[str, Any],
                         mesh_dimension: int,
                         physical_groups: list[dict[str, Any]]) -> None:
     geometry_output.parent.mkdir(parents=True, exist_ok=True)
-    mesh_ref = os.path.relpath(mesh_output.resolve(), geometry_output.parent.resolve())
+    mesh_ref = relative_or_absolute(mesh_output, geometry_output.parent)
     geometry: dict[str, Any] = {
         "source": "inline",
         "type": "imported_mesh",
@@ -590,7 +598,7 @@ def write_geometry_json(spec: dict[str, Any],
             "encoding": "ascii",
             "dimension": mesh_dimension,
             "sha256": sha256_file(mesh_output),
-            "source_spec": os.path.relpath(spec_path.resolve(), geometry_output.parent.resolve()),
+            "source_spec": relative_or_absolute(spec_path, geometry_output.parent),
             "source_spec_sha256": sha256_file(spec_path),
             "builder": "icarion-fieldsolver-geometry-build",
         },

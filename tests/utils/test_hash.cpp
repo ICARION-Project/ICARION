@@ -6,6 +6,7 @@
  * @brief Unit tests for SHA256 file hashing utility
  */
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include "core/utils/hash.h"
 #include <fstream>
@@ -16,7 +17,7 @@ namespace fs = std::filesystem;
 
 TEST_CASE("SHA256 hashing works correctly", "[hash][utils]") {
     // Create temporary test file
-    std::string test_file = "/tmp/test_hash_file.txt";
+    std::string test_file = ICARION::tests::temporary_path("test_hash_file.txt");
     
     SECTION("Hash of known content") {
         // Write known content
@@ -129,7 +130,7 @@ TEST_CASE("SHA256 error handling", "[hash][utils][error]") {
 
 TEST_CASE("SHA256 integration with HDF5Writer", "[hash][integration]") {
     // This tests the actual usage pattern in HDF5Writer v2
-    std::string config_file = "/tmp/test_config.json";
+    std::string config_file = ICARION::tests::temporary_path("test_config.json");
     
     // Create mock config
     std::ofstream ofs(config_file);

@@ -676,11 +676,12 @@ def write_hanging_fieldsolver(path: Path, child_pid_file: Path) -> None:
         f"""#!/usr/bin/env python3
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
-child = subprocess.Popen(["sleep", "60"])
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 Path({str(child_pid_file)!r}).write_text(str(child.pid), encoding="utf-8")
 while True:
     time.sleep(1)
@@ -704,8 +705,26 @@ def test_hanging_fieldsolver_times_out_and_child_is_terminated(tmp_path: Path) -
 
     assert result.timed_out is True
     assert result.returncode != 0
-    if child_pid_file.exists():
-        child_pid = int(child_pid_file.read_text(encoding="utf-8"))
+    assert child_pid_file.exists(), "Mock did not reach its child-process control"
+    child_pid = int(child_pid_file.read_text(encoding="utf-8"))
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x00100000, False, child_pid)  # SYNCHRONIZE
+        if handle:
+            try:
+                assert kernel.WaitForSingleObject(handle, 3000) == 0
+            finally:
+                kernel.CloseHandle(handle)
+        else:
+            assert ctypes.get_last_error() == 87  # Process no longer exists.
+    else:
         time_limit = time.time() + 3.0
         while time.time() < time_limit:
             try:

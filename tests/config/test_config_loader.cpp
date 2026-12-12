@@ -1,6 +1,7 @@
 // ICARION: Ion Collision And Reaction IntegratiON
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -17,7 +18,7 @@ using Catch::Approx;
 
 namespace {
     std::string create_temp_config(const std::string& content, const std::string& suffix = "") {
-        std::string path = "/tmp/icarion_test_config" + suffix + ".json";
+        std::string path = ICARION::tests::temporary_path("icarion_test_config") + suffix + ".json";
         std::ofstream file(path);
         file << content;
         file.close();
@@ -181,7 +182,7 @@ TEST_CASE("ConfigLoader loads minimal valid config", "[config][loader]") {
     
     // Verify config_file_path is stored as absolute path (for SHA256 hashing)
     REQUIRE(!cfg.config_file_path.empty());
-    REQUIRE(cfg.config_file_path[0] == '/');  // Absolute path starts with /
+    REQUIRE(std::filesystem::path(cfg.config_file_path).is_absolute());  // Absolute path starts with /
     REQUIRE(cfg.config_file_path.find(".json") != std::string::npos);
     REQUIRE(std::filesystem::exists(cfg.config_file_path));
 }
@@ -567,7 +568,8 @@ TEST_CASE("ConfigLoader rejects duplicate LQIT dipolar axis amplitude aliases", 
 }
 
 TEST_CASE("ConfigLoader does not load global reactions when reactions are disabled", "[config][loader][reactions]") {
-    const auto species_db_path = (std::filesystem::current_path() / "data" / "species_database_v1.json").string();
+    const auto species_db_path = Json::writeString(Json::StreamWriterBuilder{},
+        Json::Value((std::filesystem::current_path() / "data" / "species_database_v1.json").string()));
     std::string config = R"({
         "simulation": {
             "dt_s": 1e-9,
@@ -579,7 +581,7 @@ TEST_CASE("ConfigLoader does not load global reactions when reactions are disabl
             "collision_model": "NoCollisions",
             "enable_reactions": false
         },
-        "species_database": ")" + species_db_path + R"(",
+        "species_database": )" + species_db_path + R"(,
         "output": {
             "folder": "./output",
             "trajectory_file": "test.h5"

@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import os
+import stat
 from pathlib import Path
 
 STATES = {
@@ -47,6 +49,14 @@ def _indexed(rows):
     return result
 
 
+def _is_link(path):
+    if path.is_symlink():
+        return True
+    if os.name == "nt" and path.exists():
+        return bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return False
+
+
 def _artifact(root, name, digest):
     if not isinstance(name, str) or not name or not isinstance(digest, str):
         raise ValueError("invalid artifact identity")
@@ -54,11 +64,11 @@ def _artifact(root, name, digest):
     if relative.is_absolute() or any(part in (".", "..") for part in relative.parts):
         raise ValueError("artifact escapes evidence")
     path = Path(root)
-    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+    if _is_link(path) or any(_is_link(parent) for parent in path.parents):
         raise ValueError("symlink evidence root")
     for part in relative.parts:
         path = path / part
-        if path.is_symlink():
+        if _is_link(path):
             raise ValueError("symlink artifact component")
     if not path.resolve().is_relative_to(Path(root).resolve()) or not path.is_file():
         raise ValueError("missing/escaped artifact")

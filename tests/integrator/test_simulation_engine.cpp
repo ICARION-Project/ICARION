@@ -14,6 +14,7 @@
  * - OpenMP thread safety
  */
 
+#include "../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -187,7 +188,7 @@ FullConfig create_test_config() {
     cfg.physics.enable_space_charge = false;
     
     // Output
-    cfg.output.folder = "/tmp";
+    cfg.output.folder = ICARION::tests::temporary_path();
     cfg.output.trajectory_file = "icarion_test_simulation_engine.h5";
     
     // Single cylindrical domain (10 mm radius, 100 mm length)
@@ -1092,20 +1093,22 @@ TEST_CASE("SimulationEngine restores every ion after an event-path field error",
         ("icarion_event_rollback_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     cfg.output.folder=temporary.string();
     std::filesystem::create_directories(temporary);
-    auto registry=std::make_shared<ForceRegistry>(domain);
-    auto force=std::make_unique<FailSecondIon>();auto* observed=force.get();registry->add_force(std::move(force));
-    SimulationEngine engine(cfg,{registry},std::make_shared<RK4Strategy>());
-    auto first=create_test_ion();first.pos={0.,0.,1.};first.vel={2.,0.,0.};
-    auto second=first;second.pos.z=.5;second.vel={0.,0.,1.};
-    const std::vector<IonState> initial{first,second};auto ensemble=core::IonEnsemble::from_legacy(initial);
-    REQUIRE_THROWS_WITH(engine.run(ensemble),"InvalidMask on second ion");
-    REQUIRE(observed->sampled_first_contact);
-    for(size_t i=0;i<initial.size();++i){
-        auto current=ensemble.ion_state(i);
-        REQUIRE(current.pos.x==initial[i].pos.x);REQUIRE(current.pos.y==initial[i].pos.y);REQUIRE(current.pos.z==initial[i].pos.z);
-        REQUIRE(current.vel.x==initial[i].vel.x);REQUIRE(current.vel.y==initial[i].vel.y);REQUIRE(current.vel.z==initial[i].vel.z);
-        REQUIRE(current.active==initial[i].active);REQUIRE(current.death_time_s==initial[i].death_time_s);REQUIRE(current.t==initial[i].t);
-    }
+    {
+        auto registry=std::make_shared<ForceRegistry>(domain);
+        auto force=std::make_unique<FailSecondIon>();auto* observed=force.get();registry->add_force(std::move(force));
+        SimulationEngine engine(cfg,{registry},std::make_shared<RK4Strategy>());
+        auto first=create_test_ion();first.pos={0.,0.,1.};first.vel={2.,0.,0.};
+        auto second=first;second.pos.z=.5;second.vel={0.,0.,1.};
+        const std::vector<IonState> initial{first,second};auto ensemble=core::IonEnsemble::from_legacy(initial);
+        REQUIRE_THROWS_WITH(engine.run(ensemble),"InvalidMask on second ion");
+        REQUIRE(observed->sampled_first_contact);
+        for(size_t i=0;i<initial.size();++i){
+            auto current=ensemble.ion_state(i);
+            REQUIRE(current.pos.x==initial[i].pos.x);REQUIRE(current.pos.y==initial[i].pos.y);REQUIRE(current.pos.z==initial[i].pos.z);
+            REQUIRE(current.vel.x==initial[i].vel.x);REQUIRE(current.vel.y==initial[i].vel.y);REQUIRE(current.vel.z==initial[i].vel.z);
+            REQUIRE(current.active==initial[i].active);REQUIRE(current.death_time_s==initial[i].death_time_s);REQUIRE(current.t==initial[i].t);
+        }
+    } // Release the engine and its output handles before cleanup.
     std::filesystem::remove_all(temporary);
 }
 

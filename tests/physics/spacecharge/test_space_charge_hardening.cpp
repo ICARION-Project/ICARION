@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <numeric>
+#include <filesystem>
 
 using namespace ICARION;
 using Catch::Approx;
@@ -183,7 +184,7 @@ TEST_CASE("FEM reaction selection requires an explicit reference configuration",
     json["space_charge_fieldsolver_config"] = "fields/reference.json";
     const auto loaded = config::PhysicsConfigLoader::load(json, "/tmp/icarion-project");
     CHECK(loaded.space_charge_model_type == config::SpaceChargeModel::FemReaction);
-    CHECK(loaded.space_charge_fieldsolver_config == "/tmp/icarion-project/fields/reference.json");
+    CHECK(std::filesystem::path(loaded.space_charge_fieldsolver_config) == std::filesystem::path("/tmp/icarion-project/fields/reference.json"));
     json["space_charge_model"] = "direct";
     REQUIRE_THROWS(config::PhysicsConfigLoader::load(json));
     json["space_charge_model"] = "fem_reaction";

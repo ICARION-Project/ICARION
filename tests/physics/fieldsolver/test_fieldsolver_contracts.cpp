@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Christoph Schaefer
 
+#include "../../helpers/TemporaryDirectory.h"
 #include <catch2/catch_test_macros.hpp>
 
 #include "fieldsolver/app/FieldSolverRunner.h"
@@ -711,8 +712,8 @@ TEST_CASE("TetMeshIO rejects duplicate same-dimension physical groups", "[fields
 }
 
 TEST_CASE("Standalone FieldSolver writes Cartesian and native outputs", "[fieldsolver]") {
-    const std::filesystem::path cartesian_path = "/tmp/icarion_fieldsolver_standalone_cart.h5";
-    const std::filesystem::path rz_path = "/tmp/icarion_fieldsolver_standalone_rz.h5";
+    const std::filesystem::path cartesian_path = ICARION::tests::temporary_path("icarion_fieldsolver_standalone_cart.h5");
+    const std::filesystem::path rz_path = ICARION::tests::temporary_path("icarion_fieldsolver_standalone_rz.h5");
     auto config = make_public_standalone_config();
 
     PublicFieldSolverOutput cartesian;
@@ -739,7 +740,7 @@ TEST_CASE("Standalone FieldSolver writes Cartesian and native outputs", "[fields
 }
 
 TEST_CASE("Standalone FieldSolver supports native-only output", "[fieldsolver]") {
-    const std::filesystem::path rz_path = "/tmp/icarion_fieldsolver_native_only.h5";
+    const std::filesystem::path rz_path = ICARION::tests::temporary_path("icarion_fieldsolver_native_only.h5");
     auto config = make_public_standalone_config();
     PublicFieldSolverOutput diagnostic;
     diagnostic.id = "diagnostic";
@@ -1387,7 +1388,7 @@ TEST_CASE("FieldSolver public imported mesh electrodes resolve physical groups",
     PublicFieldSolverOutput output;
     output.id = "cartesian";
     output.kind = PublicOutputKind::CartesianFieldArray;
-    output.path = "/tmp/icarion_fieldsolver_public_imported_rz.h5";
+    output.path = ICARION::tests::temporary_path("icarion_fieldsolver_public_imported_rz.h5");
     output.grid = PublicOutputGrid{};
     output.grid->x_m = {0.0, 0.5};
     output.grid->y_m = {0.0, 0.25};
@@ -1716,7 +1717,7 @@ TEST_CASE("RotationalSymmetricFemBackend supports axial Neumann boundaries", "[f
 }
 
 TEST_CASE("Standalone FieldSolver can run rotational FEM via shared runner", "[fieldsolver]") {
-    const std::filesystem::path rz_path = "/tmp/icarion_fieldsolver_rotational_fem_rz.h5";
+    const std::filesystem::path rz_path = ICARION::tests::temporary_path("icarion_fieldsolver_rotational_fem_rz.h5");
     PublicFieldSolverConfig config;
     config.backend = PublicFieldSolverBackend::RotationalSymmetricFem;
     config.geometry.type = PublicGeometryType::RotationalSymmetric;

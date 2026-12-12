@@ -112,6 +112,13 @@ def make_trajectory_config(args: argparse.Namespace, out_dir: Path, fieldsolver_
             "twims_duty_cycle": args.twims_duty_cycle,
         })
 
+    database = (ROOT / "data" / "species_database_v1.json").resolve()
+    try:
+        species_database = os.path.relpath(database, out_dir)
+    except ValueError:
+        # Different Windows drive roots have no relative representation.
+        species_database = str(database)
+
     return {
         "title": f"TWIMS {args.rings}-ring FieldSolver preprocessing example",
         "fieldsolver_preprocessing": {
@@ -153,7 +160,7 @@ def make_trajectory_config(args: argparse.Namespace, out_dir: Path, fieldsolver_
                 "velocity": {"type": "thermal", "temperature_K": args.ion_temperature_K},
             }]
         },
-        "species_database": os.path.relpath(ROOT / "data" / "species_database_v1.json", out_dir),
+        "species_database": species_database,
         "domains": [{
             "name": "twims_ring_array",
             "instrument": "TWIMS",

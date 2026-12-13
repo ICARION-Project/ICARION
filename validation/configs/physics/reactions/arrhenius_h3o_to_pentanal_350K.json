@@ -44,9 +44,9 @@
       "name": "Arrhenius sweep 350 K",
       "instrument": "IMS",
       "geometry": {
-        "origin_m": [0.0, 0.0, -5.0],
-        "length_m": 10.0,
-        "radius_m": 5.0
+        "origin_m": [0.0, 0.0, -12.0],
+        "length_m": 24.0,
+        "radius_m": 14.0
       },
       "env": {
         "gas_species": "He",
@@ -64,7 +64,7 @@
       },
       "fields": {},
       "boundary": {
-        "type": "SpecularReflection"
+        "type": "Absorption"
       }
     }
   ]

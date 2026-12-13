@@ -44,9 +44,9 @@
       "name": "Competing bimolecular channels",
       "instrument": "IMS",
       "geometry": {
-        "origin_m": [0.0, 0.0, -5.0],
-        "length_m": 10.0,
-        "radius_m": 5.0
+        "origin_m": [0.0, 0.0, -12.0],
+        "length_m": 24.0,
+        "radius_m": 14.0
       },
       "env": {
         "gas_species": "He",
@@ -56,13 +56,13 @@
         "gas_mixture": [
           {
             "species": "He",
-            "mole_fraction": 0.999999,
+            "mole_fraction": 0.7,
             "participates_in_collisions": true,
             "participates_in_reactions": true
           },
           {
             "species": "Pentanal",
-            "mole_fraction": 0.000001,
+            "mole_fraction": 0.3,
             "participates_in_collisions": false,
             "participates_in_reactions": true
           }
@@ -70,7 +70,7 @@
       },
       "fields": {},
       "boundary": {
-        "type": "SpecularReflection"
+        "type": "Absorption"
       }
     }
   ]

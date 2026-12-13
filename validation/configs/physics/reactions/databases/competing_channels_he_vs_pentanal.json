@@ -9,7 +9,7 @@
         {
           "species": "Pentanal",
           "exponent": 1,
-          "concentration_m3": 2.897188206415968e22
+          "concentration_m3": -1.0
         }
       ]
     },
@@ -22,7 +22,7 @@
         {
           "species": "He",
           "exponent": 1,
-          "concentration_m3": 6.760105814970592e22
+          "concentration_m3": -1.0
         }
       ]
     }

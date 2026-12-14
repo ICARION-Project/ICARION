@@ -1,6 +1,6 @@
 # ICARION v1.2.0 Release Notes
 
-Status: unreleased; publication date not yet assigned.
+Release date: 14 December 2026.
 
 ICARION v1.2.0 adds tools to construct electrode geometries, calculate electrostatic fields and use the resulting fields in ion trajectory simulations. It also extends the space-charge models and includes the IPM and GR-HSS changes released in v1.1.4 and v1.1.5.
 

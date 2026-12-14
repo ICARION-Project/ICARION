@@ -2,7 +2,7 @@
 
 ICARION uses MAJOR.MINOR.PATCH release numbering. Notable compatibility and scientific behavior changes are documented in this file.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-14
 
 ### Added
 
